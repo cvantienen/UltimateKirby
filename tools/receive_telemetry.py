@@ -1,0 +1,162 @@
+"""Receive read-only KBTM telemetry over a trusted LAN or inspect a local archive."""
+import argparse
+from contextlib import ExitStack
+from pathlib import Path
+import socket
+import struct
+import time
+from typing import NamedTuple
+
+from lan_network import private_ipv4, require_direct_lan_route
+
+HEADER = struct.Struct('<4sBBHIQQQQQQ')
+MAX_PAYLOAD = 524288
+HELLO, FRAME, END, HEARTBEAT, SCENE, MENU = range(1, 7)
+SCENE_DATA = struct.Struct('<BBBBIII')
+MENU_DATA = struct.Struct('<BBHi')
+PHASES = ('Unknown', 'Idle (nonbattle)', 'Playing', 'Results')
+PAGES = ('Ledge', 'Buttons', 'Assists', 'Fighter', 'Style', 'TCP')
+
+
+def decode_scene(payload):
+    phase, training, initialized, melee, mode, valid, buttons = SCENE_DATA.unpack(payload)
+    if phase >= len(PHASES) or training not in (0, 1, 255) or initialized not in (0, 1, 255):
+        raise ValueError('Invalid scene telemetry')
+    return dict(phase=PHASES[phase], training=None if training == 255 else bool(training),
+                initialized=bool(initialized) if valid & 1 and initialized != 255 else None,
+                melee=melee if valid & 1 else None, mode=mode if valid & 1 else None,
+                valid=valid, buttons=buttons if valid & 2 else None)
+
+
+def decode_menu(payload):
+    visible, page, reserved, fighter = MENU_DATA.unpack(payload)
+    if visible > 1 or (page >= len(PAGES) and page != 255) or reserved or fighter < -1:
+        raise ValueError('Invalid Kirby Assist menu telemetry')
+    return dict(visible=bool(visible), page=None if page == 255 else PAGES[page],
+                fighter_kind=None if fighter == -1 else fighter)
+
+
+def validate_frame(data, generation, full):
+    # Only fixed offsets are needed on the hot path. The record begins at byte 256.
+    if (len(data) < 297 or data[:8] != b'KBRYREC\0'
+            or struct.unpack_from('<HHB', data, 8) != (9, 256, 1)
+            or data[14] != 6 or data[13] & 16 or data[120]
+            or struct.unpack_from('<QQQ', data, 32) != (generation, 1, len(data))
+            or struct.unpack_from('<IQ', data, 256) != (len(data) - 256, generation)
+            or data[288] & 48 != 16):
+        raise ValueError('Expected one v9 Continued record with a validated counter')
+    if full:
+        from workbench_app.workbench_battle import decode
+        decode(data)
+
+
+class Envelope(NamedTuple):
+    header: bytes
+    kind: int
+    session: int
+    sequence: int
+    generation: int
+    elapsed_us: int
+    dropped: int
+    failures: int
+    payload: bytes
+
+
+def envelopes(stream, *, full=False):
+    """Validate a single session from a buffered TCP stream or KBTM file."""
+    session = None
+    sequence = dropped = failures = elapsed = 0
+    while header := stream.read(HEADER.size):
+        if len(header) != HEADER.size:
+            raise ValueError('Truncated telemetry header')
+        magic, version, kind, reserved, size, sid, seq, gen, us, lost, failed = HEADER.unpack(header)
+        if (magic != b'KBTM' or version != 1 or reserved or size > MAX_PAYLOAD
+                or kind not in (HELLO, FRAME, END, HEARTBEAT, SCENE, MENU)
+                or (kind == SCENE and (gen or size != SCENE_DATA.size))
+                or (kind == MENU and (gen or size != MENU_DATA.size))
+                or (kind in (HELLO, HEARTBEAT) and (size or gen))
+                or (kind == END and size > 1) or (kind == FRAME and size < 297)):
+            raise ValueError('Invalid telemetry header')
+        if ((kind == HELLO) != (session is None) or seq != sequence
+                or (session is not None and sid != session)
+                or us < elapsed or lost < dropped or failed < failures):
+            raise ValueError('Invalid telemetry session, sequence or counters')
+        payload = stream.read(size)
+        if len(payload) != size:
+            raise ValueError('Truncated telemetry payload')
+        if kind == FRAME:
+            validate_frame(payload, gen, full)
+        elif kind == SCENE:
+            decode_scene(payload)
+        elif kind == MENU:
+            decode_menu(payload)
+        session, sequence, elapsed, dropped, failures = sid, seq + 1, us, lost, failed
+        yield Envelope(header, kind, sid, seq, gen, us, lost, failed, payload)
+    if session is None:
+        raise ValueError('Missing hello')
+
+
+def receive(stream, archive=None, *, full=False, extract=None):
+    """Read a blocking buffered stream; retain only the current envelope."""
+    frames = total = dropped = failures = 0
+    start = last = time.monotonic()
+    for header, kind, sid, seq, gen, us, lost, failed, payload in envelopes(stream, full=full):
+        if kind == FRAME:
+            frames += 1
+            if frames == 1:
+                print(f'First frame: seq={seq} generation={gen}', flush=True)
+            if seq == extract:
+                return payload
+        elif kind == SCENE:
+            print(f'seq={seq} scene={decode_scene(payload)}', flush=True)
+        elif kind == MENU:
+            print(f'seq={seq} Kirby Assist overlay={decode_menu(payload)}', flush=True)
+        if archive is not None:
+            archive.write(header)
+            archive.write(payload)
+        dropped, failures = lost, failed
+        total += HEADER.size + len(payload)
+        now = time.monotonic()
+        if kind in (HELLO, END) or now - last >= 1:
+            winner = f' end winner_mask={payload.hex() or "unknown"}' if kind == END else ''
+            print(f'session={sid} seq={seq} generation={gen} elapsed_us={us} frames={frames} '
+                  f'fps={frames / max(now - start, 1e-6):.1f} bytes={total} dropped={lost} '
+                  f'native_failures={failed}{winner}', flush=True)
+            last = now
+    if extract is not None:
+        raise ValueError('Missing hello or requested frame')
+    print(f'Closed: frames={frames} bytes={total} dropped={dropped} native_failures={failures}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('host', nargs='?', type=private_ipv4, help='Switch LAN IPv4 address')
+    source.add_argument('--replay', type=Path, help='Read a local KBTM archive instead')
+    parser.add_argument('--archive', type=Path, help='Create a new local KBTM archive')
+    parser.add_argument('--validate', action='store_true', help='Fully decode each frame (slower)')
+    parser.add_argument('--extract', type=int, metavar='SEQ', help='Replay to frame SEQ and create frame-SEQ.bin')
+    args = parser.parse_args()
+    if (args.archive and args.replay) or (args.extract is not None and not args.replay):
+        parser.error('Use --archive with a host or --extract with --replay')
+    try:
+        with ExitStack() as stack:
+            if args.replay:
+                stream = stack.enter_context(args.replay.open('rb'))
+            else:
+                require_direct_lan_route(args.host)
+                sock = stack.enter_context(socket.create_connection((args.host, 42420), timeout=10))
+                stream = stack.enter_context(sock.makefile('rb', buffering=65536))
+            archive = stack.enter_context(args.archive.open('xb')) if args.archive else None
+            frame = receive(stream, archive, full=args.validate, extract=args.extract)
+            if frame is not None:
+                with Path(f'frame-{args.extract}.bin').open('xb') as out:
+                    out.write(frame)
+    except KeyboardInterrupt:
+        parser.exit(130, 'Stopped.\n')
+    except (OSError, ValueError, RuntimeError, struct.error) as error:
+        parser.exit(1, f'Telemetry: {error}\n')
+
+
+if __name__ == '__main__':
+    main()

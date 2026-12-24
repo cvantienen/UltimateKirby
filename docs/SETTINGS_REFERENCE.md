@@ -4,40 +4,10 @@
 
 | File under `sd:/ultimate/kirby_assist/` | Sections |
 | --- | --- |
-| `configs.toml` | `[settings]` for shared startup, `[menu]` for appearance, and `[template.id]` for editor starters |
+| Optional `templates.toml` | Only `[template.id]` recipe starters |
 | `fighters/<profile>.toml` | `[profile.settings]` for overrides and `[profile.slot.id]` for recipes |
 
-The shipped configuration has one `configs.toml` and one file per registered fighter under `deployment/ultimate/kirby_assist/fighters/`. The Switch reads shared gameplay settings and menu appearance together at startup. Missing shared values use Rust defaults. A fighter file only needs `[profile.settings]` for overrides; omit it to inherit defaults. Never copy `[settings]` or `[menu]` into a fighter file.
-
-Look up [exact profile IDs](FIGHTERS.md#roster). Local menu choices can change the current session. Save appearance updates `[menu]` in `configs.toml`; fighter settings and recipe saves update only the selected fighter’s TOML. Restart Smash after external changes.
-
-## Shared startup settings
-
-Types are TOML booleans, quoted strings, or numbers. Defaults below are Rust fallbacks. Installed values can differ.
-
-| Key | Fallback | Values or effect |
-| --- | --- | --- |
-| `enabled` | true | Allows controller assistance. Menu and recording have separate gates |
-| `player_index` | 0 | Local physical controller index, 0–7 |
-| `control_layout` | `default` | Only `"default"` is accepted. [Controller bindings](CONTROLS.md#controller-layouts) |
-| `decision_trace_enabled` | false | Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline |
-| `battle_log_enabled` | true | Binary recording |
-| `battle_log_stream_enabled` | true for empty/new configurations; false if omitted in existing nonempty documents | Allow the writer to save sealed recording chunks during play |
-| `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
-| `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
-| `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
-| `auto_mash`, `auto_tech`, `auto_di`, `auto_sdi` | false | Independent startup switches |
-| `tech_lookahead_frames` | 5 | Prediction horizon, 1–5 frames |
-| `tech_cooldown_frames` | 40 | Unsigned frame count, 0–65535 |
-| `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
-| `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
-| `auto_spot_dodge` | true | Grab avoidance startup preference |
-| `auto_turn_tilts_c_stick_tilt_mapping` | true | Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground |
-| `ledge_drop_defense` | true | Enable ledge drop defense |
-| `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
-
-Both builds use these settings. [Diagnostic](BUILD.md#diagnostic-build) adds Skyline logging.
+The Standard pair uses compiled gameplay defaults. Shared startup and menu preferences are no longer loaded or written. Appearance, the reader (on by default) and [TCP telemetry](TELEMETRY.md) (off by default) are session-only. Only explicitly saved fighter overrides and recipes persist in the selected [fighter file](FIGHTERS.md#roster). Restart Smash after external changes.
 
 ## Fighter overrides
 
@@ -115,7 +85,7 @@ Counter numeric fields apply to Lucina. Reflection fields apply to Mr. Game & Wa
 
 The editor uses up to 120% of panel width and 110% of panel height, capped at the display size.
 
-Use `[menu]` in `configs.toml`. Numeric values are clamped. **Save appearance** updates this section while preserving shared settings and templates.
+Adjust appearance in the menu. Numeric values are clamped. These are runtime controls, not TOML keys.
 
 | Key | Type / accepted bounds |
 | --- | --- |
@@ -133,15 +103,11 @@ Use `[menu]` in `configs.toml`. Numeric values are clamped. **Save appearance** 
 
 ## Migration
 
-Startup and menu saves use only split TOML. To convert an older installation, copy its legacy files to a separate local directory. From the repository root, choose a **new** output directory and run:
+Back up the old installation. Keep `fighters/<profile>.toml`. Copy only `[template.id]` tables from `configs.toml` to optional `templates.toml` under `sd:/ultimate/kirby_assist/`. Do not copy `[settings]` or `[menu]`: neither table is supported. An old `configs.toml` is ignored and can be removed after backup. No file is needed if you have no shared templates. Validate the local folder before transferring it:
 
 ```sh
-cargo run --offline --manifest-path crates/kirby_assist_core/Cargo.toml --bin validate_sequences -- --migrate ./old-settings ./converted-settings
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
-
-The importer reads `sequences.txt` (including `[universal.settings]`), `config.txt` (flat settings), `config.toml` (flat settings or shared sections), and `menu.json` (appearance object) when present. It validates all files before writing, rejects conflicting preferences, and verifies the new TOML files. Legacy settings without an explicit streaming preference keep idle-only recording. Unsupported keys or recipes require manual correction on a copy. Formatting and comments are not migrated.
-
-Keep the originals. Do not install partial output after an error. Compare the verified output with any existing `configs.toml` and `fighters/` files and merge your desired settings before transferring. The importer does not read or replace existing split configurations.
 
 ### Removed compatibility
 
@@ -150,18 +116,16 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 
 | Older item | Current path |
 | --- | --- |
-| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Use the offline importer above and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
+| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Move supported fighter tables manually and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
 | `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
 | `auto_walk_spacing_percent` | Remove this unsupported setting |
-| `npad_id` | Use `player_index` |
+| `npad_id` | Use the compiled controller selection |
 | `auto_turn_tilit_active`, `auto_turn_tilts_active`, `auto_turn_tilts` | Use the Auto Tilt switch and per-fighter direction settings |
 | `shield_scan_x`, `auto_spacing_ground_retreat_stick` | Older fighter keys can load but have no effect. Use the current warning/retreat fields |
 | Old compiled ledge movement keys, `auto_spacing_minimum_distance`, `auto_spacing_air_retreat_stick`, `auto_spacing_retreat_forecast` and `auto_spacing_bait_interval` | Remove these obsolete overrides. Use the current engagement estimates and attack selectors |
 | Ledge toggle, universally enabled Auto Defense, Fastest Punish, Auto-Parry | Remove retired settings and use the relevant [current assist](ASSISTS.md) |
 | `builtin = "auto_spacing"` or `"auto_spacing_toggle"` | Use `l_mode_swap` and hold L |
 | Numeric priority or long-form reaction records, `auto_grab`, and vulnerable-ledge punish | Use the [supported events and ranges](ASSISTS.md#reaction-rules) |
-| `diagnostic_live_execution`, `diagnostic_additional_systems` | Remove these keys. Use shared settings |
-| Old `diagnostic_*_enabled` switches | Ignored. Use `enabled` and `battle_log_enabled` in both builds |
-| `battle_log_detail_stride`, `diagnostic_collision_stride` | Ignored. Each accepted capture includes available details |
+| Old logging switches and capture strides | Remove these keys. Use **Telemetry** for session controls |
 
 Check the complete file before syncing. The [host validator](SEQUENCE_SYNTAX_CHEATSHEET.md#validate-a-file) uses the runtime parser.

@@ -56,7 +56,7 @@ fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
         render_default(&snapshot, width, height);
         TRACE.with(|trace| {
             let trace = trace.borrow();
-            for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "Logs", "Actions"] {
+            for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "TCP", "Actions"] {
                 assert!(trace.text.iter().any(|text| text == label), "{label}");
             }
             assert!(trace.finished.iter().any(|region| region.name == "##page_content" && region.height > 0.));
@@ -130,11 +130,11 @@ fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
 }
 
 #[test]
-fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
+fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     menu.menu_hidden = false;
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     render_default(&snapshot, 1280.0, 720.0);
@@ -142,9 +142,11 @@ fn battle_logs_render_in_the_menu_workspace_without_a_separate_window() {
         let trace = trace.borrow();
         assert_eq!(trace.begins, 1);
         assert_eq!(trace.begins, trace.ends);
-        assert!(trace.text.iter().any(|text| text.contains("Battle logs")));
-        assert!(trace.text.iter().any(|text| text == "Saved files"));
-        assert!(trace.text.iter().any(|text| text == "Retained observations"));
+        assert!(trace.text.iter().any(|text| text.contains("Telemetry")));
+        assert!(trace.text.iter().any(|text| text == "TCP 42420 · Off"));
+        for label in ["Native Reader", "On", "Session only", "No inbound commands", "Read failures", "Queued / dropped"] {
+            assert!(trace.text.iter().any(|text| text == label), "{label}");
+        }
         assert_eq!(
             (trace.colors, trace.vars, trace.fonts, trace.wraps),
             (0, 0, 0, 0)
@@ -157,9 +159,9 @@ fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     menu.menu_hidden = false;
-    menu.battle_log_section = MenuSelection::BATTLE_LOG_SECTIONS.iter()
+    menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
         .position(|name| *name == "Training diagnostics").unwrap();
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     for (w, h) in [(1280., 720.), (1920., 1080.)] {
@@ -176,13 +178,13 @@ fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
 }
 
 #[test]
-fn assist_decisions_display_skips_and_mapper_overhead_without_recording() {
+fn assist_decisions_display_skips_and_mapper_overhead_without_streaming() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     menu.menu_hidden = false;
-    menu.battle_log_section = MenuSelection::BATTLE_LOG_SECTIONS.iter()
+    menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
         .position(|name| *name == "Assist decisions").unwrap();
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     render_default(&snapshot, 1280.0, 720.0);
@@ -492,7 +494,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
         let t = t.borrow();
-        assert!(t.text.iter().any(|text| text == "Save appearance"));
+        assert!(t.text.iter().any(|text| text == "Undo appearance"));
         assert!(t.text.iter().any(|text| text == "Restore defaults"));
         assert!(!t
             .text
@@ -622,7 +624,7 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
 }
 
 #[test]
-fn direct_controls_restore_and_save_appearance() {
+fn direct_controls_restore_and_undo_appearance() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
@@ -638,8 +640,6 @@ fn direct_controls_restore_and_save_appearance() {
     assert_eq!(menu.appearance.theme, 1);
     direct_command(&mut menu, p, "Restore appearance defaults", true);
     assert_eq!(menu.appearance.theme, 0);
-    direct_command(&mut menu, p, "Save appearance", true);
-    assert!(menu.appearance_save_requested);
     assert!(menu
         .appearance_status
         .as_ref()
@@ -647,8 +647,8 @@ fn direct_controls_restore_and_save_appearance() {
         .contains("Defaults restored"));
     menu.appearance_row = 13;
     input(&mut menu, p, 0, true);
-    direct_command(&mut menu, p, "Save appearance", true);
-    assert!(menu.appearance_save_requested);
+    direct_command(&mut menu, p, "Undo appearance", true);
+    assert_eq!(menu.appearance.theme, 1);
     let mask = menu.input_with_editing(MAPPER_L, &p.menu_options, true);
     assert_eq!(mask & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y), 0);
     assert!(!menu.save_requested && menu.preview_slot.is_none());
@@ -837,8 +837,6 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
     let mut cached = view::build(p, &menu, false, 0).unwrap();
     menu.appearance.theme = 2;
     assert!(!cached.refresh_cursor(p, &menu, false, 0));
-    let saved = menu.appearance.to_toml().unwrap();
-    menu.appearance = kirby_assist_core::settings_menu::Appearance::parse(&saved).unwrap();
     let rebuilt = view::build(p, &menu, false, 0).unwrap();
     draw(&rebuilt, false);
     let (r, g, b) = menu.appearance.surface();
@@ -1113,7 +1111,7 @@ fn controller_only_editor_routes_return_to_the_selected_sequence() {
 }
 
 #[test]
-fn controller_only_appearance_and_assist_saves() {
+fn controller_only_appearance_and_assist_save() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
@@ -1144,10 +1142,10 @@ fn controller_only_appearance_and_assist_saves() {
     for row in 0..MenuSelection::APPEARANCE_ROWS {
         assert_eq!(m.appearance_row, row);
         press(&mut m, right);
-        assert!(!m.appearance_save_requested);
+        assert!(!m.telemetry_toggle_requested);
         if row >= 12 {
             press(&mut m, MENU_STICK_CLICK);
-            assert_eq!(m.appearance_save_requested, row == 13);
+            assert_eq!(m.appearance == Default::default(), row == 12);
         }
         press(&mut m, down);
     }
@@ -1220,7 +1218,7 @@ fn full_theme_palette_is_scoped_to_menu_and_restored_for_badge_and_toast() {
     for theme in 0..5 {
         menu.appearance.theme = theme;
         menu.appearance_row = 3;
-        menu.appearance_status = Some("Appearance save failed: unavailable".into());
+        menu.appearance_status = Some("Save failed: unavailable".into());
         let scheme = menu.appearance.scheme();
         let snapshot = view::build(profile, &menu, false, 0).unwrap();
         draw(&snapshot, false);

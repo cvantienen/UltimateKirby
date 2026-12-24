@@ -75,9 +75,9 @@ pub(super) struct Snapshot {
     pub(super) editor_note: Option<CString>,
     pub(super) draft: Vec<CString>,
     pub(super) draft_focus: Option<usize>,
-    pub(super) battle_logs: bool,
-    pub(super) battle_log_section: usize,
-    pub(super) battle_log_scroll: u8,
+    pub(super) telemetry: bool,
+    pub(super) telemetry_section: usize,
+    pub(super) telemetry_scroll: u8,
     #[cfg(test)]
     pub(super) details: Vec<Detail>,
     #[cfg(test)]
@@ -569,10 +569,10 @@ pub(super) fn build(
             3..=4 => "Panel size",
             5..=9 => "Placement",
             10..=11 => "Surface",
-            _ => "Restore and save",
+            _ => "Restore and undo",
         }
-    } else if selection.battle_logs_page() {
-        MenuSelection::BATTLE_LOG_SECTIONS.get(selection.battle_log_section).copied().unwrap_or("Overview")
+    } else if selection.telemetry_page() {
+        MenuSelection::TELEMETRY_SECTIONS.get(selection.telemetry_section).copied().unwrap_or("Overview")
     } else if selection.recipe_editing {
         selection.editor_tool_title().unwrap_or("Sequence editor")
     } else if selection.testing_sequence() {
@@ -606,7 +606,7 @@ pub(super) fn build(
         format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
-        if selection.battle_logs_page() && section == "Training diagnostics" {
+        if selection.telemetry_page() && section == "Training diagnostics" {
             format!("{} / Diagnostics", profile.name)
         } else if section == page { format!("{} / {page}", profile.name) }
         else { format!("{} / {page} / {section}", profile.name) }
@@ -615,7 +615,7 @@ pub(super) fn build(
     let training_category = selection.current_page();
     let test = selection.test_result.filter(|(slot, index, _, _)|
         selection.row.slot() == Some(*slot) && selection.choices[*slot as usize] == *index
-            && !selection.tuning_page && !selection.appearance_page() && !selection.battle_logs_page() && !selection.managing());
+            && !selection.tuning_page && !selection.appearance_page() && !selection.telemetry_page() && !selection.managing());
     let summary = if let Some((_, _, step, reason)) = test {
         let reason = reason.replace('_', " ");
         Some(if step > 0 { format!("Last playback  /  Input {step}  /  {reason}") }
@@ -686,8 +686,8 @@ pub(super) fn build(
         } else {
             c"L   Up/Down Field   Left/Right Adjust   R3 Actions"
         }
-    } else if selection.battle_logs_page() {
-        c"L   Up/Down Scroll    Left/Right Report    R3 List"
+    } else if selection.telemetry_page() {
+        c"L   Up/Down Scroll    Left/Right Report    R3 Actions"
     } else if selection.appearance_page() && selection.appearance_row >= 12 {
         c"L+Up/Down Row   L+R3 Apply   L+ZL/ZR Pages"
     } else {
@@ -712,9 +712,9 @@ pub(super) fn build(
         editor_note: selection.editor_note().map(text_cache::copy_text).transpose()?.flatten(),
         draft,
         draft_focus,
-        battle_logs: selection.battle_logs_page(),
-        battle_log_section: selection.battle_log_section,
-        battle_log_scroll: selection.battle_log_scroll,
+        telemetry: selection.telemetry_page(),
+        telemetry_section: selection.telemetry_section,
+        telemetry_scroll: selection.telemetry_scroll,
         #[cfg(test)]
         details,
         #[cfg(test)]

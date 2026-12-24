@@ -23,7 +23,7 @@ pub(super) enum MenuIcon {
     Controller,
     Recipe,
     Settings,
-    Logs,
+    Tcp,
     Appearance,
     Save,
     Back,
@@ -119,7 +119,7 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             bar(0.1, 0.05, 0.0, 0.3);
             bar(0.1, 0.3, 0.25, 0.0);
         }
-        MenuIcon::Recipe | MenuIcon::Logs | MenuIcon::Save => {
+        MenuIcon::Recipe | MenuIcon::Tcp | MenuIcon::Save => {
             bar(0.1, 0.1, 0.0, 0.8);
             bar(0.1, 0.1, 0.8, 0.0);
             bar(0.82, 0.1, 0.0, 0.8);
@@ -143,7 +143,7 @@ fn category_icon(index: usize) -> MenuIcon {
         2 => MenuIcon::Recipe,
         3 => MenuIcon::Settings,
         4 => MenuIcon::Appearance,
-        _ => MenuIcon::Logs,
+        _ => MenuIcon::Tcp,
     }
 }
 
@@ -153,7 +153,9 @@ fn action_icon(label: &CStr) -> MenuIcon {
         MenuIcon::Save
     } else if text.windows(4).any(|part| part == b"Back") || text.windows(6).any(|part| part == b"Return") {
         MenuIcon::Back
-    } else if text.windows(4).any(|part| part == b"Test") || text.windows(6).any(|part| part == b"Record") {
+    } else if text.windows(3).any(|part| part == b"TCP") {
+        MenuIcon::Tcp
+    } else if text.windows(4).any(|part| part == b"Test") {
         MenuIcon::Play
     } else if text.windows(7).any(|part| part == b"Restore") {
         MenuIcon::Reset
@@ -178,8 +180,8 @@ pub(super) unsafe fn section(label: &CStr, tint: ImVec4_c) {
 
 unsafe fn page_strip(view: &Snapshot, scale: f32) {
     let active = view.training_category as usize;
-    let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"Logs"];
-    let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"Log"];
+    let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"TCP"];
+    let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"TCP"];
     let width = igGetContentRegionAvail().x;
     let cell_width = labels.iter().chain([c"Actions"].iter())
         .map(|label| measure_text(label, f32::MAX).x + 8.0 * scale)
@@ -213,16 +215,16 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let gap = 4.0 * scale;
     let [width, height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
     igPushFont(std::ptr::null_mut(), text_size);
-    let log = if view.battle_logs {
-        recording_report(view.battle_log_section)
+    let dashboard = if view.telemetry {
+        telemetry_report(view.telemetry_section)
     } else {
-        diagnostics::deactivate_recording_report();
+        diagnostics::deactivate_telemetry_report();
         None
     };
     // Short pages fit their contents within the configured maximum height.
     let line = igGetTextLineHeightWithSpacing();
     let inside = (width - 12.0 * scale).max(1.0);
-    let height = if view.editor_workspace { height } else if let Some(report) = log.as_ref() {
+    let height = if view.editor_workspace { height } else if let Some(report) = dashboard.as_ref() {
         let lines_per_row = if inside >= line * 16.0 { 1.6 } else { 3.0 };
         height.min(line * (10.0 + report.metric_count() as f32 * lines_per_row) + 24.0 * scale)
     } else if view.mode == 0 && view.focus.is_none() && !view.values.is_empty()
@@ -266,7 +268,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         std::ptr::null_mut(),
         style::overlay_flags(false),
     ) {
-        draw_card_contents(view, scale, log.as_deref());
+        draw_card_contents(view, scale, dashboard.as_deref());
     }
     igEnd();
     igPopStyleVar(6);
@@ -282,7 +284,7 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 }
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
-unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
+unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
     let origin = ImVec2_c { x: igGetCursorPosX(), y: igGetCursorPosY() };
     let area = igGetContentRegionAvail();
     page_strip(view, scale);
@@ -290,7 +292,12 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport
     icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
     igSeparator();
     if let Some(status) = &view.status {
-        icon_label(status, MenuIcon::Save, scale, message_tint(status));
+        let icon = if view.training_category == MenuSelection::APPEARANCE_CATEGORY {
+            MenuIcon::Appearance
+        } else {
+            MenuIcon::Save
+        };
+        icon_label(status, icon, scale, message_tint(status));
     }
     let width = igGetContentRegionAvail().x.max(1.0);
     let line = igGetTextLineHeightWithSpacing();
@@ -311,7 +318,7 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, log: Option<&LogReport
     let height = (igGetContentRegionAvail().y - footer - 2.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
-        draw_workspace(view, scale, log);
+        draw_workspace(view, scale, dashboard);
     }
     igEndChild();
     if footer > 0.0 {
@@ -371,7 +378,7 @@ unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: 
     igEndChild();
 }
 
-unsafe fn draw_workspace(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
+unsafe fn draw_workspace(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
     let region = igGetContentRegionAvail();
     let line = igGetTextLineHeightWithSpacing();
     let mut pane_height = region.y;
@@ -414,19 +421,19 @@ unsafe fn draw_workspace(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
         if view.editor_workspace {
             draw_recipe_body(view, scale, igGetContentRegionAvail().y);
         } else {
-            draw_page(view, scale, log);
+            draw_page(view, scale, dashboard);
         }
     }
     igEndChild();
 }
 
-unsafe fn draw_page(view: &Snapshot, scale: f32, log: Option<&LogReport>) {
+unsafe fn draw_page(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
     let line = igGetTextLineHeightWithSpacing();
-    if let Some(report) = log {
+    if let Some(report) = dashboard {
         let height = (igGetContentRegionAvail().y - 4.0 * scale).max(1.0);
-        if begin_child(c"##recording_report", ImVec2_c { x: 0.0, y: height }, true) {
-            draw_log_report(report, scale);
-            let fraction = f32::from(view.battle_log_scroll) / f32::from(MenuSelection::BATTLE_LOG_SCROLL_STEPS);
+        if begin_child(c"##telemetry_report", ImVec2_c { x: 0.0, y: height }, true) {
+            draw_telemetry_report(report, scale);
+            let fraction = f32::from(view.telemetry_scroll) / f32::from(MenuSelection::TELEMETRY_SCROLL_STEPS);
             igSetScrollY(igGetScrollMaxY().max(0.0) * fraction.min(1.0));
         }
         igEndChild();
@@ -573,20 +580,16 @@ unsafe fn draw_detail(detail: &view::Detail) {
 pub(super) fn message_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
     if bytes.starts_with(b"Save failed")
-        || bytes.starts_with(b"Appearance save failed")
-        || bytes.starts_with(b"Cannot start appearance save")
-        || bytes.starts_with(b"Appearance save unavailable")
     {
         palette::error()
     } else if bytes.starts_with(b"Unsaved")
         || bytes.windows(7).any(|word| word == b"unsaved")
-        || bytes.starts_with(b"Earlier appearance saved")
         || bytes.starts_with(b"Saving")
         || bytes.windows(4).any(|part| part == b"busy")
         || bytes.windows(7).any(|part| part == b"pending")
     {
         palette::warning()
-    } else if bytes.starts_with(b"Saved") || bytes.starts_with(b"Appearance saved") || bytes == b"Fighter edits saved" {
+    } else if bytes.starts_with(b"Saved") || bytes == b"Fighter edits saved" {
         palette::success()
     } else {
         palette::muted()

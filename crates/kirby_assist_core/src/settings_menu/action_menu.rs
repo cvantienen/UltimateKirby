@@ -59,13 +59,17 @@ impl MenuSelection {
                 vec!["Back", "Confirm focused item"]
             } else { vec!["Confirm focused item", "Back"] };
         }
-        let battle_logs = self.battle_logs_page();
+        let telemetry = self.telemetry_page();
         let appearance = self.appearance_page();
-        let fighter_page = !appearance && !battle_logs;
+        let fighter_page = !appearance && !telemetry;
         let can_edit_fighter = fighter_page && self.editing_allowed();
         let has_slot = self.row.slot().is_some();
-        if battle_logs {
-            actions.extend(Self::BATTLE_LOG_SECTIONS);
+        if telemetry {
+            actions.extend(Self::TELEMETRY_SECTIONS);
+            if !self.reader_unavailable {
+                actions.push("Toggle Native Reader");
+                if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
+            }
         }
         if self.tuning_page {
             actions.push("Save fighter settings");
@@ -91,7 +95,7 @@ impl MenuSelection {
             actions.push("Restore saved settings");
         }
         if appearance {
-            actions.extend(["Restore defaults", "Save appearance"]);
+            actions.push("Restore defaults");
             if self.previous_appearance.is_some() { actions.push("Undo appearance"); }
         }
         if has_slot && fighter_page && !self.tuning_page {
@@ -225,22 +229,22 @@ impl MenuSelection {
         if !sample.editing || !sample.navigation || sample.toggled {
             return None;
         }
-        if self.battle_logs_page() {
+        if self.telemetry_page() {
             if sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
-                let count = Self::BATTLE_LOG_SECTIONS.len();
-                self.battle_log_section = cycle(self.battle_log_section, count, sample.pad == DPAD_RIGHT);
-                self.battle_log_scroll = 0;
+                let count = Self::TELEMETRY_SECTIONS.len();
+                self.telemetry_section = cycle(self.telemetry_section, count, sample.pad == DPAD_RIGHT);
+                self.telemetry_scroll = 0;
                 self.content_changed();
             }
             let move_cursor = sample.vertical_due(&mut self.hold);
             if move_cursor {
-                let previous = self.battle_log_scroll;
-                self.battle_log_scroll = if sample.pad == DPAD_DOWN {
-                    previous.saturating_add(1).min(Self::BATTLE_LOG_SCROLL_STEPS)
+                let previous = self.telemetry_scroll;
+                self.telemetry_scroll = if sample.pad == DPAD_DOWN {
+                    previous.saturating_add(1).min(Self::TELEMETRY_SCROLL_STEPS)
                 } else {
                     previous.saturating_sub(1)
                 };
-                if previous != self.battle_log_scroll {
+                if previous != self.telemetry_scroll {
                     self.content_changed();
                 }
             }
@@ -271,28 +275,28 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
         self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
-        if self.battle_logs_page() {
-            if let Some(section) = Self::BATTLE_LOG_SECTIONS.iter().position(|&name| action == name) {
-                self.battle_log_section = section;
-                self.battle_log_scroll = 0;
+        if self.telemetry_page() {
+            if matches!(action, "Toggle Native Reader" | "Toggle TCP telemetry") && !self.menu_hidden {
+                self.reader_toggle_requested = action == "Toggle Native Reader";
+                self.telemetry_toggle_requested = action == "Toggle TCP telemetry";
+                self.telemetry_section = 0;
+                self.telemetry_scroll = 0;
+                return;
+            }
+            if let Some(section) = Self::TELEMETRY_SECTIONS.iter().position(|&name| action == name) {
+                self.telemetry_section = section;
+                self.telemetry_scroll = 0;
                 return;
             }
         }
         if self.open_dropdown(action, presets) { return; }
         if self.appearance_page() {
-            match action {
-                "Restore defaults" | "Save appearance" => {
-                    self.appearance_row = if action == "Restore defaults" { 12 } else { 13 };
-                    self.apply_appearance_action();
-                    return;
-                }
-                "Undo appearance" => {
-                    if let Some(old) = self.previous_appearance.take() { self.appearance = old; }
-                }
+            self.appearance_row = match action {
+                "Restore defaults" => 12,
+                "Undo appearance" => 13,
                 _ => return,
-            }
-            self.appearance_status = Some("Unsaved appearance".into());
-            self.content_changed();
+            };
+            self.apply_appearance_action();
             return;
         }
         if action == "Restore saved settings" && self.tuning_page {

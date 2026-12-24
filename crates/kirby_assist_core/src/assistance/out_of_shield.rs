@@ -327,7 +327,7 @@ pub struct Target {
     pub dangerous: bool,
     pub recovery: Option<f32>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub object: u32,
     /// native fighter-kind ID.

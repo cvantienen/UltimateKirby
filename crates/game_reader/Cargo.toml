@@ -1,0 +1,22 @@
+[package]
+name = "game_reader"
+version = "1.0.0"
+edition = "2021"
+
+[package.metadata.skyline]
+titleid = "01006A800016E000"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+skyline = "0.6.0"
+nnsdk = "0.6.2"
+kirby_assist_core = { path = "../kirby_assist_core", features = ["reader"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+lto = true

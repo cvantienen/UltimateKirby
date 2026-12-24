@@ -6,33 +6,33 @@ import sequence_transfer as transfer
 
 def catalog(root, enabled):
     root.mkdir()
-    (root / 'configs.toml').write_text('[settings]\nenabled=' + str(enabled).lower() + '\n[menu]\nscale=' + ('100' if enabled else '90') + '\n')
+    (root / 'templates.toml').write_text('[template.example]\nactions="wait:' + ('1' if str(enabled).lower() == 'true' else '2') + '"\n')
     (root / 'fighters').mkdir()
     (root / 'fighters/kirby.toml').write_text('[kirby.neutral.test]\nactions="wait:1"\n')
     (root / 'unrelated.json').write_text('{"page": 2}')
 
 
-def test_whole_folder_preserves_unselected_fighters_menu_and_legacy(tmp_path):
+def test_whole_folder_preserves_unselected_fighters_and_legacy(tmp_path):
     origin, destination = tmp_path / 'repo', tmp_path / 'device'
     catalog(origin, True)
     catalog(destination, False)
     (destination / 'fighters/yoshi.toml').write_text('[yoshi.settings]\nenabled=true\n')
     (destination / 'sequences.txt').write_text('legacy untouched')
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
-    assert set(plan.source_files) == {'configs.toml', 'fighters/kirby.toml'}
+    assert set(plan.source_files) == {'templates.toml', 'fighters/kirby.toml'}
     result = transfer.commit(plan, tmp_path / 'backups')
     assert result['verified']
-    assert (Path(result['backup']) / 'before/configs.toml').read_text().startswith('[settings]\nenabled=false\n')
+    assert (Path(result['backup']) / 'before/templates.toml').read_text().startswith('[template.example]\nactions="wait:2"\n')
     assert (destination / 'unrelated.json').read_text() == '{"page": 2}'
     assert (destination / 'fighters/yoshi.toml').exists()
     assert (destination / 'sequences.txt').read_text() == 'legacy untouched'
 
 
-def test_selected_fighter_no_settings_read_and_source_recheck(tmp_path):
+def test_selected_fighter_no_templates_read_and_source_recheck(tmp_path):
     origin, destination = tmp_path / 'repo', tmp_path / 'device'
     catalog(origin, True)
     catalog(destination, False)
-    (origin / 'configs.toml').write_text('invalid TOML ignored for fighter transfer')
+    (origin / 'templates.toml').write_text('invalid TOML ignored for fighter transfer')
     source = transfer.Endpoint('local', str(origin))
     target = transfer.Endpoint('local', str(destination))
     plan = transfer.prepare(source, target, 'kirby')
@@ -48,7 +48,7 @@ def test_destination_change_and_new_source_file_invalidate_preview(tmp_path):
     catalog(origin, True)
     catalog(destination, False)
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
-    (destination / 'configs.toml').write_text('[settings]\nchanged=true\n')
+    (destination / 'templates.toml').write_text('[settings]\nchanged=true\n')
     with pytest.raises(RuntimeError, match='Destination changed'):
         transfer.commit(plan, tmp_path / 'backups')
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
@@ -57,18 +57,41 @@ def test_destination_change_and_new_source_file_invalidate_preview(tmp_path):
         transfer.commit(plan, tmp_path / 'backups')
 
 
-def test_menu_is_transferred_in_consolidated_config(tmp_path):
+def test_full_transfer_without_templates_leaves_destination_templates_and_legacy_alone(tmp_path):
+    origin, destination = tmp_path / 'repo', tmp_path / 'device'
+    catalog(origin, True)
+    catalog(destination, False)
+    (origin / 'templates.toml').unlink()
+    (origin / 'configs.toml').write_text('invalid old preferences')
+    (destination / 'configs.toml').write_text('legacy')
+    before = (destination / 'templates.toml').read_bytes()
+    plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
+    assert list(plan.source_files) == ['fighters/kirby.toml']
+    transfer.commit(plan, None)
+    assert (destination / 'templates.toml').read_bytes() == before
+    assert (destination / 'configs.toml').read_text() == 'legacy'
+
+
+def test_explicit_template_file_never_selects_adjacent_fighters(tmp_path):
+    origin, destination = tmp_path / 'repo', tmp_path / 'device'
+    catalog(origin, True)
+    catalog(destination, False)
+    endpoints = [transfer.Endpoint('local', str(root / 'templates.toml')) for root in (origin, destination)]
+    assert list(transfer.prepare(*endpoints).source_files) == ['templates.toml']
+
+
+def test_templates_only_transfer(tmp_path):
     origin, destination = tmp_path / 'repo', tmp_path / 'device'
     catalog(origin, True)
     catalog(destination, False)
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)), parts=('config',))
-    assert set(plan.source_files) == {'configs.toml'}
+    assert set(plan.source_files) == {'templates.toml'}
     transfer.commit(plan, tmp_path / 'backups')
-    assert (destination / 'configs.toml').read_bytes() == (origin / 'configs.toml').read_bytes()
+    assert (destination / 'templates.toml').read_bytes() == (origin / 'templates.toml').read_bytes()
 
 
 def test_remote_legacy_and_staged_paths_rejected():
-    for path in ('/ultimate/kirby_assist/sequences.txt', '/ultimate/kirby_assist/sequences.upload.txt', '/ultimate/kirby_assist/config.txt', '/ultimate/kirby_assist/config.toml', '/ultimate/kirby_assist/menu.json'):
+    for path in ('/ultimate/kirby_assist/sequences.txt', '/ultimate/kirby_assist/sequences.upload.txt', '/ultimate/kirby_assist/config.txt', '/ultimate/kirby_assist/configs.toml', '/ultimate/kirby_assist/config.toml', '/ultimate/kirby_assist/menu.json'):
         with pytest.raises(ValueError):
             transfer.Endpoint('switch1', path)
 
@@ -77,7 +100,7 @@ def test_host_backups_all_verified_before_first_config_overwrite(tmp_path, monke
     origin = tmp_path / 'repo'
     catalog(origin, True)
     events = []
-    originals = {'configs.toml': b'[settings]\nenabled=false\n',
+    originals = {'templates.toml': b'[template.example]\nactions="wait:2"\n',
                  'fighters/kirby.toml': b'[kirby.settings]\nenabled=false\n'}
     source = transfer.Endpoint('local', str(origin))
     target = transfer.Endpoint('switch1', transfer.ACTIVE)
@@ -147,12 +170,12 @@ def test_remote_failure_preserves_originals_and_concurrent_edits(monkeypatch, fa
 def test_host_backup_failure_prevents_all_configuration_overwrites(tmp_path, monkeypatch):
     origin = tmp_path / 'repo'
     catalog(origin, True)
-    original = b'[settings]\nenabled=false\n'
+    original = b'[template.example]\nactions="wait:2"\n'
     (origin / 'fighters/kirby.toml').unlink()
     source = transfer.Endpoint('local', str(origin))
     target = transfer.Endpoint('switch1', transfer.ACTIVE)
-    data = {'configs.toml': (origin / 'configs.toml').read_bytes()}
-    plan = transfer.FolderPlan(source, target, None, data, {'configs.toml': original}, 'test')
+    data = {'templates.toml': (origin / 'templates.toml').read_bytes()}
+    plan = transfer.FolderPlan(source, target, None, data, {'templates.toml': original}, 'test')
     events = []
     class Peer:
         def __enter__(self): return self
@@ -200,16 +223,16 @@ def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path)
     backup = tmp_path / 'backups'
     pair = transfer.SwitchPair(transfer.prepare_many(source, [first, second]))
     preview = pair.details()
-    assert [row['status'] for row in preview['files']] == ['replace', 'unchanged'] * 2
-    config_bytes = (roots[0] / 'configs.toml').stat().st_size
+    assert [row['status'] for row in preview['files']] == ['unchanged', 'replace'] * 2
+    config_bytes = (roots[0] / 'templates.toml').stat().st_size
     fighter_bytes = (roots[0] / 'fighters/kirby.toml').stat().st_size
     assert preview['bytes'] == 2 * (config_bytes + fighter_bytes)
     assert preview['changed_bytes'] == 2 * config_bytes
-    original = (roots[1] / 'configs.toml').read_bytes()
-    (roots[2] / 'configs.toml').write_text('[menu]\nscale=85\n')
+    original = (roots[1] / 'templates.toml').read_bytes()
+    (roots[2] / 'templates.toml').write_text('[menu]\nscale=85\n')
     with pytest.raises(RuntimeError, match='Destination changed'):
         transfer.commit(pair, backup)
-    assert (roots[1] / 'configs.toml').read_bytes() == original
+    assert (roots[1] / 'templates.toml').read_bytes() == original
     assert not backup.exists()
     fighter = roots[1] / 'fighters/kirby.toml'
     before = fighter.stat()
@@ -218,7 +241,7 @@ def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path)
     assert len(result['destinations']) == 2
     for item, root in zip(result['destinations'], roots[1:]):
         assert item['verified']
-        assert (root / 'configs.toml').read_bytes() == (roots[0] / 'configs.toml').read_bytes()
+        assert (root / 'templates.toml').read_bytes() == (roots[0] / 'templates.toml').read_bytes()
         assert not (Path(item['backup']) / 'before/fighters/kirby.toml').exists()
     assert fighter.stat().st_mtime_ns == before.st_mtime_ns
     assert fighter.stat().st_ino == before.st_ino

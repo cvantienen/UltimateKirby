@@ -330,7 +330,7 @@ mod fair_followup {
     const FIRST_HIT_FRAMES: Range<f32> = 0.0..17.0;
 
     /// Copied Kirby state used by the first-hit forward-air follow-up.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct FairContext {
         /// Kirby's native battle-object ID.
         pub object: u32,
@@ -578,7 +578,7 @@ mod trip_followup {
     use crate::shared::observations::gameplay::ControllerOutput;
 
     /// Nearby opponent identity and status used by Kirby's trip follow-up.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct TripTarget {
         /// Opponent battle-object ID.
         pub id: u32,
@@ -626,7 +626,7 @@ mod trip_followup {
     }
 
     /// Copied Kirby and opponent state used to recognize a down-tilt trip.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct TripContext {
         /// Kirby's native battle-object ID.
         pub object: u32,

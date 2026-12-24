@@ -4,7 +4,7 @@ use crate::fighters::native_states::{self, situation, status};
 use crate::shared::native_input::{self, MAPPER_A};
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     pub tilt_stick: bool,
     pub poke: u8,

@@ -1,84 +1,77 @@
 //! Explicit offline import only. Never edit an existing installation.
 use super::{read_source, Catalog, FighterProfiles};
-use kirby_assist_core::{config::document, live_input::LiveConfig};
+use kirby_assist_core::config::document;
 use std::{fs, io::Write, path::Path};
 use toml::{Table, Value};
-
-fn merge(target: &mut Table, incoming: Table) -> Result<(), String> {
-    for (key, value) in incoming {
-        match (target.get_mut(&key), value) {
-            (Some(Value::Table(old)), Value::Table(new)) => merge(old, new)?,
-            (Some(old), new) if *old == new => (),
-            (Some(_), _) => return Err(format!("Conflicting legacy values for {key}")),
-            (None, new) => {
-                target.insert(key, new);
-            }
-        }
-    }
-    Ok(())
-}
 
 fn convert(
     mut input: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<Vec<(String, String)>, String> {
-    let mut root = Table::new();
-    if let Some(source) = input("sequences.txt")? {
-        root = Catalog::split_legacy(&source)?;
-    }
-    if let Some(source) = input("config.txt")? {
-        let settings = LiveConfig::legacy_table(&source)?;
-        merge(
-            &mut root,
-            Table::from_iter([("settings".into(), Value::Table(settings))]),
-        )?;
-    }
-    if let Some(source) = input("config.toml")? {
-        let mut config: Table = toml::from_str(&source).map_err(|e| e.to_string())?;
-        if config.values().all(|value| !value.is_table()) {
-            config = Table::from_iter([("settings".into(), Value::Table(config))]);
+    let mut root = match input("sequences.txt")? {
+        Some(source) => Catalog::split_legacy(&source)?,
+        None => Table::new(),
+    };
+    let mut catalog = Catalog::default();
+    let mut files = Vec::new();
+    let mut templates = match root.remove("template") {
+        Some(Value::Table(table)) => table,
+        Some(_) => return Err("Expected [template]".into()),
+        None => Table::new(),
+    };
+    for name in ["configs.toml", "config.toml", "templates.toml"] {
+        let Some(source) = input(name)? else { continue };
+        if name == "templates.toml" {
+            Catalog::parse_templates(&source)?;
         }
-        document::parse(&toml::to_string(&config).map_err(|e| e.to_string())?)?;
-        merge(&mut root, config)?;
-    }
-    if let Some(source) = input("menu.json")? {
-        let menu: serde_json::Value = serde_json::from_str(&source).map_err(|e| e.to_string())?;
-        let menu = Value::try_from(menu).map_err(|e| e.to_string())?;
-        merge(&mut root, Table::from_iter([("menu".into(), menu)]))?;
-    }
-    if root.is_empty() {
-        return Err("No legacy configuration found".into());
-    }
-    let mut shared = Table::new();
-    for key in ["settings", "menu", "template"] {
-        if let Some(value) = root.remove(key) {
-            shared.insert(key.into(), value);
+        let mut document: Table = toml::from_str(&source).map_err(|e| format!("{name}: {e}"))?;
+        if name == "config.toml" && document.values().all(|value| !value.is_table()) {
+            continue;
+        }
+        document.remove("settings");
+        document.remove("menu");
+        if let Some(value) = document.remove("template") {
+            let table = value.as_table().ok_or("Expected [template]")?;
+            for (id, recipe) in table {
+                if templates.insert(id.clone(), recipe.clone()).is_some() {
+                    return Err(format!("Duplicate template {id}"));
+                }
+            }
+        }
+        if !document.is_empty() {
+            return Err(format!("Unexpected sections in {name}"));
         }
     }
-    // An older installation never implicitly opts in to recording during play.
-    shared
-        .entry("settings")
-        .or_insert_with(|| Value::Table(Table::new()))
-        .as_table_mut()
-        .ok_or("Expected [settings]")?
-        .entry("battle_log_stream_enabled")
-        .or_insert(Value::Boolean(false));
-    let shared = toml::to_string_pretty(&shared).map_err(|e| e.to_string())?;
-    let (_, mut catalog) = document::parse(&shared)?;
-    let mut files = vec![("configs.toml".into(), shared)];
+    if !templates.is_empty() {
+        let document = Table::from_iter([("template".into(), Value::Table(templates))]);
+        let text = toml::to_string_pretty(&document).map_err(|e| e.to_string())?;
+        catalog = Catalog::parse_templates(&text)?;
+        files.push(("templates.toml".into(), text));
+    }
     let profiles = FighterProfiles::default();
     profiles.validate()?;
-    for (owner, tables) in root {
-        if !profiles.all_profiles().any(|p| p.name == owner) {
-            return Err(format!("Unknown fighter file owner: {owner}"));
-        }
-        let document = Table::from_iter([(owner.clone(), tables)]);
-        let text = toml::to_string_pretty(&document).map_err(|e| e.to_string())?;
-        catalog.merge(Catalog::parse_fighter_toml(&text, &owner)?)?;
-        files.push((format!("fighters/{owner}.toml"), text));
+    for profile in profiles.all_profiles() {
+        let owner = profile.name;
+        let path = format!("fighters/{owner}.toml");
+        let text = match (input(&path)?, root.remove(owner)) {
+            (Some(_), Some(_)) => return Err(format!("Conflicting fighter sources: {owner}")),
+            (Some(text), None) => text,
+            (None, Some(tables)) => {
+                let document = Table::from_iter([(owner.into(), tables)]);
+                toml::to_string_pretty(&document).map_err(|e| e.to_string())?
+            }
+            (None, None) => continue,
+        };
+        catalog.merge(Catalog::parse_fighter_toml(&text, owner)?)?;
+        files.push((path, text));
+    }
+    if let Some(owner) = root.keys().next() {
+        return Err(format!("Unknown fighter file owner: {owner}"));
+    }
+    if files.is_empty() {
+        return Err("No templates or fighter documents to migrate".into());
     }
     catalog.validate(&profiles)?;
-    if files.iter().map(|(_, text)| text.len() as u64).sum::<u64>()
-        > document::MAX_AGGREGATE_BYTES
+    if files.iter().map(|(_, text)| text.len() as u64).sum::<u64>() > document::MAX_AGGREGATE_BYTES
     {
         return Err("Converted configuration exceeds the startup limit".into());
     }
@@ -86,6 +79,26 @@ fn convert(
 }
 
 pub(super) fn migrate(input: &Path, output: &Path) -> Result<usize, String> {
+    let fighters = input.join("fighters");
+    if fighters.try_exists().map_err(|e| e.to_string())? {
+        for entry in fs::read_dir(fighters).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if let Some(ext) = path
+                .extension()
+                .filter(|ext| ext.eq_ignore_ascii_case("toml"))
+            {
+                let owner = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or("Invalid fighter filename")?;
+                if !kirby_assist_core::fighters::fighter_profiles::PROFILE_NAMES.contains(&owner)
+                    || ext != "toml"
+                {
+                    return Err(format!("Unknown fighter file: {}", path.display()));
+                }
+            }
+        }
+    }
     let files = convert(|name| match fs::File::open(input.join(name)) {
         Ok(file) => read_source(file)
             .map(Some)
@@ -93,7 +106,7 @@ pub(super) fn migrate(input: &Path, output: &Path) -> Result<usize, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{name}: {e}")),
     })?;
-    // Reserve a new directory and publish the shared file last. Never replace or
+    // Reserve a new directory and publish any templates last. Never replace or
     // delete someone else's file, even if another process races the import.
     fs::create_dir(output).map_err(|e| format!("Choose a new output directory: {e}"))?;
     fs::create_dir(output.join("fighters")).map_err(|e| e.to_string())?;
@@ -119,27 +132,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn combines_settings_appearance_templates_and_fighter_data_without_overriding_conflicts() {
-        let files = convert(|name| Ok(Some(match name {
-            "sequences.txt" => "[universal.settings]\nauto_tech=true\n[template.test]\nstart_delay=0\nactions=wait:1\n[kirby.settings]\nauto_di_default=false\n[kirby.x.test]\nname=123\ndefault=true\nstart_delay=2\nactions=wait:4",
-            "config.txt" => "player_index=3\nauto_di_mode=escape",
-            "config.toml" => "[settings]\ntakeover=true",
-            "menu.json" => r#"{"theme":3,"scale":115}"#,
-            _ => unreachable!(),
-        }.into()))).unwrap();
-        let (config, catalog) = document::parse(&files[0].1).unwrap();
-        assert!(config.controls.auto_tech && config.controls.takeover);
-        assert_eq!(config.player_index, 3);
-        assert!(!config.battle_log_stream_enabled);
-        assert_eq!(catalog.templates.len(), 1);
-        assert_eq!(document::appearance(&files[0].1).unwrap().theme, 3);
+    fn split_import_preserves_fighter_bytes_and_only_extracts_templates() {
+        let fighter = "# preserve me\n[kirby.settings]\nauto_di_default=false\n";
+        let shared = "[settings]\nenabled=false\n[menu]\ntheme=3\n[template.test]\nstart_delay=0\nactions='wait:1'";
+        let files = convert(|name| {
+            Ok(match name {
+                "configs.toml" => Some(shared.into()),
+                "fighters/kirby.toml" => Some(fighter.into()),
+                _ => None,
+            })
+        })
+        .unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].0, "templates.toml");
+        assert_eq!(
+            Catalog::parse_templates(&files[0].1)
+                .unwrap()
+                .templates
+                .len(),
+            1
+        );
+        assert_eq!(files[1], ("fighters/kirby.toml".into(), fighter.into()));
+        assert!(convert(|name| Ok(match name {
+            "configs.toml" => Some(shared.into()),
+            "templates.toml" => Some("[template.test]\nstart_delay=0\nactions='wait:2'".into()),
+            _ => None,
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn legacy_import_omits_globals_and_rejects_conflicting_fighter_sources() {
+        let source = "[universal.settings]\nretired_flag=true\n[template.test]\nstart_delay=0\nactions=wait:1\n[kirby.settings]\nauto_di_default=false\n[kirby.x.test]\nname=123\ndefault=true\nstart_delay=2\nactions=wait:4";
+        let files = convert(|name| Ok((name == "sequences.txt").then(|| source.into()))).unwrap();
+        assert_eq!(
+            Catalog::parse_templates(&files[0].1)
+                .unwrap()
+                .templates
+                .len(),
+            1
+        );
         let fighter = Catalog::parse_fighter_toml(&files[1].1, "kirby").unwrap();
         assert_eq!(fighter.entries()[0].name.as_deref(), Some("123"));
         assert!(fighter.entries()[0].default);
         assert_eq!(fighter.tuning.len(), 1);
         assert!(convert(|name| Ok(match name {
-            "sequences.txt" => Some("[universal.settings]\nenabled=false".into()),
-            "config.txt" => Some("enabled=true".into()),
+            "sequences.txt" => Some(source.into()),
+            "fighters/kirby.toml" => Some("[kirby.settings]\nauto_di_default=true".into()),
             _ => None,
         }))
         .is_err());
@@ -151,7 +190,10 @@ mod tests {
         let files = convert(|name| Ok((name == "sequences.txt").then(|| source.into()))).unwrap();
         let catalog = Catalog::parse(source).unwrap();
         let mut count = 0;
-        for (file, text) in &files[1..] {
+        for (file, text) in &files {
+            if file == "templates.toml" {
+                continue;
+            }
             let owner = Path::new(file).file_stem().unwrap().to_str().unwrap();
             let saved = Catalog::parse_fighter_toml(text, owner).unwrap();
             for entry in saved.entries() {

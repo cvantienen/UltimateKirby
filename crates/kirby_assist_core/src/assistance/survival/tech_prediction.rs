@@ -34,7 +34,7 @@ fn arc_height(vy: f32, acceleration: f32, t: f32) -> f32 {
 }
 
 /// One recent, copied observation; no game pointer or poll-based clock.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FloorMotionSample {
     pub object: u32,
     /// native fighter status.
@@ -47,7 +47,7 @@ pub struct FloorMotionSample {
     pub rate: f32,
     pub vy: f32,
 }
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct FloorMotionHistory {
     last: Option<FloorMotionSample>,
     acceleration: f32,

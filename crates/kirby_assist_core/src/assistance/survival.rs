@@ -7,7 +7,7 @@ pub mod combat_assist {
 
     use super::{is_new_hit, launch_di_window, stick_engaged, MAX_DAMAGE_STOP_DI_FRAMES};
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct SdiContext {
         pub object: u32,
         pub damage_stop: bool,

@@ -1,11 +1,11 @@
 //! Deterministic native snapshots, without a game process.
 #![allow(dead_code)]
 
-#[path = "../../../src/game_reader/memory.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/memory.rs"]
 mod memory;
-#[path = "../../../src/game_reader/hurtboxes.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/hurtboxes.rs"]
 mod hurtboxes;
-#[path = "../../../src/game_reader/grabs.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/grabs.rs"]
 mod grabs;
 
 use hurtboxes::{Hurtbox, HurtboxSnapshot};

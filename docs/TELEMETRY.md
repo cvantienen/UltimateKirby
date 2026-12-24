@@ -1,20 +1,39 @@
-# Battle recording reference
+# Live game telemetry
 
-For live debugging, use [Skyline diagnostics](DIAGNOSTICS.md). For file recording, enable `battle_log_enabled` in `[settings]`. `battle_log_max_mib` sets the combined payload budget for two reusable buffers, 1–24 MiB with a default of 18. Files go to `sd:/ultimate/kirby_assist/battle_logs/`. Use [Workbench](WORKBENCH.md#battle-logs) to import or retrieve them.
+`libgame_reader.nro` reads battle state by default. TCP starts **off**. In the Kirby Assist menu, open **Telemetry** → **Actions** with **L + R3**. If the reader is off, use **Toggle Native Reader** first. Select **Toggle TCP telemetry** and confirm with **L + R3**. Both controls are session-only. Disable TCP when finished.
 
-Both builds collect available scalar and collision details on every accepted capture. A verified tick is recorded once. When the counter is unavailable, each valid callback can produce a record. Full detail can fill the buffer quickly.
+Use a trusted private LAN only. The Switch listens on TCP port **42420**. The read-only stream includes gameplay and controller data without authentication or encryption. Never forward the port. No battle logs are written to the SD card.
 
-With streaming off, the writer truncates at the byte limit and saves after a confirmed inactive phase and a 500 ms grace period. Missing callbacks alone cannot end a recording. A spare permits an immediate rematch; when both buffers are occupied, the next recording is explicitly skipped.
+## View or capture
 
-Both modes verify temporary files before renaming. Transient SD errors retain the job for retry. Three consecutive permanent failures on the same chunk (invalid input or path type, unsupported operation) mark the match incomplete and unblock later matches. A missing stream prefix is checked three times with the directory accessible; a shortened prefix is rejected immediately.
+For the latest frame, use [Workbench → Game Logger](WORKBENCH.md#game-logger). Choose Record, Stop, then Download for a Mac-side archive. For CLI capture, disconnect Workbench first. Run one receiver at a time from the checkout root, replacing `SWITCH_IP` with the console’s private IPv4 address:
 
-With decision tracing enabled, up to 32 mapper decisions are queued in poll order between captures. Overflow counts toward dropped queries; decisions never carry into the next match.
+```sh
+python3 tools/receive_telemetry.py SWITCH_IP --archive session.kbtm
+```
 
-With `battle_log_stream_enabled = true`, the background writer can save sealed chunks to SD during play. Each chunk has its own time origin. Match the generation and update ranges across chunks.
+Omit `--archive session.kbtm` for live statistics only. Stop with Ctrl-C. Use a new filename for each connection, monitor disk space and keep archives private. Open **Replay .kbtm** in Workbench to play the archive directly, or validate offline:
+
+```sh
+python3 tools/receive_telemetry.py --replay session.kbtm --validate
+```
 
 ## Wire format
 
-The writer and decoder support only little-endian `KBRYREC` v9. Earlier recordings are intentionally unsupported. The 256-byte header embeds recording quality and full-width omission counters; no quality sidecar file is required. Each record has a 41-byte prefix with an optional observed global counter. Its presence is explicit and does not prove simulation-frame identity. Detail payloads use a `u16` kind and `u32` length.
+Each envelope is a 60-byte little-endian `struct` (`<4sBBHIQQQQQQ`) followed by exactly `payload_len` bytes. Fields: `KBTM`, version 1, kind, reserved zero (u16), payload length (u32, maximum 524288), then six u64s: session ID, sequence (hello 0, then +1 per sent envelope), match generation, microseconds since connection, cumulative drops and cumulative native read failures. TCP read boundaries have no meaning.
+
+| Kind | Payload |
+| --- | --- |
+| 1 hello | Empty, generation 0 |
+| 2 frame | One independent `KBRYREC` v9 Continued sample per validated counter. No raw fallback when unavailable. |
+| 3 match end | One winner-mask byte or empty if unknown |
+| 4 heartbeat | Empty, generation 0 |
+| 5 scene | `<BBBBIII>` phase (unknown, idle, playing, results), Training, initialized, melee, raw mode, validity mask, selected controller buttons |
+| 6 overlay | `<BBHi>` Kirby Assist visible, category (0–5 or 255 unknown), reserved zero, fighter kind (-1 unknown) |
+
+### Frame payload
+
+The 256-byte header embeds recording quality and omission counters. The following table describes observation extensions, not envelope kinds.
 
 | Kind | Payload |
 | --- | --- |
@@ -51,4 +70,6 @@ Use the matching Workbench for new recordings. Older decoders may reject the add
 - Geometry covers bounded observed attacks and objects. The pinned attack-prefix read omits unverified capability flags. Guard and counter geometry copies are bounded independently.
 - The decoder retains partial/truncated warnings and rejects malformed structure. Playback is a recorded position map. Use native move/collision evidence for claims about delivery, contact, or attribution.
 
-Implementation lives in `src/game_reader/{sampling,queries,recording,recorder}.rs`. Decoder and local archive logic live in `tools/workbench_app/workbench_battle.py`.
+The receiver is `tools/receive_telemetry.py`. Offline decoding and the Workbench library live in `tools/workbench_app/workbench_battle.py`.
+
+Scene and overlay messages have generation zero and are sent on change, including outside battle. Mask bits 0, 1 and 2 indicate mode, controller and overlay availability. Training and initialized use 255 for unknown. The raw mode is not a verified stock menu page. The view reconstructs observed data, not rendered game graphics. No heap snapshots or unrelated memory are transmitted.

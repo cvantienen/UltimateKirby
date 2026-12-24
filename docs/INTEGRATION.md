@@ -1,16 +1,14 @@
 # Install Kirby Assist
 
-Use a compatible Atmosphere/Skyline setup with NRO Hook, a matching Kirby Assist NRO, and the ImGui host/shim for the menu. Check your [controller mapping](CONTROLS.md#controller-layouts).
+Use a compatible Atmosphere/Skyline setup with NRO Hook, both Standard NROs, and the ImGui host/shim for the menu. Check your [controller mapping](CONTROLS.md#controller-layouts).
 
-1. Fully close Smash and back up your current plugin and configuration.
-2. Use a matching package or [build one locally](BUILD.md). If the package contains `atmosphere/`, merge that directory into the SD root. For a flat build, place the NRO in the plugin directory below. Copy `ultimate/` only when installing the supplied configuration.
-3. Keep one Kirby Assist NRO at `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro`.
-4. Keep `sd:/ultimate/kirby_assist/configs.toml` and your `fighters/<profile>.toml` files when replacing just the plugin.
+1. Fully close Smash and back up your current plugins and configuration.
+2. Use one Standard package or [build it locally](BUILD.md). Keep NRO Hook and one matching `libimgui_smash.nro` host installed separately.
+3. Copy `libgame_reader.nro` and `libkirby_assist.nro` together to `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. Keep one copy of each, never mix releases, and leave unrelated plugins untouched.
+4. Keep `sd:/ultimate/kirby_assist/fighters/*.toml` and optional `templates.toml` when replacing the pair. Copy `ultimate/` only to install the supplied configuration. [Migrate shared templates](SETTINGS_REFERENCE.md#migration) before retiring `configs.toml`.
 5. Start Smash and test one input at a time in an offline Training session.
 
 ## First check
-
-Using Diagnostic? [Start Skyline Listen](DIAGNOSTICS.md) before launching Smash. Both builds use the same settings.
 
 Press **Minus** on the configured local controller. Hold **L** to navigate, then press **R3** to open Actions. Open **Open Sequence Editor** for an existing recipe or **Go to reaction rules** for reactions. [Controls](CONTROLS.md)
 
@@ -18,10 +16,10 @@ Controller identity, game readiness, and supported native layout gate assistance
 
 | Symptom | Check |
 | --- | --- |
-| Menu missing | Check the ImGui host, runtime switch and `player_index` |
-| Assists inactive | Check `enabled`, the runtime switch and active fighter |
+| Menu missing | Check the ImGui host, runtime switch and first local controller |
+| Assists inactive | Check the reader on **Telemetry**, the runtime switch and the active fighter |
 | The wrong move comes out | Smash controller mapping, plugin layout, fighter state, and the recipe's emitted buttons |
-| Changes vanish after restart | Wait for the save result and check the selected fighter file or `[menu]` table |
+| Changes vanish after restart | Check the fighter save result. Appearance and telemetry are session-only. |
 | A reaction does not run | Enable its assist family, save its rule, then check eligibility and current ownership |
 | A previous version still runs | Check for duplicate or renamed NROs and compare the installed artifact with the intended release |
 

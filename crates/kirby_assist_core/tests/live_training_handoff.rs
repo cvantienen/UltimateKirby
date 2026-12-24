@@ -3,7 +3,7 @@
 use std::{ffi::c_void, sync::OnceLock};
 use kirby_assist_core::live_input::LiveConfig as Config;
 use kirby_assist_core::runtime::session::SessionTicket;
-#[path = "../../../src/game_reader/controller.rs"]
+#[path = "../../../src/live/controller.rs"]
 mod controller;
 use controller::{selected_controller, trace, ControllerRestore};
 static CONFIG: OnceLock<Box<Config>> = OnceLock::new();

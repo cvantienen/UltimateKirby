@@ -4,7 +4,7 @@ import sequence_sources as sources
 
 
 def test_removed_import_option_cannot_write_files(tmp_path, monkeypatch):
-    source = tmp_path / 'configs.toml'
+    source = tmp_path / 'templates.toml'
     monkeypatch.setattr('sys.argv', ['sequence_sources.py', '--source', str(source), '--import-file', 'old.txt'])
     with pytest.raises(SystemExit) as rejected:
         sources.main()
@@ -25,25 +25,24 @@ def test_wrong_owner_or_legacy_unquoted_file_rejected():
 
 
 def test_folder_read_rejects_oversized_files_before_parsing(tmp_path):
-    source = tmp_path / 'configs.toml'
-    source.write_bytes(b'[settings]\n'.ljust(sources.MAX_BYTES, b' '))
-    assert sources.config_files(source)['configs.toml'] == source.read_bytes()
+    source = tmp_path / 'templates.toml'
+    source.write_bytes(b'[template]\n'.ljust(sources.MAX_BYTES, b' '))
+    assert sources.config_files(source)['templates.toml'] == source.read_bytes()
     with source.open('ab') as stream:
         stream.write(b' ')
     with pytest.raises(ValueError, match='512 KiB'):
         sources.config_files(source)
 
 
-def test_general_tables_and_structured_extensions_stay_in_one_file(tmp_path):
-    source = tmp_path / 'configs.toml'
-    source.write_bytes(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nactions="short_hop:2"\n')
-    files = sources.config_files(source)
-    assert files == {'configs.toml': sources.assemble(source)}
-    parsed = sources.validate_toml(files['configs.toml'])
-    assert set(parsed) == {'settings', 'menu', 'template'}
-    assert parsed['menu']['scale'] == 100
-    assert parsed['template']['jump']['actions'] == 'short_hop:2'
-    sources.validate_toml(b'[menu.extension]\ncolors=[1, 2]\n[template.jump]\nactions="short_hop:2"\n')
+def test_optional_templates_and_ignored_legacy_preferences(tmp_path):
+    (tmp_path / 'configs.toml').write_text('[settings]\nenabled=true\n')
+    assert not sources.config_files(tmp_path)
+    source = tmp_path / 'templates.toml'
+    source.write_bytes(b'[template.jump]\nactions="short_hop:2"\n')
+    assert sources.config_files(tmp_path) == {'templates.toml': sources.assemble(source)}
+    for table in ('settings', 'menu'):
+        with pytest.raises(ValueError, match='belong'):
+            sources.validate_toml(f'[{table}]\nenabled=true'.encode())
 
 
 @pytest.mark.parametrize('raw', [b'[universal.settings]\nenabled=true\n', b'[kirby.settings]\nenabled=true\n', b'menu=1\n'])

@@ -127,7 +127,7 @@ function battleHarness() {
   };
   const storage = new Map();
   const sandbox = {BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), performance:{now:()=>500}, document:{querySelectorAll:()=>[],getElementById:element, addEventListener(){}},
-    window:{devicePixelRatio:1}, localStorage:{getItem:(key) => storage.get(key)},
+    window:{devicePixelRatio:1,addEventListener(){}}, localStorage:{getItem:(key) => storage.get(key)},
     Path2D:class {}, Image:class {constructor(){this.complete=true;this.naturalWidth=800;this.naturalHeight=360;}},
     requestAnimationFrame(){}, fetch:async () => {throw Error("offline fixture");}, URLSearchParams,
     console, setTimeout, setInterval(){}, BATTLE_TOKEN:"fixture", BATTLE_OFFLINE:false};

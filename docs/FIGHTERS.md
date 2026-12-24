@@ -22,7 +22,7 @@ The tables come from repository files. Compare with your installed TOML before a
 
 Start in `crates/kirby_assist_core/src/fighters/`. Each fighter’s `Runtime` owns its current proposals and attempt history. Follow `sample` in `kirby.rs` for forward-air and trip follow-ups, `sample_counter` in `lucina.rs` for counter and confirmed aim, or `sample_reflect` in `game_and_watch.rs` for Oil Panic. Clearing a proposal does not necessarily cancel an attempt.
 
-- `src/game_reader/acquisition/collection.rs` reads native facts. `decisions.rs` passes copied facts and ownership permissions to each runtime. Only the mapper applies controller inputs.
+- `crates/game_reader` supplies native battle observations. Kirby Assist evaluates policies from copied facts; only the mapper overlays controller inputs.
 - `crates/kirby_assist_core/src/assistance/` contains reusable movement, ledge, reaction, and defense engines. `assistance/controller.rs` arbitrates proposals. `assistance/counter.rs` forecasts threats; Lucina execution, eligibility and aiming live in `fighters/lucina.rs`.
 - `crates/kirby_assist_core/src/shared/` owns copied observations, controller input types and timing. Native state vocabulary and fighter data remain shared references, not native gameplay writes.
 - Out-of-shield immediate grab/up-special responses share `assistance/out_of_shield/simple.rs`; configured responses stay in `automatic.rs`. Both retain distinct delivery receipts and yield through the same controller ownership system.
@@ -39,7 +39,7 @@ Registered profiles do not imply that every fighter supports Counter or Oil Pani
 - **Sonic, Pac-Man, Little Mac, and Ness** need explicit actions and conditions for charge, resource, projectile, or recovery behavior. Check ground state before choosing a grounded attack or jump response.
 - **Pyra/Mythra** and **Popo/Nana** have separate native identities. Save before changing forms. Pyra and Mythra ship with Custom starter rows. The Ice Climbers share the selected-human controller eligibility checks.
 
-Practice on both facings at a repeatable distance in offline Training. Record fighter, slot, initial position, configured actions, mapped input, and native startup. [Battle Logs](WORKBENCH.md#battle-logs) can help identify missing evidence.
+Practice on both facings at a repeatable distance in offline Training. Record fighter, slot, initial position, configured actions, mapped input, and native startup. [Game Logger](WORKBENCH.md#game-logger) can help identify missing evidence.
 
 ## Roster
 

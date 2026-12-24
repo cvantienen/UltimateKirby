@@ -25,10 +25,7 @@ mod logging {
 mod settings_menu {
     #[derive(Default)]
     pub struct SettingsMenu;
-    impl SettingsMenu {
-        pub fn load_appearance(&mut self, _: kirby_assist_core::settings_menu::Appearance, _: Option<String>) {}
-    }
-    pub fn recover_saved_file() -> Result<(), String> {
+    pub fn recover_saved_file() {
         panic!("host startup tests must not access the SD card")
     }
     pub fn missing_saved_file(error: &std::io::Error) -> bool {

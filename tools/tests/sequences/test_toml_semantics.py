@@ -35,7 +35,6 @@ def test_semantic_rejection_blocks_transfer_and_editor_before_write(tmp_path, mo
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     for root in (source, destination):
         (root / 'fighters').mkdir(parents=True)
-        (root / 'configs.toml').write_text('[settings]\nenabled=true\n')
         (root / 'fighters/kirby.toml').write_text('[kirby.neutral.test]\nactions="unknown_action:1"\n')
     before = (destination / 'fighters/kirby.toml').read_bytes()
     with pytest.raises(ValueError, match='Unknown action'):
@@ -55,13 +54,12 @@ def test_exact_runtime_rejects_invalid_action_and_unknown_setting(monkeypatch):
         (b'[kirby.neutral.test]\nstart_delay=0\nactions="not_an_action:1"\n', 'kirby'),
         (b'[kirby.neutral.test]\nstart_delay=0\nname=""\nactions="wait:1"\n', 'kirby'),
         (b'[kirby.settings]\nnot_a_tuning_key=true\n', 'kirby'),
-        (b'[settings]\nnot_a_tuning_key=true\n', None),
-        (b'[menu]\nscale="large"\n', None),
+        (b'[template.jump]\nactions="not_an_action:1"\n', None),
     ):
         with pytest.raises(ValueError, match='No configuration was overwritten'):
             validation.validate_document(raw, owner)
     validation.validate_document(b'[kirby.neutral.test]\nstart_delay=0\nname="Example"\nactions="wait:1"\n', 'kirby')
-    validation.validate_document(b'[settings]\nenabled=true\n[menu]\nscale=100\n[template.jump]\nstart_delay=0\nname="Jump"\nactions="short_hop:2"\n', None)
+    validation.validate_document(b'[template.jump]\nstart_delay=0\nname="Jump"\nactions="short_hop:2"\n', None)
 
 
 def test_web_editor_distance_conditions_survive_runtime_save_and_reload(tmp_path, monkeypatch):

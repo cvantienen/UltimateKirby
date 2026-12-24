@@ -419,9 +419,6 @@ fn shipped_fighter_reactions_have_known_startup() {
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
-    let shared = std::fs::read_to_string(root.join("configs.toml")).unwrap();
-    crate::config::document::parse(&shared).unwrap();
-    crate::config::document::appearance(&shared).unwrap();
     let profiles = FighterProfiles::default();
     let mut fighters = std::collections::BTreeSet::new();
     let mut missing = Vec::new();

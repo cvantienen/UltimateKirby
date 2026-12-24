@@ -593,10 +593,6 @@ impl State {
             // Physical mapper selection is discovery, not session ownership.
             // Keep it so a fresh human callback can establish the new session.
             let mapping_index = self.session_route.mapping_index;
-            #[cfg(feature = "diagnostic")]
-            if self.delivery.raw_tick != 0 {
-                diagnostic::RESET_SESSION.fetch_add(1, Ordering::Relaxed);
-            }
             self.reset_reusing_reactions();
             self.session_route.mapping_index = mapping_index;
         }

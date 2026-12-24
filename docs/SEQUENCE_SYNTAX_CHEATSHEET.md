@@ -173,7 +173,7 @@ default = true
 
 A button recipe can set `while_held = true` to repeat its tape. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, `"l_mode_swap"`, or `"counter_hold"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older compatible `ledge_assist`, `turbo_teabag`, and `counter_toggle` entries still load. [Controls](CONTROLS.md#controller-layouts)
 
-Put generic recipe starters in `configs.toml`. Use **Actions → Use sequence or template** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
+Put generic recipe starters in optional `templates.toml`. Use **Actions → Use sequence or template** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
 
 ```toml
 [template.quick_shield]
@@ -184,7 +184,7 @@ actions = "shield:4"
 
 ## Migrating older recipes
 
-Use independent TOML files. The workbench import page, `--import-file`, and Rust `legacy_to_toml` and `toml_to_legacy` converters have been removed. Back up older files and manually move shared settings, menu and template tables into `configs.toml` and fighter tables into `fighters/<profile>.toml`. Quote action strings. The CLI check does not rewrite files.
+Use independent TOML files. The workbench import page, `--import-file`, and Rust `legacy_to_toml` and `toml_to_legacy` converters have been removed. Back up older files and move only template tables into `templates.toml` and fighter tables into `fighters/<profile>.toml`. Shared settings and menu preferences are retired. Quote action strings. The CLI check does not rewrite files.
 
 Use `name` instead of `label`. Replace `neutral_getup`, `jump_getup`, `roll_getup`, `getup_attack`, `ledge_drop`, `button_x` and `button_y` with `neutral`, `jump`, `roll`, `attack`, `drop`, `x` and `y`. Use the lowercase tokens above; do not append unit or frame words.
 
@@ -202,34 +202,6 @@ Use `name` instead of `label`. Replace `neutral_getup`, `jump_getup`, `roll_getu
 | `grab_no_range_check`, `grab:unverified`, `grab_range_verified`, `grab:verified` | `grab:ignore` or `grab:fighter_range` |
 
 The reaction tokens are `off`, `auto_roll`, `auto_spot_dodge`, `auto_air_dodge`, `auto_shield_grab`, `auto_grab_dodged`, `auto_shield_backup`. Omit `reaction` for a manual entry, or use `reaction = "off:30:12"`. Every explicit reaction value requires an event and horizontal and vertical limits, including `off`. See [reaction rules](ASSISTS.md#reaction-rules).
-
-## Shared keys
-
-Use these in `[settings]` in `configs.toml`. The installed values may override the fallback column.
-
-| Key | Fallback | Values or effect |
-| --- | --- | --- |
-| `enabled` | true | Allows controller assistance. Menu and recording have separate gates |
-| `player_index` | 0 | Local physical controller index, 0–7 |
-| `control_layout` | `default` | Only `"default"` is accepted. [Controller bindings](CONTROLS.md#controller-layouts) |
-| `decision_trace_enabled` | false | Keeps recent decisions and timing in memory. Diagnostic also reports decisions over Skyline |
-| `battle_log_enabled` | true | Binary recording |
-| `battle_log_stream_enabled` | false | Allow the writer to save sealed recording chunks during play |
-| `battle_log_max_mib` | 18 | Recorder budget, 1–24 MiB |
-| `takeover` | false | Allows the relevant raw mash or tech helper to release owned physical inputs |
-| `sequence_input_delay_frames` | 0 | Known controller delay for acquisition and prediction, 0–120 frames |
-| `auto_mash`, `auto_tech`, `auto_di`, `auto_sdi` | false | Independent startup switches |
-| `tech_lookahead_frames` | 5 | Prediction horizon, 1–5 frames |
-| `tech_cooldown_frames` | 40 | Unsigned frame count, 0–65535 |
-| `auto_di_mode` | `survival` | `survival`, `adaptive`, or `escape` |
-| `auto_di_survival_speed` | 3 | Threshold, 0.1–30 |
-| `auto_spot_dodge` | true | Grab avoidance startup preference |
-| `auto_turn_tilts_c_stick_tilt_mapping` | true | Set false for a non-tilt C-stick. Spacing then uses A with a partial left-stick deflection on the ground |
-| `ledge_drop_defense` | true | Enable ledge drop defense |
-| `ledge_trap` | false | Base ledge setting. The in-match Ledge helper uses held L |
-| `turbo_walk_strength` | 0.45 | Turbo creep stick strength, 0.05–0.6 |
-
-The [Diagnostic build](BUILD.md#diagnostic-build) uses these same settings and adds Skyline logs.
 
 ## Fighter setting bounds
 
@@ -294,4 +266,4 @@ python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 ```
 
-The first checks one fighter. The second checks the central file and fighter catalog with the same parser. Use [Settings](SETTINGS_REFERENCE.md) for shared, fighter, and appearance keys.
+The first checks one fighter. The second checks optional templates and the fighter catalog with the same parser. Use [Settings](SETTINGS_REFERENCE.md) for fighter overrides and runtime appearance controls.

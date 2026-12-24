@@ -8,7 +8,7 @@ use kirby_assist_core as core_api;
 mod mapper_model;
 use mapper_model::mapped_literal_buttons;
 use std::cell::{Cell, RefCell};
-#[path = "../../../src/game_reader/native.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/native.rs"]
 mod abi;
 thread_local! {
     static OBJECTS:RefCell<StableObjects<game_reader::Object>>=const{RefCell::new(Vec::new())};
@@ -307,10 +307,10 @@ mod attack_sources {
             .map(|o| ProjectileKey { id: o.id, generation: o.generation }).collect())
     }
 }
-#[path = "../../../src/game_reader/adapters/hitboxes.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
 
-#[path = "../../../src/game_reader/adapters/defense.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/adapters/defense.rs"]
 mod defense;
 use defense::{counter, reflect};
 use kirby_assist_core::fighters::fighter_tuning::Tuning;

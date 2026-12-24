@@ -21,7 +21,7 @@ use std::sync::{
     Mutex,
 };
 
-#[path = "../../../src/game_reader/controller.rs"]
+#[path = "../../../src/live/controller.rs"]
 mod controller;
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
@@ -674,7 +674,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
         -1
     }
 }
-#[path = "../../../src/game_reader/reads/roster.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/reads/roster.rs"]
 mod local_fighter;
 mod observations {
     pub(super) use super::local_fighter::valid_local_route;

@@ -36,15 +36,6 @@ def test_no_backup_is_forwarded_to_every_target():
     assert all('--no-backup' in call.args[0] for call in run.call_args_list)
 
 
-def test_diagnostic_is_forwarded_only_when_explicitly_selected():
-    options = upload.parse_options(['-v', '1.7.6', '--diagnostic', '--dry-run'])
-    with patch.object(upload, 'parse_options', return_value=options), patch.object(upload.subprocess, 'run') as run:
-        run.return_value.returncode = 0
-        upload.main()
-    assert all('--diagnostic' in call.args[0] and '--dry-run' in call.args[0]
-               for call in run.call_args_list)
-
-
 def test_saved_hosts_and_ports_used_and_dry_run_does_not_claim_verification(tmp_path, capsys):
     (tmp_path / "preferences.json").write_text('{"switch1_host":"10.1.1.9","switch1_port":5050}')
     options = upload.parse_options(["-v", "1.7.6", "--dry-run"])

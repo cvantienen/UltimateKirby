@@ -146,7 +146,7 @@ unsafe fn game_entry_id(id: u32) -> i32 {
             .map_or(-1, |a| a.entry)
     })
 }
-#[path = "../../../src/game_reader/reads/roster.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/reads/roster.rs"]
 mod roster;
 use roster as local_fighter;
 fn reset() {

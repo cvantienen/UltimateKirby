@@ -234,7 +234,7 @@ pub fn fastest_walk_stick(walk_threshold: f32, dash_threshold: f32) -> Option<f3
 }
 
 /// Fixed physical profile. L is reserved for assists and menu navigation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ControlLayout {
     #[default]
     Default,

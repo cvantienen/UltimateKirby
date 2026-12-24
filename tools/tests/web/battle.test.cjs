@@ -21,7 +21,7 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
     else if(url.startsWith('/ui/battle_assets/fighters/'))result=definitions[url.slice('/ui/battle_assets/'.length)];
     else if(url==='/ui/smash-ultimate-assets/catalog.json')result={fighters:[{kind:6,path:'portraits/full/kirby.png'}],stages:[{name:'Battlefield',path:'stages/BattlefieldIconSSBU.png'},{name:'Jungle Japes',path:'stages/JungleJapesIconSSBU.png'}]};
     else if(url==='/api/battle/library')result={logs:[{id:'abc',bytes:1000}]};
-    else if(url==='/api/battle')result=JSON.parse(options.body).operation==='list'?{files:['match_1.bin'],directory:'/battle_logs'}:{id:'abc'};
+    else if(url==='/api/battle')result={id:'abc'};
     else {const query=new URL(url,dom.window.location).searchParams;const start=query.has('time_us')?Math.min(2,Math.floor(Number(query.get('time_us'))/250000)):Number(query.get('start')||0);result={summary:logSummary,start,records:logRows.slice(start),event_start:0,event_total:1,events:[{index:1,time_us:250000,type:'damage',text:'Observed damage increase'}]};}
     return {ok:true,json:async()=>result,blob:async()=>new dom.window.Blob(['raw binary'])};
   };
@@ -158,32 +158,21 @@ test('library polling shows new archives without changing the loaded recording',
   assert.equal(h.$('raw').textContent,raw);
 });
 
-test('local import accepts the backend 24 MiB budget and rejects larger files',async t=>{
+test('local import accepts single parts and rejects files above the streamed match limit',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   let size=19*1024*1024;
-  Object.defineProperty(h.$('import'),'files',{get:()=>[{size}]});
+  Object.defineProperty(h.$('import'),'files',{get:()=>[{size,slice(){return this;}}]});
   h.dom.window.FileReader=class {readAsDataURL(){this.result='data:application/octet-stream;base64,AAAA';this.onload();}};
   h.$('import').dispatchEvent(new h.dom.window.Event('change'));await h.flush();await h.flush();
   assert.ok(h.calls.some(call=>call.url==='/api/battle'&&JSON.parse(call.options.body).operation==='import'));
-  const before=h.calls.length;size=24*1024*1024+1;
+  const before=h.calls.length;size=4*1024**3+1;
   h.$('import').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
-  assert.equal(h.calls.length,before);assert.match(h.$('status').textContent,/24 MiB/);
+  assert.equal(h.calls.length,before);assert.match(h.$('status').textContent,/4 GiB/);
 });
 
-test('FTP grouped flow is explicit and invalidates files when target changes',async t=>{
-  const h=await setup();t.after(()=>h.dom.window.close());
-  assert.equal(h.calls.some(call=>call.url==='/api/battle'),false);
-  h.$('remote-list').click();await h.flush();assert.equal(h.$('remote-file').options.length,2);
-  h.$('remote-file').value='match_1.bin';h.$('download').click();await h.flush();await h.flush();
-  assert.match(h.$('summary').textContent,/Samples: 3/);
-  h.$('target').value='switch2';h.$('target').dispatchEvent(new h.dom.window.Event('change'));
-  h.$('download').click();await h.flush();assert.match(h.$('status').textContent,/List game logs/);assert.equal(h.$('download').disabled,true);
-  assert.equal(h.calls.filter(call=>call.url==='/api/battle').length,2);
-});
-
-test('offline mode disables FTP without disabling local library',async t=>{
+test('local library has no FTP retrieval controls',async t=>{
   const h=await setup(true);t.after(()=>h.dom.window.close());
-  assert.equal(h.$('remote-list').disabled,true);assert.equal(h.$('download').disabled,true);
+  assert.equal(h.$('remote-list'),null);assert.equal(h.$('download'),null);
   assert.equal(h.$('library').options.length,2);assert.equal(h.calls.some(call=>call.url==='/api/battle'),false);
 });
 
@@ -712,35 +701,9 @@ test('archive sorts by match time, filters by fighter and device, and displays q
   assert.ok(h.downloads.includes(name.replace(".bin","-abc.bin.quality.txt")));
 });
 
-test('FTP selects only unseen filenames for this device and continues after a failed transfer', async t => {
-  const h = await setup(); t.after(() => h.dom.window.close());
-  const files = [1,2,3].map(n => "battle_2026-12-16_09-00-0"+n+"_UTC_match-"+n+"_stage-2_0m30s_ended.bin");
-  const downloads = [];
-  h.dom.window.fetch = async (url, options) => {
-    if (url === "/api/battle/library") return {ok:true,json:async () => ({logs:[
-      {id:"abc",sources:[{name:files[0],target:"switch1"},{name:files[1],target:"switch2"}]},
-    ]})};
-    const body = JSON.parse(options.body);
-    if (body.operation === "list") return {ok:true,json:async () => ({files,reports:[files[1]]})};
-    downloads.push(body);
-    if (body.name === files[2]) throw new Error("Connection lost");
-    return {ok:true,json:async () => ({id:"def",summary:{quality:{}}})};
-  };
-  h.$("refresh").click(); await h.flush();
-  h.$("remote-list").click(); await h.flush();
-  h.$("select-new").click();
-  assert.equal(h.$("remote-file").selectedOptions.length, 2);
-  h.$("download").click(); await h.flush(); await h.flush();
-  assert.deepEqual(downloads.map(d => d.name), [files[2],files[1]]);
-  assert.equal(downloads[1].include_report,undefined);
-  assert.match(h.$("transfer-results").textContent,/1 saved · 1 failed/);
-  assert.match(h.$("transfer-results").textContent,/Connection lost/);
-  assert.deepEqual(Array.from(h.$("remote-file").selectedOptions, o => o.value), [files[2]]);
-});
-
 test('local import accepts one self-contained recording and rejects sidecars', async t => {
   const h = await setup(true); t.after(() => h.dom.window.close());
-  let files = [{name:"game.bin.quality.txt",size:8},{name:"game.bin",size:256}];
+  let files = [{name:"game.bin.quality.txt",size:8},{name:"game.bin",size:256,slice(){return this;}}];
   Object.defineProperty(h.$("import"),"files",{get:() => files});
   h.dom.window.FileReader = class {readAsDataURL(){this.result="data:;base64,AAAA";this.onload();}};
   h.$("import").onchange(); await h.flush();
@@ -779,4 +742,88 @@ test('JSON export spans multiple pages and refuses incomplete results', async t 
   h.$("export-json").click(); await h.flush(); await h.flush();
   assert.equal(h.downloads.length, before);
   assert.match(h.$("status").textContent,/Incomplete records/);
+});
+
+test('live TCP paints latest state, disables stepping and stops on source changes',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const original=h.dom.window.fetch, requests=[];
+  h.dom.window.fetch=async(url,options)=>{
+    if(url!=='/api/battle/telemetry')return original(url,options);
+    const request=JSON.parse(options.body);requests.push(request);
+    assert.equal(options.headers['X-Workbench-Token'],'test-token');
+    return {ok:true,json:async()=>request.operation==='connect'?{token:'live'}:
+      {status:'Live',session:'19',frames:3,generation:'7',sequence:'4',elapsed_us:500000,dropped:'2',native_failures:'1',row:rows[2],end_generation:'7',winner:4}};
+  };
+  h.$('tcp-host').value='192.168.1.10';h.$('tcp-connect').click();await h.flush();
+  assert.deepEqual(requests[0],{operation:'connect',host:'192.168.1.10'});
+  assert.match(h.$('summary').textContent,/Sequence 4.*Dropped 2/);
+  assert.match(h.$('match-result').textContent,/0-based.*2/);
+  assert.match(h.$('raw').textContent,/"damage": 20/);
+  assert.ok(h.$('previous').disabled && h.$('play').disabled && h.$('export-json').disabled);
+  h.$('library').value='abc';h.$('library').onchange();await h.flush();
+  assert.ok(requests.some(r=>r.operation==='disconnect' && r.token==='live'));
+  assert.equal(h.$('play').disabled,false);
+});
+
+test('offline KBTM playback seeks and advances by session time without enabling TCP',async t=>{
+  const h=await setup(true);t.after(()=>h.dom.window.close());
+  assert.ok(h.$('tcp-connect').disabled);
+  Object.defineProperty(h.$('tcp-file'),'files',{value:[{size:100,name:'test.kbtm',slice(){return this;}}]});
+  h.dom.window.FileReader=class {readAsDataURL(){this.result='data:application/octet-stream;base64,AAAA';this.onload();}};
+  const requests=[];
+  h.dom.window.fetch=async(url,options)=>{
+    const request=JSON.parse(options.body);requests.push(request);
+    const index=request.index??Math.min(2,Math.floor((request.time_us||0)/250000));
+    return {ok:true,json:async()=>({session:'19',token:'replay',frames:3,generation:'7',row:rows[index],duration_us:500000,
+      elapsed_us:rows[index].time_us,next_us:rows[index+1]?.time_us})};
+  };
+  h.$('tcp-file').onchange();await h.flush();
+  assert.equal(requests[0].operation,'archive');assert.ok(h.$('tcp-connect').disabled);
+  h.$('play').click();h.tick();await h.flush();
+  assert.match(h.$('clock').textContent,/Sample 2\/3/);
+  h.$('last').click();await h.flush();
+  assert.match(h.$('clock').textContent,/Sample 3\/3/);
+  assert.equal(requests.at(-1).index,2);
+  h.$('tcp-stop').click();await h.flush();assert.equal(h.$('raw').textContent,'No sample');
+});
+
+test('Game Logger replays a scene-only timeline and clears fighter observations',async t=>{
+  const h=await setup(true);t.after(()=>h.dom.window.close());
+  Object.defineProperty(h.$('tcp-file'),'files',{value:[{size:1,name:'scene.kbtm',slice(){return this;}}]});
+  h.dom.window.FileReader=class {readAsDataURL(){this.result='data:;base64,AA==';this.onload();}};
+  h.dom.window.fetch=async(url,options)=>{
+    const {operation,index=0}=JSON.parse(options.body);
+    return {ok:true,json:async()=>operation==='events'?{event_start:0,event_total:2,events:[
+      {index:0,time_us:0,text:'Scene: Idle'},{index:1,time_us:500000,text:'Kirby Assist overlay: Style'},
+    ]}:{session:'19',token:'scene',frames:0,index,samples:2,row:null,duration_us:500000,
+      elapsed_us:index*500000,scene:{phase:'Idle (nonbattle)',buttons:0x80000000},
+      menu:index?{visible:true,page:'Style',fighter_kind:6}:null}};
+  };
+  h.$('tcp-file').onchange();await h.flush();
+  assert.match(h.$('fighters').textContent,/No fighters observed/);
+  assert.match(h.$('controller').textContent,/0x80000000/);
+  assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='Idle (nonbattle)'));
+  assert.equal(h.$('play').disabled,false);
+  h.$('events').querySelectorAll('button')[1].click();await h.flush();
+  assert.match(h.$('scene-status').textContent,/Kirby Assist overlay: visible · Style/);
+  assert.match(h.$('clock').textContent,/Sample 2\/2/);
+});
+
+test('Game Logger records and downloads the authenticated live session',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const requests=[];
+  h.dom.window.fetch=async(url,options)=>{
+    const request=JSON.parse(options.body);requests.push(request);
+    assert.equal(options.headers['X-Workbench-Token'],'test-token');
+    return {ok:true,json:async()=>({token:'stream',status:'Live',session:'19',frames:0,samples:1,
+      scene:{phase:'Idle (nonbattle)'},elapsed_us:1,recording:request.operation==='record_start',
+      filename:request.operation==='record_stop'?'test.kbtm':null}),blob:async()=>new h.dom.window.Blob(['KBTM'])};
+  };
+  h.$('tcp-connect').click();await h.flush();
+  for(const id of ['record-start','record-stop','record-download']){
+    assert.equal(h.$(id).disabled,false);h.$(id).click();await h.flush();
+  }
+  assert.deepEqual(requests.filter(r=>r.operation!=='poll').slice(1).map(r=>[r.operation,r.token]),
+    [['record_start','stream'],['record_stop','stream'],['download','stream']]);
+  assert.ok(h.downloads.includes('game.kbtm'));
 });

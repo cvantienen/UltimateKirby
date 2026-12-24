@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Battle Logger · Kirby Workbench</title>
+    <title>Game Logger · Kirby Workbench</title>
     <link rel="stylesheet" href="/ui/battle.css" />
   </head>
   <body>
     <header>
       <a href="/?page=home">← Workspace overview</a>
-      <div><span class="eyebrow">KIRBY ASSIST / TELEMETRY</span><h1>Battle Logger</h1>
+      <div><span class="eyebrow">KIRBY ASSIST / TELEMETRY</span><h1>Game Logger</h1>
       </div>
-      <nav aria-label="Battle Logger sections"><a href="#recording-overview">Overview</a><a href="#telemetry">Playback</a><a href="#timeline">Timeline</a><a href="#replay-settings">Replay settings</a><a href="#native-reads">Native reads</a></nav>
+      <nav aria-label="Game Logger sections"><a href="#recording-overview">Overview</a><a href="#telemetry">Playback</a><a href="#timeline">Timeline</a><a href="#replay-settings">Replay settings</a><a href="#native-reads">Native reads</a></nav>
     </header>
     <main>
       <aside aria-label="Recording sources">
@@ -43,46 +43,35 @@
           <input id="import" type="file" accept=".bin" />
         </section>
         <section>
-          <h2>Switch recordings</h2>
-          <label for="target">Device</label>
-          <select id="target" data-buttons>
-            <option value="switch1">Switch 1</option><option value="switch2">Switch 2</option>
-          </select>
-          <button id="remote-list">List game logs</button>
-          <label for="remote-search">Filter by date, stage or match</label>
-          <input id="remote-search" type="search" placeholder="2026-12-16, stage 42…" />
-          <div class="log-filters">
-            <label>Sort by<select id="remote-sort">
-              <option value="recent">Newest</option><option value="old">Oldest</option>
-              <option value="duration">Longest</option><option value="stage">Stage ID</option>
-            </select></label>
-            <label>Show<select id="remote-filter">
-              <option value="">All files</option><option value="new">New only</option>
-              <option value="saved">Archived</option><option value="ended">Ended</option>
-              <option value="partial">Incomplete</option>
-            </select></label>
+          <h2>Live TCP telemetry</h2>
+          <p>Enable TCP telemetry on the game reader on a trusted LAN. Read-only, port 42420. Live view shows the latest sample. Recording saves every received packet on this Mac.</p>
+          <label>Switch private IPv4<input id="tcp-host" placeholder="192.168.1.10" /></label>
+          <div class="controls"><button id="tcp-connect">Connect</button><button id="tcp-stop" disabled>Disconnect</button></div>
+          <p id="tcp-status" role="status">Disconnected</p>
+          <div class="controls">
+            <button id="record-start" disabled>Start recording</button>
+            <button id="record-stop" disabled>Stop recording</button>
+            <button id="record-download" disabled>Download .kbtm</button>
           </div>
-          <label id="remote-count" for="remote-file">Saved game logs</label>
-          <select id="remote-file" size="6" multiple><option value="">List logs first</option></select>
-          <div id="remote-detail" class="log-detail"></div>
-          <button id="select-new" disabled>Select all new matches</button>
-          <button id="download" disabled>Download &amp; open</button>
-          <button id="stop-download" hidden>Stop after current file</button>
-          <div id="transfer-results" role="status"></div>
+          <p id="record-status" role="status">Recordings stay in the Workbench state folder under battle-logs.</p>
+          <label>Replay .kbtm (up to 4 GiB / 1 million samples)<input id="tcp-file" type="file" accept=".kbtm" /></label>
+          <p>Alternatively, disconnect and record from Terminal:</p>
+          <code>python3 tools/receive_telemetry.py SWITCH_IP --archive session.kbtm</code>
         </section>
         <p id="status" role="status">Choose or import a recording.</p>
       </aside>
       <article>
         <section id="recording-overview">
-          <h2>Match overview</h2>
+          <h2>Game overview</h2>
+          <p id="scene-status"></p>
           <div id="match-result" class="match-result">Load a recording to view the match outcome.</div>
           <div id="summary">No recording loaded</div>
           <h3>Capture warnings <span id="warning-count" class="badge">0</span></h3>
           <ul id="warnings"></ul>
         </section>
         <div class="review-grid">
-          <section id="telemetry" aria-label="Match playback">
-            <div class="panel-heading"><h2>Match playback</h2><output id="clock">0.000s</output></div>
+          <section id="telemetry" aria-label="Game playback">
+            <div class="panel-heading"><h2>Game playback</h2><output id="clock">0.000s</output></div>
             <canvas id="arena" width="800" height="450" role="img"
               aria-label="Telemetry replay. Fighter observations appear below."></canvas>
             <input id="seek" aria-label="Recorded time" type="range" min="0" max="0" value="0" step="1" disabled />
@@ -158,8 +147,8 @@
       </article>
     </main>
     <script>
-      const BATTLE_TOKEN = __TOKEN__,
-        BATTLE_OFFLINE = __OFFLINE__;
+      const BATTLE_TOKEN = __TOKEN__;
+      const BATTLE_OFFLINE = __OFFLINE__;
     </script>
     <script src="/ui/battle_assets.js"></script>
     <script src="/ui/battle_animation.js"></script>

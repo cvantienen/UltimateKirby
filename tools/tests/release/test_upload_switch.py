@@ -21,34 +21,46 @@ class FTP:
         self.files[command[5:]] = handle.read()
     def retrbinary(self, command, consume):
         self.events.append(command)
+        if command[5:] not in self.files:
+            raise upload.ftplib.error_perm('550 missing')
         consume(b'bad' if self.corrupt else self.files[command[5:]])
+    def nlst(self, parent): return list(self.files)
+    def rename(self, source, target):
+        assert target not in self.files
+        self.files[target] = self.files.pop(source)
+    def delete(self, path):
+        if path not in self.files:
+            raise upload.ftplib.error_perm('550 missing')
+        del self.files[path]
+
+
+NAMES = ('libkirby_assist.nro', 'libgame_reader.nro')
+PATHS = ['/' + str(upload.PLUGIN_DIR / name) for name in NAMES]
 
 
 def plugin(tmp_path):
     source = tmp_path / 'Standard'
-    source.mkdir()
-    (source / 'libkirby_assist.nro').write_bytes(nro_fixture(b'plugin'))
+    source.mkdir(parents=True)
+    hashes = {}
+    for name in NAMES:
+        data = nro_fixture(name.encode())
+        (source / name).write_bytes(data)
+        hashes[name] = hashlib.sha256(data).hexdigest()
+    (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Standard\n')
+    (source / 'VALIDATION.json').write_text(json.dumps({
+        'build': 'Standard', 'build_id': '1.7.6', 'plugins': hashes,
+    }))
     return source
 
 
-def diagnostic_metadata(payload=nro_fixture(b"plugin"), version="1.7.6"):
-    return json.dumps({
-        "build": "Diagnostic",
-        "build_id": version,
-        "diagnostic_mode": "skyline-logging",
-        "shared_runtime": True,
-        "plugin_sha256": hashlib.sha256(payload).hexdigest(),
-    })
-
-
-def test_default_reads_only_plugin_and_no_backup_or_config(tmp_path):
+def test_default_installs_only_both_plugins(tmp_path):
     source = plugin(tmp_path)
-    events = []
-    with patch.object(upload.ftplib, 'FTP', return_value=FTP(events)), patch.object(transfer, 'prepare') as prepare:
+    peer = FTP([])
+    with patch.object(upload.ftplib, 'FTP', return_value=peer), patch.object(transfer, 'prepare') as prepare:
         upload.upload_files(source, '192.168.1.142')
-    assert events == ['connect', 'STOR /' + str(upload.PLUGIN), 'RETR /' + str(upload.PLUGIN)]
+    assert peer.files == {path: (source / Path(path).name).read_bytes() for path in PATHS}
+    assert peer.events[-2:] == ['RETR ' + path for path in PATHS]
     prepare.assert_not_called()
-    assert list(upload.upload_payloads(source)) == [(upload.PLUGIN, (source / 'libkirby_assist.nro').read_bytes())]
 
 
 def test_optional_configuration_prepared_only_after_plugin_verification(tmp_path):
@@ -58,7 +70,7 @@ def test_optional_configuration_prepared_only_after_plugin_verification(tmp_path
         description = 'explicit preview'
         def details(self): return {}
     def prepare(*args, **kwargs):
-        assert events[-1] == 'RETR /' + str(upload.PLUGIN)
+        assert events[-1] == 'RETR ' + PATHS[-1]
         assert args[0].kind == 'switch2' and args[0].host == '10.1.1.9'
         events.append('config-preview')
         return Plan()
@@ -106,7 +118,7 @@ def test_selected_configuration_parts_follow_plugin_verification(tmp_path, parts
         description = 'selected preview'
         def details(self): return {}
     def prepare(*args, **kwargs):
-        assert events[-1] == 'RETR /' + str(upload.PLUGIN)
+        assert events[-1] == 'RETR ' + PATHS[-1]
         assert kwargs['parts'] == parts
         return Plan()
     with patch.object(upload.ftplib, 'FTP', return_value=FTP(events)), \
@@ -121,11 +133,11 @@ def test_selected_folder_transfer_preserves_unselected_files(tmp_path, parts):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     for root, enabled in ((source, 'true'), (destination, 'false')):
         (root / 'fighters').mkdir(parents=True)
-        (root / 'configs.toml').write_text('[settings]\nenabled=' + enabled + '\n[menu]\nscale=' + ('100' if enabled == 'true' else '90') + '\n')
+        (root / 'templates.toml').write_text('[template.example]\nactions="wait:' + ('1' if str(enabled).lower() == 'true' else '2') + '"\n')
         (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=' + enabled + '\n')
-    before = {name: (destination / name).read_bytes() for name in ('configs.toml', 'fighters/kirby.toml')}
+    before = {name: (destination / name).read_bytes() for name in ('templates.toml', 'fighters/kirby.toml')}
     plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=parts)
-    expected = {name for name, part in [('configs.toml', 'config'), ('fighters/kirby.toml', 'fighters')] if part in parts}
+    expected = {name for name, part in [('templates.toml', 'config'), ('fighters/kirby.toml', 'fighters')] if part in parts}
     assert set(plan.source_files) == expected
     transfer.commit(plan, tmp_path / 'backups')
     for name in before:
@@ -136,14 +148,14 @@ def test_no_backup_transfer_still_rechecks_and_verifies(tmp_path):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     for root, enabled in ((source, 'true'), (destination, 'false')):
         root.mkdir()
-        (root / 'configs.toml').write_text('[settings]\nenabled=' + enabled + '\n')
+        (root / 'templates.toml').write_text('[template.example]\nactions="wait:' + ('1' if str(enabled).lower() == 'true' else '2') + '"\n')
     plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
     result = transfer.commit(plan, None)
     assert result['verified'] and result['backup'] is None
-    assert (destination / 'configs.toml').read_bytes() == (source / 'configs.toml').read_bytes()
+    assert (destination / 'templates.toml').read_bytes() == (source / 'templates.toml').read_bytes()
     assert sorted(p.name for p in tmp_path.iterdir()) == ['destination', 'source']
     plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
-    (destination / 'configs.toml').write_text('[settings]\nenabled=false\n')
+    (destination / 'templates.toml').write_text('[template.example]\nactions="wait:2"\n')
     with pytest.raises(RuntimeError, match='Destination changed'):
         transfer.commit(plan, None)
 
@@ -166,7 +178,7 @@ def test_selected_config_requires_source_file(tmp_path):
     source, destination = tmp_path / 'source', tmp_path / 'destination'
     source.mkdir()
     destination.mkdir()
-    with pytest.raises(ValueError, match='Source file is missing: configs.toml'):
+    with pytest.raises(ValueError, match='Source file is missing: templates.toml'):
         transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(destination)), parts=('config',))
 
 
@@ -189,64 +201,13 @@ def test_unconfirmed_config_transfer_fails_without_connection(tmp_path):
         ftp.assert_not_called()
 
 
-def test_source_identity_rejects_cross_mode_without_network(tmp_path):
-    version = '1.7.6'
-    release = tmp_path / f'Latestbuild-{version}'
-    for label in ('Standard', 'Diagnostic'):
-        folder = release / label
-        folder.mkdir(parents=True)
-        (folder / f'RELEASE_SUMMARY-{version}.txt').write_text(f'Build: {label}\n')
-        if label == 'Diagnostic':
-            (folder / 'VALIDATION.json').write_text(diagnostic_metadata())
-    with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
-        assert upload.selected_source(version).name == 'Standard'
-        assert upload.selected_source(version, diagnostic=True).name == 'Diagnostic'
-        (release / 'Standard' / f'RELEASE_SUMMARY-{version}.txt').write_text('Build: Diagnostic\n')
+def test_selected_source_rejects_ambiguous_summary(tmp_path):
+    source = plugin(tmp_path / 'Latestbuild-1.7.6')
+    with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path):
+        assert upload.selected_source('1.7.6') == source
+        (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Standard\nBuild: Other\n')
         with pytest.raises(RuntimeError, match='Build: Standard'):
-            upload.selected_source(version)
-        with pytest.raises(RuntimeError, match='--diagnostic'):
-            upload.upload_files(release / 'Diagnostic', '192.168.1.142', dry_run=True)
-        ftp.assert_not_called()
-
-
-def test_explicit_diagnostic_dry_run_is_labeled(tmp_path, capsys):
-    source = tmp_path / 'Diagnostic'
-    source.mkdir()
-    (source / 'libkirby_assist.nro').write_bytes(nro_fixture(b'plugin'))
-    (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
-    (source / 'VALIDATION.json').write_text(diagnostic_metadata())
-    with patch.object(upload.ftplib, 'FTP') as ftp:
-        upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
-        ftp.assert_not_called()
-    assert 'Build: Diagnostic (Standard runtime with Skyline logging)' in capsys.readouterr().out
-
-
-@pytest.mark.parametrize('metadata', [
-    {},
-    {'build': 'Diagnostic', 'diagnostic_mode': 'no-startup', 'same_binary_execution_toggle': True},
-    {'build': 'Diagnostic', 'diagnostic_mode': 'retained-live', 'same_binary_execution_toggle': False},
-    {'build': 'Diagnostic', 'diagnostic_mode': 'retained-live', 'same_binary_execution_toggle': 1},
-])
-def test_legacy_or_incomplete_diagnostic_metadata_rejected_before_connection(tmp_path, metadata):
-    import json
-    source = tmp_path / 'Latestbuild-1.7.6' / 'Diagnostic'
-    source.mkdir(parents=True)
-    (source / 'RELEASE_SUMMARY-1.7.6.txt').write_text('Build: Diagnostic\n')
-    (source / 'VALIDATION.json').write_text(json.dumps(metadata))
-    with patch.object(upload, 'DEFAULT_RELEASE_ROOT', tmp_path), patch.object(upload.ftplib, 'FTP') as ftp:
-        with pytest.raises(RuntimeError, match='shared runtime'):
-            upload.selected_source('1.7.6', diagnostic=True)
-        with pytest.raises(RuntimeError, match='shared runtime'):
-            upload.upload_files(source, '192.168.1.142', version='1.7.6', diagnostic=True, dry_run=True)
-        ftp.assert_not_called()
-
-
-@pytest.mark.parametrize('label', ['DiagnosticRetained', 'DiagnosticConfig', 'DiagnosticMenu', 'Standard'])
-def test_diagnostic_cannot_upload_other_build_folder(tmp_path, label):
-    with patch.object(upload.ftplib, 'FTP') as ftp:
-        with pytest.raises(RuntimeError, match='build folder'):
-            upload.upload_files(tmp_path / label, '192.168.1.142', diagnostic=True, dry_run=True)
-        ftp.assert_not_called()
+            upload.selected_source('1.7.6')
 
 
 @pytest.mark.parametrize('option', [['--include-menu'], ['--config-part', 'menu']])
@@ -255,33 +216,93 @@ def test_separate_menu_options_are_rejected(option):
         upload.parse_options(['192.168.1.142', '-v', '1.7.6', *option])
 
 
-@pytest.mark.parametrize("label", ["Standard", "Diagnostic"])
-def test_manifest_mismatch_fails_before_connecting(tmp_path, label):
-    source = tmp_path / label
-    source.mkdir()
-    plugin = source / "libkirby_assist.nro"
-    plugin.write_bytes(nro_fixture(b"wrong"))
-    (source / "RELEASE_SUMMARY-1.7.6.txt").write_text(f"Build: {label}\n")
-    metadata = json.loads(diagnostic_metadata())
-    metadata["build"] = label
-    (source / "VALIDATION.json").write_text(json.dumps(metadata))
-    with patch.object(upload.ftplib, "FTP") as ftp:
-        with pytest.raises(RuntimeError, match="SHA-256"):
-            upload.upload_files(source, "192.168.1.142", version="1.7.6", diagnostic=label == "Diagnostic")
-        ftp.assert_not_called()
-
-
-def test_truncated_nro_fails_before_connecting(tmp_path):
+@pytest.mark.parametrize('name', NAMES)
+@pytest.mark.parametrize('damage', ['missing', 'truncated', 'modified', 'symlink'])
+def test_damaged_pair_fails_before_connecting(tmp_path, name, damage):
     source = plugin(tmp_path)
-    binary = source / "libkirby_assist.nro"
-    binary.write_bytes(binary.read_bytes()[:-1])
-    with patch.object(upload.ftplib, "FTP") as ftp:
-        with pytest.raises(RuntimeError, match="truncated"):
-            upload.upload_files(source, "192.168.1.142")
-        ftp.assert_not_called()
-
-
-def test_versioned_standard_requires_hash_manifest(tmp_path):
-    with patch.object(upload.ftplib, "FTP") as ftp, pytest.raises(RuntimeError, match="metadata"):
-        upload.upload_files(plugin(tmp_path), "192.168.1.142", version="1.7.6")
+    path = source / name
+    if damage == 'missing':
+        path.unlink()
+    elif damage == 'truncated':
+        path.write_bytes(path.read_bytes()[:-1])
+    elif damage == 'symlink':
+        path.symlink_to(path.rename(tmp_path / name))
+    else:
+        path.write_bytes(nro_fixture(b'wrong'))
+    with patch.object(upload.ftplib, 'FTP') as ftp, pytest.raises(RuntimeError):
+        upload.upload_files(source, '192.168.1.142', version='1.7.6')
     ftp.assert_not_called()
+
+
+@pytest.mark.parametrize('invalid', ['missing', 'version', 'incomplete'])
+def test_manifest_is_mandatory_even_on_dry_run(tmp_path, invalid):
+    source = plugin(tmp_path)
+    manifest = source / 'VALIDATION.json'
+    if invalid == 'missing':
+        manifest.unlink()
+    elif invalid == 'incomplete':
+        data = json.loads(manifest.read_text())
+        del data['plugins'][NAMES[1]]
+        manifest.write_text(json.dumps(data))
+    with patch.object(upload.ftplib, 'FTP') as ftp, pytest.raises(RuntimeError):
+        upload.upload_files(source, '192.168.1.142', version='1.7.7' if invalid == 'version' else '1.7.6', dry_run=True)
+    ftp.assert_not_called()
+
+
+def test_verify_only_checks_reader_without_writes(tmp_path):
+    source = plugin(tmp_path)
+    peer = FTP([])
+    peer.files[PATHS[0]] = (source / NAMES[0]).read_bytes()
+    with patch.object(upload.ftplib, 'FTP', return_value=peer), pytest.raises(RuntimeError, match='libgame_reader'):
+        upload.upload_files(source, '192.168.1.142', verify_only=True)
+    assert peer.events == ['connect', *['RETR ' + path for path in PATHS]]
+
+
+@pytest.mark.parametrize('backup', [True, False])
+@pytest.mark.parametrize('existing', [0, 1, 2])
+def test_failed_second_rename_restores_previous_state(tmp_path, backup, existing):
+    class FailingFTP(FTP):
+        def rename(self, source, target):
+            super().rename(source, target)
+            if target == PATHS[1] and source.endswith('.pending'):
+                raise OSError('reply lost')
+    peer = FailingFTP([])
+    peer.files = {path: b'old-' + path.encode() for path in PATHS[:existing]}
+    peer.files['/user.txt'] = b'preserve'
+    before = peer.files.copy()
+    with patch.object(upload.ftplib, 'FTP', return_value=peer), patch.object(transfer, 'prepare') as prepare, \
+         patch.object(upload, 'PROJECT_ROOT', tmp_path / 'project'), pytest.raises(OSError, match='reply lost'):
+        upload.upload_files(plugin(tmp_path), '192.168.1.142', config_direction='switch-to-repo',
+                            config_confirmed=True, backup=backup)
+    prepare.assert_not_called()
+    assert peer.files == before
+    copies = (tmp_path / 'project-workbench-state/plugin-recovery').glob('*/*.nro')
+    assert {p.name: p.read_bytes() for p in copies} == (
+        {Path(path).name: before[path] for path in PATHS[:existing]} if backup else {})
+
+
+def test_pair_rechecked_before_publishing_and_config(tmp_path):
+    class ChangedFTP(FTP):
+        def storbinary(self, command, handle):
+            super().storbinary(command, handle)
+            if NAMES[1] in command:
+                self.files[PATHS[1]] = b'user change'
+    peer = ChangedFTP([])
+    peer.files[PATHS[0]] = b'original'
+    with patch.object(upload.ftplib, 'FTP', return_value=peer), patch.object(transfer, 'prepare') as prepare, \
+         pytest.raises(RuntimeError, match='Destination changed'):
+        upload.upload_files(plugin(tmp_path), '192.168.1.142', backup=False,
+                            config_direction='switch-to-repo', config_confirmed=True)
+    assert peer.files == {PATHS[0]: b'original', PATHS[1]: b'user change'}
+    prepare.assert_not_called()
+
+
+def test_backup_failure_prevents_all_remote_writes(tmp_path):
+    peer = FTP([])
+    peer.files[PATHS[1]] = b'previous'
+    with patch.object(upload.ftplib, 'FTP', return_value=peer), \
+         patch.object(upload, 'backup_plugins', side_effect=OSError('disk full')), \
+         pytest.raises(OSError, match='disk full'):
+        upload.upload_files(plugin(tmp_path), '192.168.1.142')
+    assert not any(event.startswith('STOR') for event in peer.events)
+    assert peer.files == {PATHS[1]: b'previous'}

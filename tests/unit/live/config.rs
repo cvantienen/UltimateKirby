@@ -1,11 +1,14 @@
 use super::*;
 
 #[test]
-fn failed_shared_recovery_does_not_enable_first_run_defaults() {
-    let failed = load_shared(Err("rollback unreadable".into())).config;
-    assert!(!failed.controls.enabled && !failed.battle_log_enabled);
-    let missing = load_shared(Ok(None)).config;
-    assert!(missing.controls.enabled && missing.battle_log_enabled);
+fn absent_or_invalid_templates_do_not_disable_compiled_gameplay() {
+    for source in [Ok(None), Err("unreadable".into()), Ok(Some("[settings]\nenabled=false".into()))] {
+        let (catalog, bytes) = load_templates(source);
+        assert!(catalog.templates.is_empty());
+        assert_eq!(bytes, 0);
+        let (config, _, _) = prepare_runtime(catalog, FighterProfiles::default()).unwrap();
+        assert!(config.controls.enabled && config.controls.auto_tech && config.auto_di.enabled);
+    }
 }
 
 #[test]
@@ -37,7 +40,7 @@ fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
-    let (_, mut catalog) = kirby_assist_core::config::document::parse(
+    let mut catalog = Catalog::parse_templates(
         "[template.defend]\nstart_delay=0\nactions='shield:4'\n",
     ).unwrap();
     for (owner, source) in [
@@ -46,7 +49,7 @@ fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
     ] {
         catalog.merge(Catalog::parse_fighter_toml(source, owner).unwrap()).unwrap();
     }
-    let (_, profiles, library) = prepare_runtime(LiveConfig::default(), catalog, FighterProfiles::default()).unwrap();
+    let (_, profiles, library) = prepare_runtime(catalog, FighterProfiles::default()).unwrap();
     let mut count = 0;
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
         let Some(profile) = profiles.profile(kind) else {
@@ -86,22 +89,11 @@ fn startup_preserves_authored_mode_swap_slots_without_migration() {
     for r3 in ["", "[kirby.r3.explicit]\nname='My R3'\nbuiltin='normal'\n"] {
         let source = format!("[kirby.dpad_up.swap]\nname='Old swap'\nbuiltin='l_mode_swap'\ndefault=true\n{r3}");
         let original = Catalog::parse_fighter_toml(&source, "kirby").unwrap();
-        let (expected_config, _) = kirby_assist_core::config::document::parse("[settings]\nauto_tech=false").unwrap();
-        let (config, _, library) = prepare_runtime(expected_config, original.clone(), FighterProfiles::default()).unwrap();
-        assert!(!config.controls.auto_tech);
+        let (_, _, library) = prepare_runtime(original.clone(), FighterProfiles::default()).unwrap();
         let preserved = library.for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY);
         assert_eq!(preserved.entries(), original.entries());
         assert_eq!(preserved.entries()[0].slot, PresetSlot::DpadUp);
     }
-}
-
-#[test]
-fn startup_settings_use_only_central_section_or_rust_defaults() {
-    let (config, _) = kirby_assist_core::config::document::parse("").unwrap();
-    assert!(!config.controls.auto_tech);
-    let (config, _) = kirby_assist_core::config::document::parse("[settings]\nauto_tech=true\n").unwrap();
-    assert!(config.controls.auto_tech);
-    assert!(kirby_assist_core::config::document::parse("[universal.settings]\nauto_tech=true").is_err());
 }
 
 #[test]
@@ -132,16 +124,11 @@ fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
             .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
             .collect::<std::collections::BTreeSet<_>>()
     };
-    assert_eq!(toml_files(&dir), [dir.join("configs.toml")].into());
     let fighters = dir.join("fighters");
     let expected = kirby_assist_core::fighters::fighter_profiles::PROFILE_NAMES.iter()
         .map(|name| fighters.join(format!("{name}.toml"))).collect();
     assert_eq!(toml_files(&fighters), expected);
-    let shared = std::fs::read_to_string(dir.join("configs.toml")).unwrap();
-    let (config, mut catalog, warnings) =
-        kirby_assist_core::config::document::parse_for_startup(&shared).unwrap();
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let mut bytes = shared.len() as u64;
+    let (mut catalog, mut bytes) = load_templates(read_optional_text(dir.join("templates.toml").to_str().unwrap()));
     let profiles = FighterProfiles::default();
     for profile in profiles.all_profiles() {
         let owner = profile.name;
@@ -166,6 +153,6 @@ fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
     }
     assert!(bytes <= MAX_AGGREGATE_BYTES);
     let count = catalog.len();
-    let (_, _, library) = prepare_runtime(config, catalog, profiles).unwrap();
+    let (_, _, library) = prepare_runtime(catalog, profiles).unwrap();
     assert_eq!(library.len(), count);
 }

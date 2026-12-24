@@ -64,7 +64,7 @@
       <i data-lucide="square-pen"></i> Edit &amp; transfer</button
     ><button data-section="releases">
       <i data-lucide="rocket"></i> Build &amp; releases</button
-    ><a href="/battle/"><i data-lucide="scroll-text"></i> Battle Logs</a>
+    ><a href="/battle/"><i data-lucide="scroll-text"></i> Game Logger</a>
   </nav>
   <div id="error" role="alert"></div>
 
@@ -85,10 +85,9 @@
         ><span>Build, upload, verify, and review operation history.</span>
       </button>
       <a href="/battle/"
-        ><i data-lucide="scroll-text"></i><strong>Battle Logs</strong
+        ><i data-lucide="scroll-text"></i><strong>Game Logger</strong
         ><span
-          >Import and analyze recorded matches without changing game
-          files.</span
+          >View live TCP telemetry or replay .kbtm and .bin recordings.</span
         ></a
       >
     </div>
@@ -123,13 +122,13 @@
   </section>
   <p id="offline-smoke" class="notice" role="status" hidden>
     OFFLINE SMOKE MODE · Device connections, FTP, builds, and operations are
-    blocked. Local Battle Logs import and playback remain available.
+    blocked. Local Game Logger import and playback remain available.
   </p>
   <section id="ship" class="tab">
     <div class="card">
       <h2>Build &amp; upload</h2>
       <p class="muted">
-        Standard is the default. Diagnostic must be explicitly selected below. Select saved device
+        Standard includes libkirby_assist.nro (project root) and libgame_reader.nro (crates/game_reader). Select saved device
         destinations independently; building always creates one package. Both
         requires two distinct Switch addresses.
       </p>
@@ -149,15 +148,8 @@
             <option value="switch2">Switch 2 only</option>
           </select>
         </div>
-        <div class="field">
-          <label for="diagnosticStage">Build stage</label>
-          <select id="diagnosticStage" size="2">
-        <option value="standard" selected>Standard · full build, deferred startup</option>
-        <option value="diagnostic">Diagnostic · Standard with Skyline logs</option>
-          </select>
-        </div>
       </div>
-      <p class="help">Diagnostic adds Skyline logs and uses the same settings as Standard. The menu requires a matching ImGui host.</p>
+      <p class="help">The menu requires a matching ImGui host.</p>
       <fieldset id="ftp-operations">
         <legend>Shared FTP destinations &amp; readiness</legend>
         <div id="ftp-settings">
@@ -203,7 +195,7 @@
           fighter files on the Switch</label
         ><label class="check"
           ><input id="replaceConfig" type="checkbox" />Replace shared
-          configs.toml (settings + menu + templates)</label
+          templates.toml (optional recipe starters)</label
         >
         <p class="help">
           Unchecked files are preserved. Selected files replace whole files
@@ -336,8 +328,8 @@
           <select id="syncScope">
             <option value="fighter">One fighter</option>
             <option value="fighters">All fighter files only</option>
-            <option value="config">Settings, menu and templates only</option>
-            <option value="all">Settings and all fighters</option>
+            <option value="config">Templates only</option>
+            <option value="all">All fighters and optional templates</option>
           </select>
         </div>
         <div class="field" id="fighterField">
@@ -364,8 +356,8 @@
         FTP destinations &amp; readiness
       </button>
       <p class="help">
-        Configuration folder = /ultimate/kirby_assist with configs.toml and
-        fighters/*.toml. Menu preferences travel with configs.toml. No
+        Configuration folder = /ultimate/kirby_assist with fighters/*.toml and
+        optional templates.toml. Menu preferences are session-only. No
         legacy files are transferred. Replacements keep verified recovery
         backups. Close Smash before device config writes.
       </p>

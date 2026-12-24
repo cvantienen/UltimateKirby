@@ -121,25 +121,28 @@ class HistoryAndLauncherTests(unittest.TestCase):
                 app.upload_release('2.2.2', [app.targets()[0]], backup=False)
                 self.assertIn('--no-backup', run.call_args.args[0])
 
-    def test_diagnostic_build_and_upload_are_explicit_and_history_labeled(self):
+    def test_standard_build_tracks_both_plugins(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             root = Path(folder)
-            release = root / 'Diagnostic'
+            release = root / 'Standard'
             release.mkdir()
             (release / 'libkirby_assist.nro').write_bytes(b'fixture')
+            (release / 'libgame_reader.nro').write_bytes(b'reader')
             app = workbench.Workbench(History(root / 'state'))
             with patch.object(workbench, 'version', return_value='2.2.2'), \
                  patch.object(workbench.upload_switch, 'selected_source', return_value=release) as source, \
                  patch.object(workbench, 'command', return_value={'exit_code': 0}) as run, \
                  contextlib.redirect_stdout(io.StringIO()):
-                self.assertTrue(app.build_release('', diagnostic=True))
-                self.assertIn('--diagnostic', run.call_args.args[0])
-                source.assert_called_once_with('2.2.2', diagnostic=True)
-                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Diagnostic')
-                self.assertEqual(app.history.rows()[-1]['result']['artifacts'][0]['build'], 'Diagnostic')
-                self.assertTrue(app.upload_release('2.2.2', [app.targets()[0]], diagnostic=True))
-                self.assertIn('--diagnostic', run.call_args.args[0])
-                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Diagnostic')
+                self.assertTrue(app.build_release(''))
+                self.assertNotIn('--diagnostic', run.call_args.args[0])
+                source.assert_called_once_with('2.2.2')
+                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Standard')
+                artifacts = app.history.rows()[-1]['result']['artifacts']
+                self.assertEqual({Path(item['source']).name for item in artifacts},
+                                 {'libkirby_assist.nro', 'libgame_reader.nro'})
+                self.assertTrue(app.upload_release('2.2.2', [app.targets()[0]]))
+                self.assertNotIn('--diagnostic', run.call_args.args[0])
+                self.assertEqual(app.history.rows()[-1]['details']['build'], 'Standard')
 
 
     def test_one_switch_upload_rejects_both_before_any_device_operation(self):

@@ -192,7 +192,7 @@ use crate::fighters::fighter_data;
 use std::collections::BTreeMap;
 
 /// Startup and active-frame reference data for standing, dash, and pivot grabs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GrabTiming {
     /// Zero means the canonical source has no simple numeric reach.
     pub standing_range: f32,
@@ -209,7 +209,7 @@ pub struct GrabTiming {
 }
 
 /// Grab timing and reach values derived from a fighter's canonical data.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FighterGrabData {
     /// Frame timing shared by this fighter's grab observations.
     pub grab: GrabTiming,

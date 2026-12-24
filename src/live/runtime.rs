@@ -121,11 +121,6 @@ fn finish_suspension(state: &mut State, selected_index: Option<i32>, was_active:
         || disconnected && state.presentation.menu_battle_active
     {
         attack_sources::clear();
-        #[cfg(feature = "diagnostic")]
-        if state.delivery.raw_tick != 0 {
-            let counter = if disconnected { &diagnostic::RESET_DISCONNECT } else { &diagnostic::RESET_ROUTE };
-            counter.fetch_add(1, Ordering::Relaxed);
-        }
         reset_state(state, !disconnected);
     }
     if disconnected {
@@ -146,9 +141,7 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     let Some(_mapping) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
         return false;
     };
-    let Some(_command) = controller::CallbackGuard::acquire(&COMMAND_CALLBACK) else {
-        return false;
-    };
+
     // A callback may have published GO between the gesture and guard acquisition.
     if enabled && MASTER_IN_MATCH.load(Ordering::Acquire) {
         return true;
@@ -159,10 +152,6 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
     attack_sources::clear();
     if let Ok(mut state) = STATE.lock() {
         PENDING_RESET.store(0, Ordering::Release);
-        #[cfg(feature = "diagnostic")]
-        if state.delivery.raw_tick != 0 {
-            diagnostic::RESET_MASTER.fetch_add(1, Ordering::Relaxed);
-        }
         reset_state(&mut state, false);
     } else {
         settings_menu::clear_master_presentation();

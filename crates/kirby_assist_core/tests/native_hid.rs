@@ -52,7 +52,7 @@ mod nn {
         }
     }
 }
-#[path = "../../../src/game_reader/hid.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/hid.rs"]
 mod native_hid;
 
 #[test]

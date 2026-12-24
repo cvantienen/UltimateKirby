@@ -158,11 +158,8 @@ pub(super) fn run_settings_menu(
     // input owner cannot be replaced by a queued button tape.
     // Policy evaluation runs after menu input. Use this poll's fighter, so a
     // damage transition cannot steal the first jump edge or block recovery.
-    let current_status = game::with_current(|sample, now| {
-        sample.fighter(sample.local, now)
-            .filter(|fighter| Some(fighter.id) == state.session_route.associated_object
-                && fighter.additional.readiness.stable())
-            .map(|fighter| fighter.status)
+    let current_status = game::with_current(|sample, _| {
+        (Some(sample.local) == state.session_route.associated_object && sample.changing==0).then_some(sample.status)
     }).flatten();
     let (bindings_blocked, safety_jump) = state.binding_gates(current_status);
     let menu_input = settings_menu::MenuInput {
@@ -180,7 +177,7 @@ pub(super) fn run_settings_menu(
     let changed = if state.presentation.menu_battle_active && !has_fighter {
         menu.input_retained_presentation(menu_input) != 0
     } else {
-        menu.input_with_menu(menu_input, true)
+        menu.input(menu_input)
     };
     if changed && state.presentation.menu_battle_active && has_fighter && !bindings_blocked {
         state.cancel_manual_tools();

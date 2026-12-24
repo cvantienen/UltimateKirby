@@ -47,17 +47,6 @@ fn collect_sections(
     Ok(())
 }
 
-/// Shared settings are parsed once. Starting at "template" keeps fighter tables
-/// out of the shared recipe catalog.
-pub(crate) fn template_sections(document: &Value) -> Result<Vec<(String, toml::Table)>, String> {
-    let mut output = Vec::new();
-    if let Some(section) = document.get("template") {
-        let templates = section.as_table().ok_or("Expected a template table")?;
-        collect_sections(templates.clone(), &mut vec!["template".into()], &mut output)?;
-    }
-    Ok(output)
-}
-
 fn sections(source: &str, owner: Option<&str>) -> Result<Vec<(String, toml::Table)>, String> {
     let Value::Table(root) = document(source)? else {
         return Err("Expected TOML document".into());
@@ -124,6 +113,14 @@ pub(super) fn property_text(header: &str, key: &str, value: Value) -> Result<Str
 }
 
 impl Catalog {
+    pub fn parse_templates(source: &str) -> Result<Self, String> {
+        Self::parse_sections(owned_sections(source, None)?)
+    }
+
+    pub fn load_templates(source: &str) -> Result<(Self, Vec<String>), String> {
+        Self::recover_sections(owned_sections(source, None)?)
+    }
+
     pub fn parse_fighter_toml(source: &str, owner: &str) -> Result<Self, String> {
         Self::parse_sections(owned_sections(source, Some(owner))?)
     }

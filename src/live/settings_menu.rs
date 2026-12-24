@@ -16,7 +16,24 @@ use kirby_assist_core::assistance::out_of_shield::AutomaticConfig;
 #[cfg(test)]
 #[allow(unused_imports)]
 use persistence::request_single_save as request_saves;
-use preferences::update_appearance;
+#[cfg(not(test))]
+use crate::game_reader::transport;
+
+#[cfg(test)]
+pub(super) mod transport {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ENABLED: AtomicBool = AtomicBool::new(false);
+    pub(crate) struct Status { pub enabled: bool }
+    pub(crate) fn status() -> Status { Status { enabled: ENABLED.load(Ordering::Relaxed) } }
+    static READER: AtomicBool = AtomicBool::new(true);
+    pub(crate) fn reader_available() -> bool { true }
+    pub(crate) fn reader_enabled() -> bool { READER.load(Ordering::Relaxed) }
+    pub(super) fn set_reader_enabled(value: bool) {
+        READER.store(value, Ordering::Relaxed);
+        if !value { set_enabled(false); }
+    }
+    pub(super) fn set_enabled(value: bool) { ENABLED.store(value, Ordering::Relaxed); }
+}
 
 /// One mapper-frame snapshot consumed by the settings menu.
 #[derive(Clone, Copy)]
@@ -80,8 +97,6 @@ impl MenuInput {
 #[path = "settings_menu/menu.rs"]
 /// In-game ImGui adapter for observing menu input and publishing views.
 mod menu;
-#[path = "settings_menu/preferences.rs"]
-mod preferences;
 #[path = "settings_menu/save.rs"]
 /// Serialized background worker and persistence implementation.
 mod save;
@@ -95,10 +110,8 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// Performs startup recovery of an interrupted saved-file update.
-pub(super) fn recover_saved_file() -> Result<(), String> {
-    let shared = preferences::recover(kirby_assist_core::config::document::CONFIG_PATH);
+pub(super) fn recover_saved_file() {
     save::recover();
-    shared.map_err(|error| format!("shared configuration recovery deferred: {error}"))
 }
 
 pub(super) fn missing_saved_file(error: &std::io::Error) -> bool {
@@ -165,7 +178,7 @@ pub(super) fn poll_maintenance() {
     #[cfg(not(test))]
     menu::finish_deferred_clear();
     let cleanup = cleanup_pending() && !super::MASTER_IN_MATCH.load(Ordering::Acquire);
-    if !cleanup && !save::has_result() && !preferences::has_result() {
+    if !cleanup && !save::has_result() {
         return;
     }
     let Ok(mut state) = super::STATE.try_lock() else {
@@ -180,12 +193,10 @@ pub(super) fn poll_maintenance() {
         if save::has_result() {
             menu.poll_save_result();
         }
-        menu.poll_appearance_result();
     } else {
         // The owner may have been removed after Training ended. Join only an
         // already-finished worker and release its result instead of retaining it.
         drop(save::poll());
-        drop(preferences::poll(Default::default()));
         if cleanup {
             CLEANUP_PENDING.store(false, Ordering::Release);
         }
@@ -196,7 +207,6 @@ pub(super) fn poll_maintenance() {
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
     appearance: kirby_assist_core::settings_menu::Appearance,
-    appearance_status: Option<String>,
     /// Selections retained by native fighter kind.
     selections: BTreeMap<i32, MenuSelection>,
     /// Native fighter kind currently selected by the menu.
@@ -290,14 +300,6 @@ impl SelectionCache {
     }
 }
 
-/// Keep physical binding edges intact, but never reserve Minus or open navigation.
-pub(super) fn bindings_only(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
-    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
-    selection.menu_hidden = true;
-    input.prepare_bindings(selection);
-    selection.input_with_permissions(input.buttons & !MAPPER_MINUS, options, false, false) & !MAPPER_MINUS
-}
-
 /// Routes local edits and permits live recipe tests only in Training gameplay.
 pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
     let MenuInput { bindings_blocked, buttons, training, .. } = input;
@@ -312,6 +314,22 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
     } else {
         selection.input_with_permissions(buttons, options, true, training)
     };
+    let toggle_reader = std::mem::take(&mut selection.reader_toggle_requested);
+    let toggle_tcp = std::mem::take(&mut selection.telemetry_toggle_requested);
+    if !selection.menu_hidden && selection.telemetry_page() {
+        let available = transport::reader_available();
+        if available && toggle_reader {
+            transport::set_reader_enabled(!transport::reader_enabled());
+        } else if available && toggle_tcp && transport::reader_enabled() {
+            transport::set_enabled(!transport::status().enabled);
+        }
+        let disabled = !transport::reader_enabled();
+        if selection.reader_disabled != disabled || selection.reader_unavailable == available {
+            selection.reader_disabled = disabled;
+            selection.reader_unavailable = !available;
+            selection.content_changed();
+        }
+    }
     if !training && !bindings_blocked && selection.preview_slot.is_some_and(|slot| !slot.is_button()) {
         selection.preview_slot = None;
     }
@@ -343,11 +361,6 @@ impl SettingsMenu {
     pub(super) fn test_view_revision(&self) -> Option<(u64, u64)> {
         self.current().map(|s| (s.revision, s.content_revision))
     }
-    pub(super) fn load_appearance(&mut self, appearance: kirby_assist_core::settings_menu::Appearance, status: Option<String>) {
-        self.appearance = appearance;
-        self.appearance_status = status;
-    }
-
     /// Returns the selection for the currently selected fighter.
     fn current(&self) -> Option<&MenuSelection> {
         self.kind.and_then(|kind| self.selections.get(&kind))
@@ -379,15 +392,6 @@ impl SettingsMenu {
     pub(super) fn poll_save_result(&mut self) {
         if let Some(result) = save::poll() {
             self.apply_save_result(result, PROFILES.get());
-        }
-    }
-    fn poll_appearance_result(&mut self) {
-        if let Some(message) = preferences::poll(self.appearance) {
-            self.appearance_status = Some(message.clone());
-            if let Some(selection) = self.current_mut() {
-                selection.appearance_status = Some(message);
-                selection.content_changed();
-            }
         }
     }
     /// Combines the base enablement with current ledge/sequence holds.
@@ -617,10 +621,10 @@ impl SettingsMenu {
             return 0;
         };
         selection.set_fighter_browser(false, &[]);
-        preferences::sync_selection(selection, self.appearance, &self.appearance_status);
+        selection.sync_appearance(self.appearance);
         self.scope = false;
         self.consumed = route_input(selection, &profile.menu_options, input.for_gameplay(false));
-        update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
+        self.appearance = selection.appearance;
         apply_mash_toggle(&mut self.auto_mash, input.mash_default, selection);
         self.builtin_consumed = selection.builtin_consumed;
         self.native_buttons = input.buttons;
@@ -638,16 +642,11 @@ impl SettingsMenu {
     /// Routes one physical-input sample, refreshes derived caches, and publishes changed views.
     /// Returns true when navigation or a tool change requires releasing old proposals.
     pub fn input(&mut self, input: MenuInput) -> bool {
-        self.input_with_menu(input, true)
-    }
-
-    /// Diagnostic assistance can run with gameplay bindings but no menu worker or renderer.
-    pub(super) fn input_with_menu(&mut self, input: MenuInput, menu_enabled: bool) -> bool {
         let MenuInput { available, gameplay, fighter_kind: kind, physical, buttons, layout, .. } = input;
         let profiles = PROFILES.get();
         let live_profile = kind.and_then(|k| profiles?.profile(k));
         let fighter_present = live_profile.is_some();
-        let browsing = !fighter_present && !gameplay && menu_enabled && available
+        let browsing = !fighter_present && !gameplay && available
             && !super::MASTER_IN_MATCH.load(std::sync::atomic::Ordering::Acquire);
         let request = self.current_mut().and_then(|s| s.fighter_request.take());
         let requested = request.filter(|&id| browsing && profiles.is_some_and(|p| p.profile(id).is_some()));
@@ -666,7 +665,6 @@ impl SettingsMenu {
         };
         let profile = live_profile.or_else(|| profiles?.profile(kind?));
         let gameplay = gameplay && fighter_present;
-        let available = available && profile.is_some() && (menu_enabled || gameplay);
 
         let (Some(kind), Some(profile)) = (kind, profile.filter(|_| available)) else {
             #[cfg(not(test))]
@@ -690,7 +688,7 @@ impl SettingsMenu {
         self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
-        preferences::sync_selection(selection, self.appearance, &self.appearance_status);
+        selection.sync_appearance(self.appearance);
         selection.set_fighter_browser(browsing, if browsing { fighter_roster() } else { &[] });
         if let Some(page) = self.pending_page.take().filter(|_| browsing) {
             selection.reset_inputs();
@@ -713,17 +711,10 @@ impl SettingsMenu {
         }
         let options = &profile.menu_options;
         let route = input.for_gameplay(gameplay);
-        self.consumed = if menu_enabled {
-            route_input(selection, options, route)
-        } else {
-            self.open_requested = false;
-            bindings_only(selection, options, route)
-        };
-        if menu_enabled {
-            update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
-        }
+        self.consumed = route_input(selection, options, route);
+        self.appearance = selection.appearance;
         #[cfg(not(test))]
-        if menu_enabled && fighter_present {
+        if fighter_present {
             menu::publish_battle_hud(selection);
         } else {
             menu::clear_battle_hud();
@@ -749,14 +740,10 @@ impl SettingsMenu {
         }
         self.ledge_held = gameplay && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh_settings(selection, profile, input.base);
-        if menu_enabled {
-            persistence::request_saves(selection, kind, options, available, &mut self.pending_batch);
-        }
+        persistence::request_saves(selection, kind, options, available, &mut self.pending_batch);
 
         #[cfg(not(test))]
-        if menu_enabled {
-            publish_changed(&mut self.view_revision, profile, selection, self.auto_mash.unwrap_or(input.mash_default));
-        }
+        publish_changed(&mut self.view_revision, profile, selection, self.auto_mash.unwrap_or(input.mash_default));
         changed
     }
     fn release_selection(&mut self, hide: bool) {

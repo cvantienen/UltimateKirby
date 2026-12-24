@@ -193,8 +193,8 @@ fn training_categories_publish_only_their_options_and_rebuild_without_mutation()
             }));
         if category >= 3 {
             assert!(snapshot.values.is_empty());
-            if category == MenuSelection::BATTLE_LOG_CATEGORY {
-                assert!(snapshot.battle_logs && snapshot.body.is_empty());
+            if category == MenuSelection::TELEMETRY_CATEGORY {
+                assert!(snapshot.telemetry && snapshot.body.is_empty());
             } else {
                 assert!(!snapshot.body.is_empty());
             }

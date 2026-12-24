@@ -9,7 +9,7 @@ use crate::shared::timing::playback_valid;
 const FORECAST_FRAMES: std::ops::RangeInclusive<f32> = 0.0..=120.0;
 
 /// Read-only animation timing; remaining values are measured in game frames.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MotionTiming {
     /// Animation Hash40 identifier, not a status ID or frame count.
     pub kind: u64,
@@ -140,7 +140,7 @@ impl PunishOpportunity {
 }
 
 /// Validated native air kinetics for short movement forecasts.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AirPhysics {
     pub gravity: f32,
     pub terminal_speed: f32,
@@ -192,7 +192,7 @@ pub struct OpponentPredictions {
 }
 
 /// Policy-facing opponent input: copied native fields plus derived predictions.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Opponent {
     /// battle-object ID.
     pub id: u32,
@@ -231,7 +231,7 @@ impl Opponent {
 }
 
 /// Copied opponent facts shared by reaction and out-of-shield policies.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct ObservedOpponent {
     pub id: u32,
     pub status: i32,
@@ -270,7 +270,7 @@ impl ObservedOpponent {
 }
 
 /// Directly copied native pose fields, with no settings or policy eligibility.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NativeFighterPose {
     pub status: i32,
     pub situation: i32,
@@ -302,7 +302,7 @@ impl NativeFighterPose {
 
 /// Policy input combining copied native facts, derived eligibility, configuration,
 /// and runtime input history. This is not a raw native-state snapshot.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GameplayContext {
     /// Whether the controlled fighter is currently holding an input.
     pub held: bool,

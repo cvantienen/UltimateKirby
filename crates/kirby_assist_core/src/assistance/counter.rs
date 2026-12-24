@@ -4,7 +4,7 @@ use crate::fighters::fighter_data;
 pub use crate::fighters::lucina::{Config, Context, Counter, Runtime};
 use crate::shared::observations::{gameplay::AirPhysics, projectile_geometry, trajectory::Motion};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Threat {
     pub id: u32,
     pub motion: u64,

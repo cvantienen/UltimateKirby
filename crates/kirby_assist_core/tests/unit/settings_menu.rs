@@ -122,7 +122,7 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     super::tests::choose_page(&mut menu, &presets, 4);
     assert!(menu.appearance_page());
     super::tests::choose_page(&mut menu, &presets, 5);
-    assert!(menu.battle_logs_page());
+    assert!(menu.telemetry_page());
     super::tests::choose_page(&mut menu, &presets, 0);
     assert_eq!(menu.training_category, 0);
 }
@@ -693,7 +693,7 @@ fn direct_controls_keep_training_permissions_and_release_quarantine() {
 }
 
 #[test]
-fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
+fn direct_appearance_retains_undo_and_defaults_without_fighter_browsing() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
@@ -704,18 +704,15 @@ fn direct_appearance_retains_save_and_defaults_without_fighter_browsing() {
         MenuSelection::APPEARANCE_ROWS
     );
     menu.appearance.theme = 2;
-    menu.appearance_row = 13;
-    run_menu_action(&mut menu, &presets, "Save appearance");
-    assert!(menu.appearance_save_requested);
-    assert_eq!(menu.appearance.theme, 2);
-    menu.input(0, &presets);
     menu.appearance_row = 12;
     run_menu_action(&mut menu, &presets, "Restore appearance defaults");
     assert_eq!(menu.appearance, Appearance::default());
+    run_menu_action(&mut menu, &presets, "Undo appearance");
+    assert_eq!(menu.appearance.theme, 2);
 }
 
 #[test]
-fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
+fn appearance_geometry_edits_apply_without_changing_gameplay() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
@@ -738,10 +735,7 @@ fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
         (18, 18, 8)
     );
     assert_eq!(menu.choices, choices);
-    assert_eq!(
-        Appearance::parse(&appearance.to_toml().unwrap()).unwrap(),
-        appearance
-    );
+    assert_eq!(appearance.validated(), appearance);
     menu.appearance.width = 1200;
     menu.appearance_row = 3;
     menu.input(MAPPER_L, &presets);
@@ -751,13 +745,13 @@ fn appearance_geometry_edits_round_trip_without_changing_gameplay() {
         .appearance_status
         .as_deref()
         .unwrap()
-        .starts_with("Unsaved"));
+        .contains("session only"));
 }
 
 #[test]
-fn appearance_insets_round_trip_and_text_does_not_resize_frame() {
-    let appearance =
-        Appearance::parse("anchor=2\noffset_x=2\noffset_y=2\ntext_size=24\nposition_x=0\nposition_y=0").unwrap();
+fn appearance_insets_apply_and_text_does_not_resize_frame() {
+    let appearance = Appearance { anchor: 2, offset_x: 2, offset_y: 2, text_size: 24,
+        position_x: 0, position_y: 0, ..Default::default() };
     let (position, pivot) = appearance.placement(1280.0, 720.0);
     assert!((position[0] - 25.6).abs() < 0.001);
     assert!((position[1] - 705.6).abs() < 0.001);
@@ -766,12 +760,9 @@ fn appearance_insets_round_trip_and_text_does_not_resize_frame() {
     scaled.scale = 200;
     assert_ne!(appearance.panel_size(1280.0, 720.0), scaled.panel_size(1280.0, 720.0));
     assert_eq!(appearance.font_size(720.0), scaled.font_size(720.0));
-    assert_eq!(
-        Appearance::parse(&appearance.to_toml().unwrap()).unwrap(),
-        appearance
-    );
-    let clamped =
-        Appearance::parse("width=0\nheight=9999\nrounding=999\nopacity=0").unwrap();
+    assert_eq!(appearance.validated(), appearance);
+    let clamped = Appearance { width: 0, height: 9999, rounding: 999, opacity: 0,
+        ..Default::default() }.validated();
     assert_eq!(
         (
             clamped.width,

@@ -190,32 +190,6 @@ fn saved_custom_buttons_rearm_after_browsing_navigation_and_respawn() {
 }
 
 #[test]
-fn disabled_menu_leaves_minus_native_and_keeps_gameplay_bindings() {
-    use kirby_assist_core::shared::native_input::MAPPER_MINUS;
-    let _guard = save_test_guard();
-    PROFILES.get_or_init(FighterProfiles::default);
-    let mut menu = SettingsMenu::default();
-    let config = LiveConfig::default();
-    let sample = |menu: &mut SettingsMenu, physical| {
-        let mut input = MenuInput::from_controller(&config, physical, true);
-        input.fighter_kind = Some(kirby_assist_core::fighters::fighter_kinds::KIRBY);
-        input.gameplay = true;
-        input.bindings_blocked = false;
-        menu.input_with_menu(input, false);
-        assert!(menu.current().unwrap().menu_hidden);
-        assert_eq!((menu.consumed | menu.builtin_consumed) & MAPPER_MINUS, 0);
-    };
-    sample(&mut menu, 0);
-    menu.request_open();
-    sample(&mut menu, MAPPER_MINUS);
-    assert_ne!(menu.gameplay_buttons() & MAPPER_MINUS, 0);
-    sample(&mut menu, 0);
-    sample(&mut menu, MENU_STICK_CLICK);
-    sample(&mut menu, MAPPER_L);
-    assert!(menu.auto_spacing_held());
-}
-
-#[test]
 fn auto_tilt_switch_controls_all_configured_directions() {
     let _guard = save_test_guard();
     let profiles = PROFILES.get_or_init(FighterProfiles::default);
@@ -555,9 +529,7 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
-    let (_, mut catalog) = kirby_assist_core::config::document::parse(
-        &std::fs::read_to_string(root.join("configs.toml")).unwrap(),
-    ).unwrap();
+    let mut catalog = Catalog::default();
     for name in ["lucina", "kirby"] {
         catalog.merge(Catalog::parse_toml(&std::fs::read_to_string(
             root.join(format!("fighters/{name}.toml")),
@@ -828,9 +800,9 @@ fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
     selection.appearance_row = 1;
     menu.input_retained_presentation(input(0));
     menu.input_retained_presentation(input(MAPPER_L | MAPPER_DPAD_RIGHT));
-    assert_eq!(menu.appearance.scale, 105);
+    assert_eq!(menu.appearance.scale, kirby_assist_core::settings_menu::Appearance::default().scale + 5);
     menu.input_retained_presentation(input(0));
-    assert_eq!(menu.current().unwrap().appearance.scale, 105);
+    assert_eq!(menu.current().unwrap().appearance.scale, menu.appearance.scale);
     assert!(!menu.scope && !menu.ledge_held);
 }
 
@@ -1257,6 +1229,40 @@ fn maintenance_deletion_cancels_once_when_gameplay_can_accept_it() {
     assert!(menu.input(input));
     assert!(!menu.recipe_deleted);
     assert!(!menu.input(input));
+}
+
+#[test]
+fn controller_only_telemetry_can_restart_reader_without_restarting_tcp() {
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_DOWN, MAPPER_MINUS, MAPPER_ZL};
+    let _guard = save_test_guard();
+    super::super::PROFILES.get_or_init(FighterProfiles::default);
+    let mut menu = SettingsMenu::default();
+    let input = |physical| MenuInput::from_controller(&LiveConfig::default(), physical, false);
+    let tap = |menu: &mut SettingsMenu, button| {
+        menu.input(input(MAPPER_L));
+        menu.input(input(MAPPER_L | button));
+        menu.input(input(MAPPER_L));
+    };
+    let choose = |menu: &mut SettingsMenu, action| {
+        tap(menu, MENU_STICK_CLICK);
+        let index = menu.current().unwrap().menu_actions().iter().position(|&a| a == action).unwrap();
+        for _ in 0..index { tap(menu, MAPPER_DPAD_DOWN); }
+        tap(menu, MENU_STICK_CLICK);
+    };
+    menu.input(input(0));
+    menu.input(input(MAPPER_MINUS));
+    tap(&mut menu, MAPPER_ZL);
+    assert!(menu.current().unwrap().telemetry_page());
+    assert!(transport::reader_enabled());
+    choose(&mut menu, "Toggle TCP telemetry");
+    assert!(transport::status().enabled);
+    choose(&mut menu, "Toggle Native Reader");
+    assert!(!transport::reader_enabled() && !transport::status().enabled);
+    assert!(!menu.current().unwrap().menu_actions().contains(&"Toggle TCP telemetry"));
+    choose(&mut menu, "Toggle Native Reader");
+    assert!(transport::reader_enabled() && !transport::status().enabled);
+    assert!(menu.current().unwrap().menu_actions().contains(&"Toggle TCP telemetry"));
+    assert!(!menu.scope);
 }
 
 #[test]

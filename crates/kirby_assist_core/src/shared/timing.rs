@@ -154,7 +154,7 @@ pub fn motion_elapsed(
 
 /// Deduplicate native animation progress for input schedulers. This is NOT a
 /// global simulation clock: missing/frozen animation data cannot prove a frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AnimationSample {
     pub object: u32,
     /// native fighter status.

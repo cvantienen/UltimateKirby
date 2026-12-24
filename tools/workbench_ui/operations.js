@@ -166,13 +166,10 @@ async function api(path, data) {
   return result;
 }
 function settings() {
-  if (!["standard", "diagnostic"].includes($("diagnosticStage").value))
-    throw Error("Choose Standard or Diagnostic.");
   return {
     version: $("release").value.trim(),
     target: $("target").value,
     cargo_home: $("cargo").value,
-    diagnostic: $("diagnosticStage").value === "diagnostic",
     ready: $("ready").checked,
     replace_fighters: $("replaceFighters").checked,
     replace_config: $("replaceConfig").checked,
@@ -230,19 +227,19 @@ async function run(action, extra = {}) {
         );
       const selected = [
         ["replaceFighters", "all local fighter TOMLs"],
-        ["replaceConfig", "configs.toml (settings + menu + shared templates)"],
+        ["replaceConfig", "templates.toml (optional recipe starters)"],
       ]
         .filter(([id]) => $(id).checked)
         .map(([, label]) => label);
       if (
         !confirm(
-          `Upload and verify ${request.diagnostic ? "Diagnostic (Standard runtime with Skyline logging, may recover saved files)" : "Standard"} ${request.version} on ${devices.join(", ")}?\n\n` +
+          `Upload and verify Standard ${request.version} (libkirby_assist.nro + libgame_reader.nro) on ${devices.join(", ")}?\n\n` +
             (selected.length
               ? "Then REPLACE from local sources: " +
                 selected.join(", ") +
                 (request.backup ? ". Recovery copies are kept outside the project; " : ". NO recovery backups will be created; ") +
                 "unselected files stay untouched. Legacy sequences are not migrated."
-              : "Configuration and menu files remain untouched."),
+              : "Fighter and template files remain untouched."),
         )
       )
         return;
@@ -446,7 +443,7 @@ function editorCommit() {
   const c = editorPlan.changes;
   if (
     confirm(
-      `Save ${editorPlan.fighter} to ${editorPlan.destination}?\n\n${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} deleted sections.\n\nOther fighters and general settings are preserved. A recovery backup is kept.\n\nContinue?`,
+      `Save ${editorPlan.fighter} to ${editorPlan.destination}?\n\n${c.added.length} added, ${c.changed.length} changed, ${c.removed.length} deleted sections.\n\nOther fighters and templates are preserved. A recovery backup is kept.\n\nContinue?`,
     )
   )
     run("editor-commit", {

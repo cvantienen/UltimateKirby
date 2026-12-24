@@ -490,12 +490,12 @@ fn short_pages_shrink_without_changing_saved_height_or_width() {
 }
 
 #[test]
-fn battle_log_page_shrinks_without_mutating_saved_geometry() {
+fn telemetry_page_shrinks_without_mutating_saved_geometry() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
-    menu.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     let appearance = snapshot.appearance;
     render_default(&snapshot, 1280.0, 720.0);

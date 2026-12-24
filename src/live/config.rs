@@ -1,19 +1,11 @@
-//! Startup-only split TOML configuration. Missing fighter files leave empty menus;
-//! there is no combined-file or compiled response fallback.
-//!
-//! Configuration comes only from `configs.toml`'s `[settings]` section.
-//! Omitted keys use Rust defaults except for legacy, nonempty documents without
-//! a streaming setting, which keep idle-only saves. Missing
-//! recipe files leave an empty catalog, not a compiled ledge-response fallback.
-//! Fighter tuning and match-session controls are applied separately after load.
-//! The worker joins before hooks are installed; text parsing and file recovery
-//! do not belong in a per-frame callback.
+//! Global preferences reset to compiled defaults on each launch. Only fighter
+//! documents and optional shared templates are loaded, before hooks run.
 #[cfg(test)]
 use std::io::{self, Read};
 #[cfg(test)]
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
-use kirby_assist_core::config::document::{read_bounded_text, startup, StartupConfig, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
+use kirby_assist_core::config::document::{read_bounded_text, TEMPLATES_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
@@ -40,46 +32,28 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
         .map_err(|error| format!("fighter catalog: {error}"))?;
     kirby_assist_core::fighters::fighter_data::prepare_grab_references()
         .map_err(|error| format!("grab references: {error}"))?;
-    let source = super::settings_menu::recover_saved_file().and_then(|()| read_optional_text(CONFIG_PATH));
-    let bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
-    let mut shared = load_shared(source);
+    super::settings_menu::recover_saved_file();
     let profiles = FighterProfiles::default();
-    load_fighters(&mut shared.catalog, &profiles, bytes);
+    let (mut catalog, bytes) = load_templates(read_optional_text(TEMPLATES_PATH));
+    load_fighters(&mut catalog, &profiles, bytes);
     if let Ok(mut state) = super::STATE.lock() {
         state.combat.reactions.prepare();
-        state
-            .presentation
-            .settings_menu
-            .get_or_insert_with(Default::default)
-            .load_appearance(shared.appearance, shared.appearance_status);
+        state.presentation.settings_menu.get_or_insert_with(Default::default);
     }
-    prepare_runtime(shared.config, shared.catalog, profiles)
+    prepare_runtime(catalog, profiles)
 }
 
-fn load_shared(source: Result<Option<String>, String>) -> StartupConfig {
-    #[cfg(feature = "diagnostic")]
-    if matches!(&source, Ok(None)) {
-        skyline_log!("[kirby_assist] WARN missing {CONFIG_PATH}, using shared defaults");
-    }
-    match source.and_then(|text| startup(text.as_deref().unwrap_or_default())) {
-        Ok(mut shared) => {
-            log_config_warnings(CONFIG_PATH, std::mem::take(&mut shared.warnings));
-            shared
-        }
-        Err(error) => {
-            skyline_log!("[kirby_assist] startup: {CONFIG_PATH} unavailable ({error}); assistance and recording disabled");
-            let mut config = LiveConfig::default();
-            config.controls.enabled = false;
-            config.battle_log_enabled = false;
-            StartupConfig {
-                config,
-                catalog: Catalog::default(),
-                appearance: Default::default(),
-                appearance_status: Some(format!("Cannot load shared configuration: {error}")),
-                warnings: Vec::new(),
-            }
-        }
-    }
+fn load_templates(source: Result<Option<String>, String>) -> (Catalog, u64) {
+    let result = source.and_then(|source| {
+        let Some(source) = source else { return Ok((Catalog::default(), 0)) };
+        let (catalog, warnings) = Catalog::load_templates(&source)?;
+        log_config_warnings(TEMPLATES_PATH, warnings);
+        Ok((catalog, source.len() as u64))
+    });
+    result.unwrap_or_else(|error| {
+        skyline_log!("[kirby_assist] startup: templates skipped ({error})");
+        (Catalog::default(), 0)
+    })
 }
 
 fn load_fighters(catalog: &mut Catalog, profiles: &FighterProfiles, mut bytes: u64) {
@@ -130,13 +104,13 @@ fn read_optional_text(path: &str) -> Result<Option<String>, String> {
     read_bounded_text(file).map(Some).map_err(|error| format!("{path}: {error}"))
 }
 
-fn prepare_runtime(config: LiveConfig, sequences: Catalog, mut profiles: FighterProfiles) -> Result<LoadedConfig, String> {
+fn prepare_runtime(sequences: Catalog, mut profiles: FighterProfiles) -> Result<LoadedConfig, String> {
     profiles.validate()?;
     sequences.validate(&profiles)?;
     profiles.add_sequence_templates(&sequences.templates);
     // Keep dormant definitions compact. Only the selected fighter is expanded
     // by its session menu; no whole-roster static menu/timeline publication.
-    Ok((Box::new(config), profiles, SequenceLibrary::from_catalog(sequences)))
+    Ok((Box::default(), profiles, SequenceLibrary::from_catalog(sequences)))
 }
 
 #[cfg(test)]

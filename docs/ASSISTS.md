@@ -32,7 +32,7 @@ Counter, reflection, and Kirby-specific follow-ups use their listed adapters. [F
 
 ## Spacing and attack timing
 
-Hold L in Spacing mode. Set the C-stick mapping in [shared settings](SETTINGS_REFERENCE.md#shared-startup-settings) to match your controller. Use automatic attack selection for the widest choice of pokes. A fixed attack waits for that move to be available.
+Hold L in Spacing mode. Match the [compiled controller layout](CONTROLS.md#controller-layouts) in Smash. Use automatic attack selection for the widest choice of pokes. A fixed attack waits for that move to be available.
 
 The preferred gap starts at 80% of estimated reach. It increases toward the opponent’s estimated reach plus one unit, up to 95% of your reach. Longer weapons can still reach you. The helper walks away from close pressure and can step back in after a small overshoot of up to 20% when it has a reach advantage. It checks support before moving. When cornered it can attempt a reachable poke.
 

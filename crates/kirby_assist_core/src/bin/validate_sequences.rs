@@ -42,7 +42,8 @@ fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {
 
 fn parse_document(source: &str, owner: &str) -> Result<Catalog, String> {
     match owner {
-        "config" => kirby_assist_core::config::document::parse(source).map(|(_, catalog)| catalog),
+        "templates" => Catalog::parse_templates(source),
+        "config" => Err("Global configuration files are no longer supported".into()),
         fighter => Catalog::parse_fighter_toml(source, fighter),
     }
 }
@@ -53,7 +54,7 @@ fn main() {
         if flag == "--migrate" {
             match migration::migrate(input.as_ref(), output.as_ref()) {
                 Ok(count) => {
-                    println!("Verified {count} TOML files in {output}. Originals unchanged.")
+                    println!("Verified {count} TOML files in {output}. Global preferences omitted. Originals unchanged.")
                 }
                 Err(error) => {
                     eprintln!("Migration failed; do not install partial output: {error}");
@@ -105,7 +106,7 @@ fn main() {
             owner.as_str()
         }
         _ => {
-            eprintln!("usage: --toml --owner config|FIGHTER (document on stdin)");
+            eprintln!("usage: --toml --owner templates|FIGHTER (document on stdin)");
             std::process::exit(1);
         }
     };
@@ -134,7 +135,9 @@ mod tests {
             .unwrap()
             .validate(&profiles)
             .unwrap();
-        assert!(parse_document(valid, "config").is_err());
+        assert!(parse_document(valid, "templates").is_err());
+        assert!(parse_document("[settings]\nenabled=true", "templates").is_err());
+        assert!(parse_document("[template.wait]\nstart_delay=0\nactions='wait:1'", "templates").is_ok());
         assert!(parse_document(&valid.replace("wait:1", "made_up_action"), "kirby").is_err());
         assert!(parse_document("[kirby.settings]\nunknown_tuning=1\n", "kirby").is_err());
         assert!(parse_document(&valid.replace("Saved", &"x".repeat(65)), "kirby").is_err());

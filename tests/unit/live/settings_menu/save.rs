@@ -174,15 +174,15 @@ fn first_save_rejects_a_catalog_created_after_the_initial_read() {
 #[test]
 fn replacement_error_names_the_actual_file_and_preserves_it() {
     let directory = Directory::new();
-    let path = directory.0.join("configs.toml");
-    let temp = directory.0.join("configs.toml.tmp");
-    let original = "[menu]\nscale=100";
+    let path = directory.0.join("kirby.toml");
+    let temp = directory.0.join("kirby.toml.tmp");
+    let original = "[kirby.settings]\nfair_followup=true";
     fs::write(&path, original).unwrap();
-    fs::write(&temp, "[menu]\nscale=120").unwrap();
+    fs::write(&temp, "[kirby.settings]\nfair_followup=false").unwrap();
     let error = replace_file(&path, &temp, original, |_, _| {
         Err(io::Error::new(io::ErrorKind::PermissionDenied, "read-only storage"))
     }).unwrap_err();
-    assert!(error.contains("configs.toml"));
+    assert!(error.contains("kirby.toml"));
     assert!(!error.contains("yoshi.toml"));
     assert!(error.contains("read-only storage"));
     assert_eq!(fs::read_to_string(path).unwrap(), original);
@@ -214,22 +214,6 @@ fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
         assert_eq!(fs::read(other).unwrap(), unchanged);
         assert!(!write_recipe_paths(&j, path, &temp, &backup).unwrap().1);
     }
-}
-
-#[test]
-fn appearance_and_recipe_saves_cannot_overlap_or_release_each_others_gate() {
-    let _guard = WORKER_TEST.lock().unwrap();
-    claim_appearance().unwrap();
-    assert!(busy());
-    assert!(claim_worker(true).is_err());
-    assert!(try_ui_edit().is_none());
-    assert!(poll().is_none());
-    assert!(busy(), "recipe polling cannot release an appearance worker");
-    finish_appearance();
-    claim_worker(true).unwrap();
-    assert!(claim_appearance().is_err());
-    ACTIVE_SAVE.store(IDLE, Ordering::Release);
-    assert!(try_ui_edit().is_some());
 }
 
 #[test]
@@ -549,8 +533,7 @@ fn recovery_does_not_overwrite_an_invalid_live_file_or_discard_its_original() {
     assert_eq!(fs::read_to_string(&rollback).unwrap(), SOURCE);
 }
 #[test]
-/// Verifies diagnostic rename and delete operations validate and back up the catalog.
-fn diagnostic_rename_and_delete_are_validated_and_backed_up() {
+fn catalog_rename_and_delete_are_validated_and_backed_up() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
     fs::write(&path, SOURCE).unwrap();
@@ -1112,7 +1095,7 @@ fn batch_commit_validates_every_entry_before_replacing_any_data() {
 #[test]
 fn projected_budget_counts_shared_and_fighter_files_once() {
     let directory = Directory::new();
-    let shared = directory.0.join("configs.toml");
+    let shared = directory.0.join("templates.toml");
     let fighter = directory.0.join("kirby.toml");
     fs::write(&shared, b"123").unwrap();
     fs::write(&fighter, b"12345").unwrap();

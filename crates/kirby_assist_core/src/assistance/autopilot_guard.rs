@@ -5,7 +5,7 @@ use crate::shared::observations::projectile_geometry;
 use crate::shared::observations::trajectory::Motion;
 
 /// Contact predictions are estimates. Proximity warnings alone never start guard.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum IncomingAssessment {
     Clear,
     ObservedGeometry { source: Option<u32>, time: Option<f32>, hit: bool },
@@ -308,7 +308,7 @@ pub fn active_hitbox_contact_with_air(
     ))
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct GuardClock {
     /// Native fighter status observed for the guard decision.
     pub status: i32,

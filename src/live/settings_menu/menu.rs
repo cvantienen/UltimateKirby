@@ -27,7 +27,7 @@ mod style;
 use style::palette;
 #[path = "diagnostics.rs"]
 mod diagnostics;
-use diagnostics::{draw_log_report, recording_report, LogReport};
+use diagnostics::{draw_telemetry_report, telemetry_report, TelemetryReport};
 
 static VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
 static RENDER_VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
@@ -52,7 +52,6 @@ pub(super) fn observe_menu_controller(now: Instant) {
 // outside the renderer so publication and save maintenance never run on GPU submission.
 unsafe fn poll_scene_menu() {
     if super::super::MAPPING_CALLBACK.load(Ordering::Acquire)
-        || super::super::COMMAND_CALLBACK.load(Ordering::Acquire)
         || !super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
     {
         return;
@@ -74,22 +73,13 @@ unsafe fn poll_scene_menu() {
         return;
     }
     let Some(hid) = selected_hid_buttons() else {
-        #[cfg(feature = "diagnostic")]
-        crate::live::diagnostic::MENU_NO_PAD.fetch_add(1, Ordering::Relaxed);
         return;
     };
-    #[cfg(feature = "diagnostic")]
-    crate::live::diagnostic::MENU_POLLS.fetch_add(1, Ordering::Relaxed);
     let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
-    // Reserve both callback stages through maintenance and menu publication.
+    // Reserve the assistance mapper through maintenance and menu publication.
     // Checking their flags alone leaves a gap while the worker waits for STATE.
     let Some(_mapping) = super::super::controller::CallbackGuard::acquire(
         &super::super::MAPPING_CALLBACK,
-    ) else {
-        return;
-    };
-    let Some(_command) = super::super::controller::CallbackGuard::acquire(
-        &super::super::COMMAND_CALLBACK,
     ) else {
         return;
     };
@@ -280,8 +270,6 @@ unsafe fn display_size() -> Option<ImVec2_c> {
         .then_some(display)
 }
 unsafe extern "C" fn draw() {
-    #[cfg(feature = "diagnostic")]
-    crate::live::diagnostic::DRAW_CALLS.fetch_add(1, Ordering::Relaxed);
     // The badge describes the last verified battle selection. Transient
     // route loss revokes gameplay independently during stock transitions.
     let hud_active = super::super::RUNTIME_ENABLED.load(Ordering::Acquire)
@@ -295,7 +283,7 @@ unsafe extern "C" fn draw() {
         && MENU_VISIBLE.load(Ordering::Acquire)
         && !super::super::TRAINING_MODAL_HANDOFF.load(Ordering::Acquire);
     if !menu_visible {
-        diagnostics::deactivate_recording_report();
+        diagnostics::deactivate_telemetry_report();
     }
     // The host can call this before the menu worker or battle callbacks run.
     if !toast_requested && hud.is_none() && !menu_visible {
@@ -304,7 +292,7 @@ unsafe extern "C" fn draw() {
     let now = Instant::now();
     let menu_requested = menu_visible && MENU_CONTROLLER.try_lock().is_ok_and(|p| p.fresh(now));
     if !menu_requested {
-        diagnostics::deactivate_recording_report();
+        diagnostics::deactivate_telemetry_report();
     }
     let toast_display = if toast_requested { display_size() } else { None };
     let status = toast_display.and_then(|_| current_master_status(now));
@@ -342,8 +330,6 @@ unsafe extern "C" fn draw() {
     }
     let menu_scale = view.appearance.ui_scale(display.y);
     draw_card(&view, display, menu_scale);
-    #[cfg(feature = "diagnostic")]
-    crate::live::diagnostic::CARDS.fetch_add(1, Ordering::Relaxed);
 }
 
 #[path = "presentation.rs"]
@@ -360,15 +346,17 @@ pub(super) fn install() {
         .name("kirby-menu-input".into())
         .stack_size(2 * 1024 * 1024)
         .spawn(|| {
-            super::preferences::worker_available();
             loop {
                 std::thread::sleep(Duration::from_millis(16));
                 reclaim_retired_views();
                 finish_deferred_clear();
-                super::preferences::process_pending();
-                diagnostics::refresh_recording_report();
+                diagnostics::refresh_telemetry_report();
                 unsafe {
                     poll_scene_menu();
+                    let visible=MENU_VISIBLE.load(Ordering::Acquire) && super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
+                    let page=VIEW.try_lock().ok().and_then(|v|v.as_ref().map(|s|s.training_category)).unwrap_or(255);
+                    let state=(visible,if visible {page}else{255},REQUESTED_FIGHTER.load(Ordering::Acquire).max(-1));
+                    let _:Option<()>=crate::game_reader::call(crate::api::OVERLAY,&state);
                 }
             }
         });

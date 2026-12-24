@@ -7,7 +7,7 @@ macro_rules! reactions {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum AutomaticEvent { $($event),* }
         named_enum! {
-            #[derive(Default)]
+            #[derive(Default, serde::Serialize, serde::Deserialize)]
             pub enum Trigger { #[default] Off => "off", $($trigger => $key),* }
         }
         impl AutomaticEvent {
@@ -61,7 +61,7 @@ impl Trigger {
 }
 
 /// Maximum horizontal and vertical distance admitted for an automatic event.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rule {
     pub trigger: Trigger,
     pub max: f32,

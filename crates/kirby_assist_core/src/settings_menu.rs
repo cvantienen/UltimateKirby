@@ -284,7 +284,6 @@ pub struct MenuSelection {
     pub clipboard_fighter: Option<i32>,
     pub popup_scroll: u8,
     pub appearance_status: Option<String>,
-    pub appearance_save_requested: bool,
     pub browsing_without_fighter: bool,
     binding_input: Option<(u32, ControlLayout)>,
     binding_layout: ControlLayout,
@@ -353,8 +352,12 @@ pub struct MenuSelection {
     pub modes_menu: bool,
     /// Selected Training category: ledge, buttons, reactions, assists, or fighter.
     pub training_category: u8,
-    pub battle_log_section: usize,
-    pub battle_log_scroll: u8,
+    pub reader_toggle_requested: bool,
+    pub reader_disabled: bool,
+    pub reader_unavailable: bool,
+    pub telemetry_toggle_requested: bool,
+    pub telemetry_section: usize,
+    pub telemetry_scroll: u8,
     /// Category navigation is suspended while browsing reaction rules.
     pub training_categories_active: bool,
     pub button_menu: bool,
@@ -670,14 +673,15 @@ impl MenuSelection {
         self.close_editor_commands();
         self.close_catalog();
     }
-    /// One-shot save/delete/default requests live for a single input sample.
+    /// One-shot menu requests live for a single input sample.
     fn clear_requests(&mut self) {
         self.save_requested = false;
         self.delete_requested = false;
         self.default_requested = false;
         self.tuning_save_requested = false;
         self.save_all_requested = false;
-        self.appearance_save_requested = false;
+        self.reader_toggle_requested = false;
+        self.telemetry_toggle_requested = false;
     }
 
     /// Resets the inputs.

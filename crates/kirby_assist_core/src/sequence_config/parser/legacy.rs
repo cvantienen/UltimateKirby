@@ -62,11 +62,12 @@ impl crate::live_input::LiveConfig {
 impl Catalog {
     /// Read historical combined text. Never used by startup or TOML validation.
     pub fn parse(source: &str) -> Result<Self, String> {
-        Self::read_legacy(source, |_, _, _| Ok(()))
+        Self::read_legacy(source, true, |_, _, _| Ok(()))
     }
 
     fn read_legacy(
         source: &str,
+        keep_globals: bool,
         mut visit: impl FnMut(&str, &str, &str) -> Result<(), String>,
     ) -> Result<Self, String> {
         if source.len() as u64 > MAX_FILE_BYTES {
@@ -120,6 +121,9 @@ impl Catalog {
             }
         }
         let mut catalog = parser.finish()?;
+        if !keep_globals {
+            return Ok(catalog);
+        }
         if let Some(settings) = universal.as_deref() {
             validate_universal_settings(settings)?;
         }
@@ -141,7 +145,7 @@ impl Catalog {
     pub fn split_legacy(source: &str) -> Result<toml::Table, String> {
         use toml::Value;
         let mut root = toml::Table::new();
-        let catalog = Self::read_legacy(source, |header, key, raw| {
+        let catalog = Self::read_legacy(source, false, |header, key, raw| {
             let mut table = &mut root;
             for part in header.split('.') {
                 table = table
@@ -170,10 +174,6 @@ impl Catalog {
         })?;
         let profiles = FighterProfiles::default();
         catalog.validate(&profiles)?;
-        if let Some(settings) = &catalog.universal {
-            let settings = crate::live_input::LiveConfig::legacy_table(settings)?;
-            root.insert("settings".into(), Value::Table(settings));
-        }
         Ok(root)
     }
 }

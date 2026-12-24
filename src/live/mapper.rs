@@ -54,7 +54,7 @@ pub(super) enum Poll {
 
 impl Poll {
     /// Stable flags for the recording. Owner bits use the decision trace IDs.
-    pub(super) fn record_decision(&self, capture: &game::controller_capture::RecordingLease, local: Option<u32>) {
+    pub(super) fn record_decision(&self, capture: &mut crate::api::Decision, local: Option<u32>) {
         let mut flags = u64::from(RUNTIME_ENABLED.load(Ordering::Acquire))
             | u64::from(local.is_some()) << 1
             | u64::from(LOCAL_PARTICIPANT.load(Ordering::Acquire)) << 2
@@ -65,7 +65,7 @@ impl Poll {
             flags |= 1 << 5 | prep.trace_flags;
             owner = prep.decision.as_ref().and_then(|d| d.owner).map_or(0, |o| 1u16 << o as u8);
         }
-        capture.decision(local, flags, owner);
+        *capture=crate::api::Decision { flags,owner,valid:1 };
     }
 
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
@@ -99,14 +99,10 @@ pub(super) unsafe fn prepare_poll(
     // Apply the previous receipt before this poll changes any policy clocks.
     let Some(slot) = flush_delivery() else {
         INTERRUPT_PENDING.store(true, Ordering::Release);
-        #[cfg(feature = "diagnostic")]
-        diagnostic::DELIVERY_BUSY.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
     let Some(admission) = admit_mapper_callback(wrapper, index) else {
         INTERRUPT_PENDING.store(true, Ordering::Release);
-        #[cfg(feature = "diagnostic")]
-        diagnostic::ADMISSION_FAILED.fetch_add(1, Ordering::Relaxed);
         return menu();
     };
     let training_mode = admission.training_mode;
@@ -120,17 +116,11 @@ pub(super) unsafe fn prepare_poll(
     let ticket = admission.session_ticket;
     // A fallback reuses the reservation from this poll's menu decision.
     let Some(mut prep) = prepare_mapper_overlay(admission, index, output) else {
-        #[cfg(feature = "diagnostic")]
-        diagnostic::MONITOR_CHORD.fetch_add(1, Ordering::Relaxed);
         return Poll::Pass;
     };
     let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
     if enabled && prep.restore.is_some() && feature_activity_allowed() && game::complete() {
         return Poll::Assist(ticket, prep, slot);
-    }
-    #[cfg(feature = "diagnostic")]
-    if enabled {
-        diagnostic::ABANDONED.fetch_add(1, Ordering::Relaxed);
     }
     if prep.restore.is_some() {
         INTERRUPT_PENDING.store(true, Ordering::Release);
@@ -212,22 +202,16 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
             && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2)
         {
             use kirby_assist_core::fighters::native_states::{situation, status};
-            game::with_current(|sample, now| {
+            game::with_current(|sample, _| {
                 let last = state.delivery.evaluated_snapshot?;
-                let fighter = sample.fighter(object, now)?;
-                let readiness = fighter.additional.readiness;
                 if sample.local != object || last.local != object || last.generation != sample.generation
                     || last.update.wrapping_add(1) != sample.update
-                    || Some(fighter.kind) != state.session_route.fighter_kind
-                    || fighter.situation != situation::GROUND || fighter.stopped || fighter.capture
-                    || fighter.capture_links.contains(&true)
-                    || !matches!(fighter.status, status::WAIT..=status::WALK_BRAKE
+                    || Some(sample.kind) != state.session_route.fighter_kind
+                    || sample.situation != situation::GROUND || sample.stopped != 0 || sample.captured != 0
+                    || !matches!(sample.status, status::WAIT..=status::WALK_BRAKE
                         | status::TURN | status::SQUAT..=status::SQUAT_RV)
-                    || readiness.status_changing != Some(true)
-                {
-                    return None;
-                }
-                readiness.next_status
+                    || sample.changing != 1 {return None;}
+                (sample.has_next==1).then_some(sample.next_status)
             }).flatten()
         } else {
             None
@@ -347,7 +331,7 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     // controller refreshes the master match lock.
     let selected = selected_controller(wrapper, index, config.player_index).map(|controller| {
         let ready = observations::battle_menu_ready_go();
-        let training_mode = game::with_current(|sample, _| sample.context.training)
+        let training_mode = game::with_current(|sample, _| sample.training!=0)
             .unwrap_or_else(|| game::is_training_mode());
         settings_menu::observe_scene(ready, training_mode);
         refresh_master_match_lock(ready);
@@ -366,10 +350,7 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     let session_ticket = live_match_ticket()?;
     // The menu runs before policy evaluation. Bind it to this poll's
     // verified fighter, including the first poll after a respawn or swap.
-    let (local, kind) = game::with_current(|sample, now| {
-        let fighter = sample.fighter(sample.local, now)?;
-        fighter.has_combat_state().then_some((fighter.id, fighter.kind))
-    })??;
+    let (local,kind)=game::with_current(|sample,_|(sample.local,sample.kind))?;
     {
         let mut state = STATE.try_lock().ok()?;
         state.interrupt_if_pending(&INTERRUPT_PENDING);

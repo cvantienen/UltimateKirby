@@ -163,7 +163,7 @@ pub const MAX_ENTRIES: usize = 2432;
 
 named_enum! {
     /// Physical, fighter-relative and ledge-relative input directions.
-    #[derive(Default)]
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
     pub enum Direction {
         #[default]
         Opponent => "opponent" => "Opponent",
@@ -187,7 +187,7 @@ impl Direction {
 }
 
 /// Specifies how to check the range for an action or condition.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum RangeCheck {
     Ignore,
     Verify(
@@ -200,6 +200,7 @@ pub enum RangeCheck {
 }
 
 named_enum! {
+    #[derive(serde::Serialize, serde::Deserialize)]
     pub enum Condition {
         SelfGrounded => "self_grounded",
         SelfAirborne => "self_airborne",
@@ -243,7 +244,7 @@ impl Condition {
     }
 }
 named_enum! {
-    #[derive(Default)]
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
     pub enum InputReference {
         #[default]
         Screen => "screen",
@@ -257,7 +258,7 @@ impl InputReference {
     }
 }
 /// Represents a single action that can be performed by a fighter.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     #[default]
     Empty,
@@ -406,7 +407,7 @@ impl Action {
 /// constructing a value in Rust. Durations are native-progress input frames,
 /// not attack startup or wall-clock milliseconds. A default value is empty and
 /// is not, by itself, a valid executable text recipe.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sequence<Storage = [Action; MAX_ACTIONS]> {
     /// Fixed storage; trailing unused elements remain `Action::Empty`.
     pub actions: Storage,

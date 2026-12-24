@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build/package Standard (default) or Diagnostic, optionally uploading after packaging.
+"""Build/package the Standard plugin pair, optionally uploading after packaging.
 
 Desktop TOML tools require Python 3.11+ with stdlib tomllib. Run it from any working directory; ROOT comes from
 this script's location, not the shell's current directory. Cargo/Skyline must
 already be installed. An optional --cargo-home can select an isolated cache if
 the normal cache has permission problems.
-Pass --diagnostic for additional Skyline listener output.
 """
 from __future__ import annotations
 
@@ -47,10 +46,8 @@ def read_release_version() -> str:
 
 RELEASE_VERSION = read_release_version()
 RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{RELEASE_VERSION}.txt"
-PLUGIN = Path("atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro")
 SOURCE_ARCHIVE_EXCLUDES = {
     ".mod-workbench",
-    ".diagnostic-backups",
     ".sequence-sync-backups",
     ".git",
     ".mypy_cache",
@@ -86,7 +83,9 @@ def source_archive_excluded(path: Path) -> bool:
         or any(part in SOURCE_ARCHIVE_EXCLUDES for part in path.parts)
         or path.name in SOURCE_ARCHIVE_EXCLUDED_FILES
         or path.name.startswith(".env.")
-        or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx", ".nro", ".pyc", ".pyo", ".zip", ".pending", ".log")
+        or any(part.startswith(".") and part.endswith("-backups") for part in path.parts)
+        or (path.name.startswith("frame-") and path.suffix.lower() == ".bin")
+        or path.suffix.lower() in (".pem", ".key", ".p12", ".pfx", ".nro", ".pyc", ".pyo", ".zip", ".pending", ".log", ".kbtm")
         or path.name.startswith("Latestbuild-")
     )
 def read_release_summary() -> bytes:
@@ -158,123 +157,81 @@ def publish(staged: list[Path], destination: Path) -> None:
     shutil.rmtree(backup)
 
 
-def build_standard(env: dict[str, str], *, diagnostic=False, destination: Path | None = None) -> Path:
-    """Compile and package the selected isolated mode; Standard remains default."""
-    label, feature = tool_paths.release_mode(diagnostic=diagnostic)
-    cargo, env = cargo_command(env)
-    if diagnostic:
-        summary = (f"Kirby Assist {RELEASE_VERSION}\nBuild: Diagnostic\n"
-                   "Diagnostic adds Skyline logs to the Standard runtime.\n"
-                   "Run cargo skyline listen --ip <Switch-IP> before launch and look for [diag] [kirby_assist].\n\n").encode() + read_release_summary()
-    else:
-        summary = standard_release_summary()
-    command = [cargo, "skyline", "build", "--release"]
-    target_dir = ROOT / Path(env.get("CARGO_TARGET_DIR") or "target").expanduser()
-    if feature:
-        target_dir /= feature
-        command += ["--features", feature]
-    target_dir = target_dir.resolve()
-    env["CARGO_TARGET_DIR"] = str(target_dir)
-    # Stage 1: Cargo/Skyline compiles Rust and produces the NRO. check=True
-    # stops this script on any build failure; it does not package an older NRO
-    # as if the current build succeeded. Cargo itself does not create our ZIP.
-    subprocess.run(command, cwd=ROOT, env=env, check=True)
-    binary = (target_dir / "aarch64-skyline-switch/release/libkirby_assist.nro").read_bytes()
-    tool_paths.validate_nro(binary)
+def compile_plugin(cargo: str, env: dict[str, str], crate: Path, name: str) -> bytes:
+    target = (ROOT / Path(env["CARGO_TARGET_DIR"]).expanduser() if env.get("CARGO_TARGET_DIR")
+              else crate / "target").resolve()
+    artifact = target / "aarch64-skyline-switch/release" / name
+    if artifact.is_symlink() or (artifact.exists() and not artifact.is_file()):
+        raise RuntimeError(f"Unexpected build artifact: {artifact}")
+    # A successful command without a fresh NRO must not reuse a stale output.
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=artifact.parent) as staging:
+        previous = Path(staging) / name
+        if artifact.exists():
+            artifact.rename(previous)
+        try:
+            subprocess.run([cargo, "skyline", "build", "--release"], cwd=crate,
+                           env={**env, "CARGO_TARGET_DIR": str(target)}, check=True)
+            if artifact.is_symlink() or not artifact.is_file():
+                raise RuntimeError(f"Missing build artifact: {artifact}")
+            data = artifact.read_bytes()
+            tool_paths.validate_nro(data, name)
+            return data
+        except BaseException:
+            if previous.exists():
+                previous.replace(artifact)
+            raise
 
+
+def build_standard(env: dict[str, str], *, destination: Path | None = None) -> Path:
+    """Build both crates before publishing any part of the Standard release."""
+    cargo, env = cargo_command(env)
+    summary = standard_release_summary()
+    crates = (ROOT, ROOT / "crates/game_reader")
+    plugins = {name: compile_plugin(cargo, env, crate, name)
+               for name, crate in zip(tool_paths.PLUGIN_NAMES, crates, strict=True)}
     install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD
 
-Close Smash fully. Install libkirby_assist.nro in the Skyline plugins folder,
-replacing only this
-mod's plugin. The flat libkirby_assist.nro goes in the Skyline plugin directory.
-The ultimate/ folder contains the selected local configuration; copy it only
-when you intend to replace device configuration.
-Standard defers its live command hook until common loads, then restores
-the GUI/master workers and configuration-controlled battle recorder. Requires NRO
-Hook and ONE matching libimgui_smash.nro host; neither host is bundled here.
-New configurations stream recordings to SD while playing. Monitor free space; set
-battle_log_stream_enabled = false for idle-only saves or battle_log_enabled = false to disable.
-Existing nonempty configurations without the streaming key retain idle-only saves.
-The current native plugin does not implement UDP telemetry transport.
-Existing configuration and explicit sequence saves are retained.
-Upload with tools/release/upload_switch.py IP -v {RELEASE_VERSION}.
-The uploader uploads and verifies the plugin first. Configuration is untouched
-unless explicitly transferred afterwards with a reviewed, backed-up plan.
-Other files remain untouched. Building uploads only with explicit -upload/--upload.
-See the project's guides for controller mappings, menus and device verification.
+Close Smash fully. Back up both plugins before replacing them together:
+atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libkirby_assist.nro
+atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libgame_reader.nro
+Never mix releases. Keep NRO Hook and one matching libimgui_smash.nro host;
+neither dependency is bundled. Preserve all other plugins and configuration.
+The ultimate/ folder contains local configuration; copy only if explicitly intended.
+On a trusted LAN, preview with:
+python3 tools/release/upload_switch.py IP -v {RELEASE_VERSION} --dry-run
+Remove --dry-run to upload both plugins. Use --verify-only to compare without writing.
+Configuration transfer is separate and only starts after both plugins verify.
+No hardware or gameplay validation is implied.
 """
-    if diagnostic:
-        install = f"""Kirby Assist {RELEASE_VERSION} - Diagnostic BUILD
-
-Diagnostic uses the same configs.toml settings and native reader as Standard.\nRun cargo skyline listen --ip <Switch-IP> before launching Smash.
-Look for [diag] [kirby_assist] and compare requested and active systems.
-After common loads, check interval_ms for the reporting window. Timing excludes the native mapper.
-Set decision_trace_enabled = true for the latest decisions and rejection details.
-Recording uses battle_log_enabled and battle_log_max_mib (total RAM split between two buffers).
-New configs stream chunks to SD during play. Check free space; set battle_log_stream_enabled = false
-for bounded capture saved after battle. Older settings files without this key remain bounded.
-Compare mapper stage times and priority_lost (eligible runners-up) separately from blocked inputs.
-Command hook waits for common. Requires NRO Hook and matching ImGui host for menu.
-Saved-file recovery may occur; explicit saves can start temporary workers.
-Close Smash fully and retain verified configuration backups before testing.
-No hardware/gameplay validation is implied. Upload only with --diagnostic:
-python3 tools/release/upload_switch.py IP -v {RELEASE_VERSION} --diagnostic
-Restore Standard afterwards using the uploader without that flag.
-"""
-    # Stage 2: describe what this script actually checked. SHA-256 identifies
-    # bytes for later comparison; it says nothing about in-game input timing.
     validation = {
         "build_id": RELEASE_VERSION,
-        "build": label,
-        "diagnostic": diagnostic,
-        "diagnostic_mode": "skyline-logging" if diagnostic else None,
-        "shared_runtime": True,
-        "gui_available": True,
-        "recorder_available": True,
-        "persistent_workers_available": True,
-        "command_hook_deferred_until_common": True,
-        "attack_source_tracking_enabled": True,
-        "passive_mapper_hook_enabled": False,
-        "configuration_startup_enabled": True,
-        "native_signature_resolution_enabled": True,
-        "passive_observe_commands_hook_enabled": False,
-        "passive_hook_deferred_until_common": False,
-        "passive_hook_invocation_logging_enabled": diagnostic,
-        "controller_assistance_enabled": True,
-        "input_mapper_enabled": True,
-        "gui_enabled": True,
-        "recorder_enabled": True,
-        "persistent_workers_enabled": True,
-        "startup_install_enabled": True,
+        "build": "Standard",
+        "plugins": {name: hashlib.sha256(data).hexdigest() for name, data in plugins.items()},
         "release_optimized": True,
         "requires_imgui_smash_host": True,
-        "explicit_plugin_logging": True,
-        "training_live_analysis": False,
-        "continuous_udp_stream": False,
-        "continuous_udp_startup_enabled": False,
-        "plugin_sha256": hashlib.sha256(binary).hexdigest(),
-        "hardware_logging_check_performed": False,
-        "system_runtime_telemetry_audited": False,
     }
     files = {
-        str(PLUGIN): binary,
+        **plugins,
         "INSTALL.txt": install.encode(),
         RELEASE_SUMMARY_NAME: summary,
         "VALIDATION.json": (json.dumps(validation, indent=2) + "\n").encode(),
     }
     output = destination if destination is not None else ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    with tempfile.TemporaryDirectory(prefix=f".{label.lower()}-", dir=ROOT.parent) as temporary:
-        staged = Path(temporary) / label
+    with tempfile.TemporaryDirectory(prefix=".standard-", dir=ROOT.parent) as temporary:
+        staged = Path(temporary) / "Standard"
+        staged.mkdir()
         for relative, data in files.items():
-            target = staged / ("libkirby_assist.nro" if relative == str(PLUGIN) else relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
+            target = staged / relative
             target.write_bytes(data)
             if target.read_bytes() != data:
                 raise RuntimeError(f"Packaged bytes differ: {relative}")
+        from upload_switch import upload_payloads
+        upload_payloads(staged, RELEASE_VERSION)
         copy_deployment(staged)
         publish([staged], output)
-    print(f"Verified {label}: {len(binary):,}-byte NRO", flush=True)
-    return output / label
+    print("Verified Standard: " + ", ".join(plugins), flush=True)
+    return output / "Standard"
 
 
 def copy_deployment(destination: Path) -> None:
@@ -285,12 +242,15 @@ def copy_deployment(destination: Path) -> None:
     if (source.is_symlink() or fighters.is_symlink()
             or source.resolve() != ROOT.resolve() / "deployment/ultimate/kirby_assist" or not fighters.is_dir()):
         raise RuntimeError("Deployment configuration directories must be present and not symlinks")
-    paths = [source / "configs.toml", *sorted(fighters.glob("*.toml"))]
+    templates = source / "templates.toml"
+    paths = sorted(fighters.glob("*.toml"))
+    if templates.exists() or templates.is_symlink():
+        paths.insert(0, templates)
     for path in paths:
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"Deployment configuration must be a regular file: {path}")
         data = path.read_bytes()
-        validate_document(data, None if path.name == "configs.toml" else path.stem)
+        validate_document(data, None if path == templates else path.stem)
         target = destination / "ultimate/kirby_assist" / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
@@ -339,7 +299,6 @@ def create_source_backup(destination: Path) -> Path:
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    tool_paths.add_release_mode_options(parser)
     parser.add_argument("--cargo-home", type=Path, help="Optional isolated Cargo cache")
     parser.add_argument("--backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Create one external source ZIP (default: enabled)")
@@ -348,16 +307,13 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def upload_built_release(*, diagnostic=False, backup=True) -> None:
+def upload_built_release(*, backup=True) -> None:
     """Run the fixed uploader only after main has packaged the selected build."""
     helper = tool_paths.helper_path(ROOT / "tools", "upload_all_switches.py")
     command = [sys.executable, str(helper), "-v", RELEASE_VERSION]
     if getattr(sys, "frozen", False) and not helper.is_file():
         os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(ROOT)
         command = [sys.executable, "--workbench-helper", "upload_all_switches", "-v", RELEASE_VERSION]
-    _, feature = tool_paths.release_mode(diagnostic=diagnostic)
-    if feature:
-        command.append("--" + feature)
     if not backup:
         command.append('--no-backup')
     subprocess.run(command, cwd=ROOT, check=True)
@@ -377,22 +333,20 @@ def main() -> None:
     if options.cargo_home:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
     parent_release = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    label, _ = tool_paths.release_mode(diagnostic=options.diagnostic)
-    latest_build = parent_release / label
-    mode = {"diagnostic": True} if options.diagnostic else {}
+    latest_build = parent_release / "Standard"
     with tempfile.TemporaryDirectory(prefix=".kirby-publish-", dir=ROOT.parent) as temporary:
         staged = Path(temporary)
-        output = build_standard(env, **mode, destination=staged)
+        output = build_standard(env, destination=staged)
         outputs = [output]
         if options.backup:
             outputs.append(create_source_backup(staged))
         publish(outputs, parent_release)
-    print(f"Kirby Assist {RELEASE_VERSION} {label} build complete: {latest_build}", flush=True)
+    print(f"Kirby Assist {RELEASE_VERSION} Standard build complete: {latest_build}", flush=True)
     if not options.backup:
         print("Source backup skipped; existing backups untouched.", flush=True)
     if options.upload:
-        print(f"Uploading: {label} build to Switches using saved routes", flush=True)
-        upload_built_release(**mode, backup=options.backup)
+        print("Uploading: Standard build to Switches using saved routes", flush=True)
+        upload_built_release(backup=options.backup)
 
 
 

@@ -8,7 +8,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, Ordering},
         Mutex,
     },
 };
@@ -143,10 +143,7 @@ impl ResultMessage {
 // worker immediately. Retain its handle until exit; never detach a live
 // Switch worker. A second save waits until completion is consumed.
 /// Serializes explicit save requests across worker creation and result consumption.
-static ACTIVE_SAVE: AtomicU8 = AtomicU8::new(IDLE);
-const IDLE: u8 = 0;
-const FIGHTER: u8 = 1;
-const APPEARANCE: u8 = 2;
+static ACTIVE_SAVE: AtomicBool = AtomicBool::new(false);
 /// Join handle and request identity retained until worker teardown.
 struct Worker {
     /// Join handle used to confirm worker termination without blocking on active work.
@@ -160,19 +157,6 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 // detection or drawing. Check the active save under the gate to close the start/rebuild race.
 /// Serializes explicit saves with cached-view replacement.
 static UI_SAVE_GATE: Mutex<()> = Mutex::new(());
-
-pub(super) fn claim_appearance() -> Result<(), &'static str> {
-    let _gate = UI_SAVE_GATE
-        .try_lock()
-        .map_err(|_| "Menu update busy; retry Save appearance")?;
-    ACTIVE_SAVE.compare_exchange(IDLE, APPEARANCE, Ordering::AcqRel, Ordering::Acquire)
-        .map(|_| ())
-        .map_err(|_| "Save in progress; retry when it finishes")
-}
-
-pub(super) fn finish_appearance() {
-    let _ = ACTIVE_SAVE.compare_exchange(APPEARANCE, IDLE, Ordering::AcqRel, Ordering::Acquire);
-}
 
 /// Acquires the short cached-UI edit gate only while no save is active.
 pub(super) fn try_ui_edit() -> Option<std::sync::MutexGuard<'static, ()>> {
@@ -188,13 +172,13 @@ pub(super) fn try_ui_edit() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 /// Reads the save-in-progress flag with acquire ordering.
 pub(super) fn busy() -> bool {
-    ACTIVE_SAVE.load(Ordering::Acquire) != IDLE
+    ACTIVE_SAVE.load(Ordering::Acquire)
 }
 #[cfg(test)]
 /// Serializes tests that access the process-wide worker state.
 pub(super) static WORKER_TEST: Mutex<()> = Mutex::new(());
 pub(super) fn has_result() -> bool {
-    ACTIVE_SAVE.load(Ordering::Acquire) == FIGHTER
+    busy()
         && try_worker_lock(&WORKER).is_some_and(|slot| {
             slot.as_ref().is_some_and(|worker| worker.handle.is_finished())
         })
@@ -210,7 +194,7 @@ fn try_worker_lock<T>(slot: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
 
 /// Joins only a finished worker, consumes its result, and releases the save gate.
 pub(super) fn poll() -> Option<ResultMessage> {
-    if ACTIVE_SAVE.load(Ordering::Acquire) != FIGHTER {
+    if !busy() {
         return None;
     }
     // Keep the gate through teardown. Only one poller can take the finished worker.
@@ -222,7 +206,7 @@ pub(super) fn poll() -> Option<ResultMessage> {
         worker.identity,
         "Save worker stopped unexpectedly; save not confirmed. Retry Save".into(),
     ));
-    ACTIVE_SAVE.store(IDLE, Ordering::Release);
+    ACTIVE_SAVE.store(false, Ordering::Release);
     Some(result)
 }
 /// Claims the exclusive save state only for a connected menu controller.
@@ -230,12 +214,9 @@ fn claim_worker(available: bool) -> Result<(), &'static str> {
     if !available {
         return Err("Menu controller unavailable; reopen the menu to save");
     }
-    ACTIVE_SAVE.compare_exchange(IDLE, FIGHTER, Ordering::AcqRel, Ordering::Acquire)
+    ACTIVE_SAVE.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map(|_| ())
-        .map_err(|active| match active {
-            APPEARANCE => "Appearance save in progress; retry when it finishes",
-            _ => "Save in progress; retry when it finishes",
-        })
+        .map_err(|_| "Save in progress; retry when it finishes")
 }
 /// Validates and starts one explicit save, returning immediate status text.
 pub(super) fn request(job: Job, available: bool) -> String {
@@ -273,7 +254,7 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
     let Some(mut worker) = try_worker_lock(&WORKER) else {
-        ACTIVE_SAVE.store(IDLE, Ordering::Release);
+        ACTIVE_SAVE.store(false, Ordering::Release);
         return Err("Save busy; retry Save".into());
     };
     let identity = job.identity();
@@ -283,7 +264,7 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
             Ok(())
         }
         Err(error) => {
-            ACTIVE_SAVE.store(IDLE, Ordering::Release);
+            ACTIVE_SAVE.store(false, Ordering::Release);
             Err(error)
         }
     }
@@ -497,7 +478,7 @@ fn ensure_unchanged(path: &Path, original: &str) -> Result<(), String> {
 }
 /// Write through an already opened file, close the native handle, then read the
 /// bytes back before any rename or later step relies on them.
-pub(super) fn write_verified(
+fn write_verified(
     mut file: fs::File,
     path: &Path,
     bytes: &[u8],
@@ -562,7 +543,7 @@ fn commit_candidate(
             return Ok((saved, false));
         }
     }
-    publish_file(path, temp, original, updated, Some(backup_path))?;
+    publish_file(path, temp, original, updated, backup_path)?;
     verify_saved_bytes(path, updated)?;
     Ok((candidate, true))
 }
@@ -576,18 +557,18 @@ fn check_entry_limit(total: usize, old: usize, new: usize) -> Result<(), String>
 
 // Only workers check disk usage. Shrinking a file must remain possible even over budget.
 fn check_size_limit(path: &Path, old: usize, new: usize) -> Result<(), String> {
-    use kirby_assist_core::config::document::{CONFIG_PATH, MAX_AGGREGATE_BYTES};
+    use kirby_assist_core::config::document::{TEMPLATES_PATH, MAX_AGGREGATE_BYTES};
     if new <= old { return Ok(()); }
-    let shared = Path::new(CONFIG_PATH);
+    let templates = Path::new(TEMPLATES_PATH);
     let fighters = Path::new(FIGHTERS_PATH);
-    if path != shared && path.parent() != Some(fighters) { return Ok(()); }
-    check_projected_bytes(path, new, shared, fighters, MAX_AGGREGATE_BYTES)
+    if path.parent() != Some(fighters) { return Ok(()); }
+    check_projected_bytes(path, new, templates, fighters, MAX_AGGREGATE_BYTES)
 }
 
-fn check_projected_bytes(path: &Path, new: usize, shared: &Path, fighters: &Path, limit: u64) -> Result<(), String> {
+fn check_projected_bytes(path: &Path, new: usize, templates: &Path, fighters: &Path, limit: u64) -> Result<(), String> {
     let paths = PROFILE_NAMES.iter().map(|name| fighters.join(format!("{name}.toml")));
     let mut bytes = new as u64;
-    for other in std::iter::once(shared.to_owned()).chain(paths) {
+    for other in std::iter::once(templates.to_owned()).chain(paths) {
         if other == path { continue; }
         match fs::metadata(&other) {
             Ok(meta) => bytes = bytes.saturating_add(meta.len()),
@@ -605,13 +586,12 @@ fn verified_path(temp: &Path) -> PathBuf {
     temp.with_added_extension("verified")
 }
 
-/// Appearance and fighter saves share the same verified replacement and rollback.
 fn publish_file(
     path: &Path,
     temp: &Path,
     original: Option<&str>,
     updated: &str,
-    backup_path: Option<&Path>,
+    backup_path: &Path,
 ) -> Result<(), String> {
     check_size_limit(path, original.map_or(0, str::len), updated.len())?;
     // Refuse to reuse an unclaimed temporary file. Replacement preserves the
@@ -626,29 +606,20 @@ fn publish_file(
         .open(temp)
         .map_err(|e| format!("Cannot create save temporary file: {e}"))?;
     let result = (|| {
-        let failure = if backup_path.is_some() {
-            "Temporary file verification failed"
-        } else {
-            "Appearance verification failed"
-        };
-        write_verified(temporary, temp, updated.as_bytes(), failure)?;
+        write_verified(temporary, temp, updated.as_bytes(), "Temporary file verification failed")?;
         ensure_source_unchanged(path, original)?;
         let Some(original) = original else {
             let verified = verified_path(temp);
             if exists(&verified)? { return Err("Previous verified save needs recovery".into()); }
             fs::rename(temp, &verified).map_err(|e| format!("Cannot mark verified save: {e}"))?;
             ensure_source_unchanged(path, None)?;
-            return fs::rename(&verified, path).map_err(|e| {
-                if backup_path.is_some() { format!("Cannot publish first save: {e}") } else { e.to_string() }
-            });
+            return fs::rename(&verified, path).map_err(|e| format!("Cannot publish first save: {e}"));
         };
-        if let Some(backup_path) = backup_path {
-            let backup = OpenOptions::new().write(true).create(true).truncate(true).open(backup_path)
-                .map_err(|e| format!("Cannot create backup: {e}"))?;
-            write_verified(backup, backup_path, original.as_bytes(), "Backup verification failed")?;
-            // Detect concurrent edits again after backup I/O.
-            ensure_unchanged(path, original)?;
-        }
+        let backup = OpenOptions::new().write(true).create(true).truncate(true).open(backup_path)
+            .map_err(|e| format!("Cannot create backup: {e}"))?;
+        write_verified(backup, backup_path, original.as_bytes(), "Backup verification failed")?;
+        // Detect concurrent edits again after backup I/O.
+        ensure_unchanged(path, original)?;
         replace_file(path, temp, original, |from, to| fs::rename(from, to))
     })();
     if result.is_err() {
@@ -661,7 +632,7 @@ fn publish_file(
 fn recovery_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{}.menu.rollback", path.file_name().unwrap_or_default().to_string_lossy()))
 }
-pub(super) fn ensure_parent_directory(path: &Path) -> Result<(), String> {
+fn ensure_parent_directory(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Cannot create save directory {}: {e}", parent.display()))?;
@@ -693,14 +664,7 @@ pub(super) fn recover() {
 }
 /// Reconciles a rollback marker with the live file and removes stale temporary data.
 fn recover_paths(path: &Path, temp: &Path) -> Result<(), String> {
-    recover_with(path, temp, |candidate| validate_file(candidate, path))
-}
-
-pub(super) fn recover_with(
-    path: &Path,
-    temp: &Path,
-    validate: impl Fn(&Path) -> Result<(), String>,
-) -> Result<(), String> {
+    let validate = |candidate: &Path| validate_file(candidate, path);
     let rollback = recovery_path(path);
     if !exists(&rollback)? {
         let verified = verified_path(temp);
@@ -744,7 +708,7 @@ pub(super) fn recover_with(
     Ok(())
 }
 /// Replaces the live file, falling back to a recoverable rollback rename when needed.
-pub(super) fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
+fn replace_file<F>(path: &Path, temp: &Path, original: &str, mut rename: F) -> Result<(), String>
 where
     F: FnMut(&Path, &Path) -> io::Result<()>,
 {
@@ -781,15 +745,4 @@ owned_menu_tests! { save;
     /// Filesystem-independent host regressions for save and recovery invariants.
     #[path = "../../../tests/unit/live/settings_menu/save.rs"]
     mod tests;
-}
-
-pub(super) fn preferences_temp(path: &Path) -> PathBuf {
-    path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()))
-}
-
-/// Shared verified replacement for appearance preferences. Fighter commits add
-/// semantic no-op detection and a durable user backup before replacement.
-pub(super) fn commit_preferences(path: &Path, updated: &str, original: Option<&str>) -> Result<(), String> {
-    ensure_parent_directory(path)?;
-    publish_file(path, &preferences_temp(path), original, updated, None)
 }

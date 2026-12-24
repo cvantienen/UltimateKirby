@@ -59,7 +59,7 @@ mod scope {
                 || assisted_dodge && status == states::ESCAPE)
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub struct AutomaticObservationScope {
         pub acquire: bool,
         pub follow: bool,

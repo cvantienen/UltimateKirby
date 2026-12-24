@@ -34,12 +34,14 @@ class Endpoint:
             if requested.is_symlink() or requested.parent.is_symlink():
                 raise ValueError('Symlink configuration paths are unsupported')
             path = requested.resolve()
-            if path.suffix and path.name != 'configs.toml':
+            if path.suffix and path.name != 'templates.toml':
                 if path.suffix != '.toml' or not valid_fighter_id(path.stem):
-                    raise ValueError('Use a config folder, configs.toml or fighter TOML file')
+                    raise ValueError('Use a config folder, templates.toml or fighter TOML file')
             object.__setattr__(self, 'path', str(path))
         else:
-            if self.path != ACTIVE and not re.fullmatch(ACTIVE + r'/fighters/[a-z][a-z0-9_]*\.toml', self.path) and self.path != ACTIVE + '/configs.toml':
+            if self.path not in (ACTIVE, ACTIVE + '/templates.toml') and not (
+                    re.fullmatch(ACTIVE + r'/fighters/[a-z][a-z0-9_]*\.toml', self.path)
+                    and valid_fighter_id(PurePosixPath(self.path).stem)):
                 raise ValueError('Only the configuration folder or TOML files may be transferred')
             from lan_network import private_ipv4
             object.__setattr__(self, 'address', private_ipv4(self.host))
@@ -74,22 +76,18 @@ def remote_read(ftp, path):
 
 
 def folder(endpoint):
-    return not endpoint.path.endswith('.toml') or endpoint.path.endswith('/configs.toml')
+    return not endpoint.path.endswith('.toml')
 
 
-def base(endpoint):
-    return endpoint.path.rsplit('/', 1)[0] if endpoint.path.endswith('/configs.toml') else endpoint.path
-
-
-def file_names(endpoint, fighter=None, parts=None):
+def file_names(endpoint, fighter=None, parts=None, *, include_templates=True):
     if parts is not None:
         if not parts or not set(parts) <= {'fighters', 'config'} or fighter or not folder(endpoint):
             raise ValueError('Choose configuration parts for a folder transfer')
         names = []
         if 'config' in parts:
-            names.append('configs.toml')
+            names.append('templates.toml')
         if 'fighters' in parts:
-            names += [name for name in file_names(endpoint) if name.startswith('fighters/')]
+            names += [name for name in file_names(endpoint, include_templates=False) if name.startswith('fighters/')]
             if not any(name.startswith('fighters/') for name in names):
                 raise ValueError('No fighter TOML files found in source')
         return sorted(names)
@@ -99,18 +97,24 @@ def file_names(endpoint, fighter=None, parts=None):
         return ['fighters/' + fighter + '.toml'] if folder(endpoint) else [PurePosixPath(endpoint.path).name]
     if not folder(endpoint):
         name = PurePosixPath(endpoint.path).name
-        if name[:-5] in RESERVED_FIGHTER_IDS:
+        if name != 'templates.toml' and name[:-5] in RESERVED_FIGHTER_IDS:
             raise ValueError('Invalid fighter filename')
         return [name]
-    names = ['configs.toml']
+    names = []
     if endpoint.kind == 'local':
-        root = Path(base(endpoint))
+        root = Path(endpoint.path)
         if root.is_symlink() or (root / 'fighters').is_symlink():
             raise ValueError('Symlink configuration folders are unsupported')
+        templates = root / 'templates.toml'
+        if include_templates and (templates.exists() or templates.is_symlink()):
+            names.append('templates.toml')
         names += ['fighters/' + path.name for path in sorted((root / 'fighters').glob('*.toml'))]
     else:
         with connect(endpoint) as ftp:
-            directory = base(endpoint) + '/fighters'
+            if include_templates and any(PurePosixPath(entry).name == 'templates.toml'
+                                         for entry in ftp.nlst(endpoint.path)):
+                names.append('templates.toml')
+            directory = endpoint.path + '/fighters'
             # Listing failure is not interpreted as an empty configuration folder.
             entries = ftp.nlst(directory)
             for entry in entries:
@@ -123,7 +127,7 @@ def file_names(endpoint, fighter=None, parts=None):
 
 
 def path_for(endpoint, name):
-    return str(PurePosixPath(base(endpoint)) / name) if folder(endpoint) else endpoint.path
+    return str(PurePosixPath(endpoint.path) / name) if folder(endpoint) else endpoint.path
 
 
 def read_file(endpoint, name):
@@ -132,7 +136,7 @@ def read_file(endpoint, name):
         with connect(endpoint) as ftp:
             return remote_read(ftp, path)
     path = Path(path)
-    root = Path(base(endpoint)) if folder(endpoint) else path.parent
+    root = Path(endpoint.path) if folder(endpoint) else path.parent
     if path.is_symlink() or root.is_symlink() or path.parent.is_symlink():
         raise ValueError('Symlink configuration files are unsupported')
     try:
@@ -142,7 +146,7 @@ def read_file(endpoint, name):
 
 
 def validate_file(name, data):
-    owner = None if name == 'configs.toml' else PurePosixPath(name).stem
+    owner = None if name == 'templates.toml' else PurePosixPath(name).stem
     if owner is not None and not valid_fighter_id(owner):
         raise ValueError('Invalid fighter filename')
     validate_document(data, owner)
@@ -150,7 +154,7 @@ def validate_file(name, data):
 
 def read(endpoint):
     """Single-document editor read; folder transfers use per-file snapshots."""
-    name = 'configs.toml' if folder(endpoint) else PurePosixPath(endpoint.path).name
+    name = 'templates.toml' if folder(endpoint) else PurePosixPath(endpoint.path).name
     return read_file(endpoint, name)
 
 
@@ -216,17 +220,19 @@ def prepare_many(source, destinations, fighter=None, *, parts=None):
     seen = set()
     for endpoint in [source, *destinations]:
         device = None if endpoint.kind == 'local' else (endpoint.host, endpoint.port)
-        key = (device, base(endpoint))
+        key = (device, endpoint.path)
         if key in seen:
             raise ValueError('Select distinct source and destination devices or folders')
         seen.add(key)
         if folder(source) != folder(endpoint):
-            raise ValueError('Choose two configuration folders or two fighter TOML files')
+            raise ValueError('Choose two configuration folders or two matching TOML files')
         if not folder(source) and PurePosixPath(endpoint.path).name != PurePosixPath(source.path).name:
-            raise ValueError('Fighter filenames must match')
+            raise ValueError('TOML filenames must match')
     if fighter and not folder(source) and PurePosixPath(source.path).stem != fighter:
         raise ValueError('Selected fighter does not match the source file')
     files = read_files(source, file_names(source, fighter, parts))
+    if not files:
+        raise ValueError('No fighter or template TOML files found in source')
     for name, data in files.items():
         if data is None:
             raise ValueError('Source file is missing: ' + name)

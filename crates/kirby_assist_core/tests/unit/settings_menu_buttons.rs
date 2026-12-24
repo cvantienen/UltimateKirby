@@ -66,24 +66,26 @@ fn navigation_requires_l_and_page_selection_requires_confirmation() {
 }
 
 #[test]
-fn face_shortcuts_are_inert_and_actions_save_without_face_buttons() {
+fn face_shortcuts_are_inert_and_actions_undo_without_face_buttons() {
     let (presets, mut menu) = neutral_menu();
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.menu_hidden = false;
     menu.input(0, &presets);
+    menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+    menu.input(MAPPER_L, &presets);
     let appearance = menu.appearance;
     let face = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y;
     let consumed = menu.input(MAPPER_L | MENU_STICK_CLICK | face | DPAD_UP, &presets);
     assert_eq!(menu.appearance, appearance);
     assert_eq!(consumed & face, 0);
-    assert!(!menu.appearance_save_requested);
+    assert!(!menu.telemetry_toggle_requested);
     click_with_l(&mut menu, &presets);
-    assert!(menu.appearance_save_requested);
+    assert_eq!(menu.appearance, Default::default());
     menu.input(MAPPER_L | DPAD_LEFT, &presets);
-    assert!(!menu.appearance_save_requested);
+    assert!(!menu.telemetry_toggle_requested);
     assert_eq!(menu.appearance_row, MenuSelection::APPEARANCE_ROWS - 1);
     click_with_l(&mut menu, &presets);
-    assert!(menu.appearance_save_requested);
+    assert_eq!(menu.appearance, Default::default());
     assert!(menu.menu_action_cursor.is_none());
 }
 
@@ -118,7 +120,7 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     );
     assert!(!menu.tuning_save_requested);
     press_in_battle(&mut menu, &presets, MAPPER_Y);
-    assert!(!menu.appearance_save_requested && !menu.save_requested);
+    assert!(!menu.telemetry_toggle_requested && !menu.save_requested);
     menu.set_training_category(0);
     menu.input_with_editing(0, &presets, true);
     select_menu_action(&mut menu, &presets, "Edit sequence", true);

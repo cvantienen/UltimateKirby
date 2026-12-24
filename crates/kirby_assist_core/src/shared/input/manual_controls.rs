@@ -109,7 +109,7 @@ pub const LEFT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_LEFT_
 pub const RIGHT_STICK_DIRECTIONS: u32 = crate::shared::native_input::MAPPER_RIGHT_STICK_DIRECTIONS;
 pub const STICK_CLICKS: u32 = crate::shared::native_input::MAPPER_STICK_CLICKS;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ManualContext {
     /// native fighter status.
     pub status: i32,
@@ -126,7 +126,7 @@ pub struct ManualContext {
 }
 
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TurboSettings {
     /// Normalized horizontal stick magnitude (0.05..=0.6) during crouch and creep phases.
     pub walk_strength: f32,

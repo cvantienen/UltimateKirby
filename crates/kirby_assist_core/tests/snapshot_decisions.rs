@@ -56,18 +56,8 @@ mod damage {
         Option<kirby_assist_core::assistance::survival::auto_di::BlastZone>,
     );
 }
-mod tech {
-    pub(crate) const TECH_INPUT_DELAY_FRAMES: f32 = 1.;
-    #[derive(Clone, Copy)]
-    pub(crate) struct TechAssessment {
-        pub(crate) status: i32,
-        pub(crate) situation: i32,
-        pub(crate) contact_in: Option<f32>,
-        pub(crate) remaining_stop: u64,
-        pub(crate) reason: &'static str,
-    }
-}
-#[path = "../../../src/game_reader/acquisition/snapshot.rs"]
+use kirby_assist_core::bridge::tech_types as tech;
+#[path = "../../../src/live/evaluate/snapshot.rs"]
 mod captured_policy;
 use captured_policy::*;
 mod game {
@@ -88,7 +78,7 @@ use kirby_assist_core::shared::observations::observation::SnapshotId;
 
 const BASELINE: SnapshotId = SnapshotId { generation: 1, update: 1, local: 7 };
 
-#[path = "../../../src/game_reader/acquisition/decisions.rs"]
+#[path = "../../../src/live/evaluate/decisions.rs"]
 mod decisions;
 
 fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
@@ -140,7 +130,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 situation: 0,
                 contact_in: None,
                 remaining_stop: 0,
-                reason: "host",
+
             },
             clatter: false,
             tech: false,
@@ -1170,7 +1160,7 @@ fn ledge_trump_pauses_during_stop_but_never_resumes_after_preemption() {
     assert_eq!(state.combat.trump.output().owned, 0);
 }
 
-#[path = "../../../src/game_reader/controller.rs"]
+#[path = "../../../src/live/controller.rs"]
 mod controller;
 use controller::ControllerRestore;
 
@@ -1200,16 +1190,9 @@ mod mapper_replay {
     const REQUEST_LIFETIME: Duration = CONTROLLER_SAMPLE_LIFETIME;
 
     mod game {
-        pub struct Sample { pub local: u32 }
+        pub struct Sample { pub local: u32, pub changing:i8 }
         impl Sample {
             pub fn identity(&self) -> super::SnapshotId { unreachable!() }
-            pub fn fighter(&self, _: u32, _: ()) -> Option<Fighter> { unreachable!() }
-        }
-        pub struct Fighter { pub additional: Additional }
-        pub struct Additional { pub readiness: Readiness }
-        pub struct Readiness;
-        impl Readiness {
-            pub fn stable(&self) -> bool { unreachable!() }
         }
         pub fn with_current<T>(_: impl FnOnce(&Sample, ()) -> T) -> Option<T> { unreachable!() }
     }

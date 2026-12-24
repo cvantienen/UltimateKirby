@@ -55,7 +55,7 @@ impl MenuSelection {
     }
 
     fn recipe_panel_contents(&self, presets: &MenuPresets) -> RecipePanel {
-        if self.battle_logs_page() { return RecipePanel::default(); }
+        if self.telemetry_page() { return RecipePanel::default(); }
         if self.appearance_page() {
             return self.appearance_panel();
         }

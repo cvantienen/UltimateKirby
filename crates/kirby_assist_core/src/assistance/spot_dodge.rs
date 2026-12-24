@@ -29,7 +29,7 @@ fn valid_lookahead(frames: f32) -> bool {
 }
 
 pub const ESCAPE: i32 = states::ESCAPE;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub object: u32,
     /// native fighter status.
@@ -82,7 +82,7 @@ fn dodge_output(delivered: bool) -> ControllerOutput {
     output.owned = crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
     output
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum GrabForecast {
     #[default]
     Estimate,
@@ -90,7 +90,7 @@ pub enum GrabForecast {
     Contact(f32),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Target {
     /// battle-object ID.
     pub id: u32,

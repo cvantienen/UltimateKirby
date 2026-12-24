@@ -2,7 +2,7 @@
 use crate::fighters::native_states::{self, situation, status};
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SimpleStart {
     pub distance: f32,
     pub height: f32,

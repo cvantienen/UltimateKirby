@@ -47,6 +47,7 @@ macro_rules! named_enum {
     };
 }
 
+pub mod bridge;
 pub mod config;
 /// Fighter reference facts, profiles, native state tables and fighter-specific policies.
 pub mod fighters;

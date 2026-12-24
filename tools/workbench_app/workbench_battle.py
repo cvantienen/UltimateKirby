@@ -30,8 +30,6 @@ MAX_MATCH_BYTES = 4 * 1024 ** 3
 MAX_ARCHIVE_PARTS = 4096
 MAX_CATALOG_BYTES = 8 * 1024 * 1024
 MAX_REPORT_BYTES = 8192
-REMOTE_DIRECTORY = '/ultimate/kirby_assist/battle_logs'
-NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.bin\Z')
 REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap', 5: 'Truncated', 6: 'Continued'}
 
 
@@ -915,7 +913,7 @@ def _expand_packed_body(data):
     limit = struct.unpack_from('<Q', data, 16)[0]
     length = struct.unpack_from('<Q', data, 48)[0]
     if not len(data) < length <= limit <= MAX_BYTES:
-        raise ValueError('Invalid packed battle log length')
+        raise ValueError('Invalid packed game log length')
     raw = bytearray(data[:256])
     pos = 256
     while pos < len(data):
@@ -941,7 +939,7 @@ def _expand_packed_body(data):
                 block = (block * ((size + distance - 1) // distance))[:size]
             raw.extend(block)
     if len(raw) != length:
-        raise ValueError('Incomplete packed battle log')
+        raise ValueError('Incomplete packed game log')
     return bytes(raw)
 
 
@@ -968,13 +966,13 @@ def deferred_status_work(row):
 
 def decode(data, vocabulary=None):
     if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
-        raise ValueError('Expected a KBRYREC battle log (256 bytes to 24 MiB)')
+        raise ValueError('Expected a KBRYREC game log (256 bytes to 24 MiB)')
     version, header_size = struct.unpack_from('<HH', data, 8)
     if version not in (9, 10) or header_size != 256:
-        raise ValueError(f'Unsupported battle log version/header: received v{version}/{header_size}; '
+        raise ValueError(f'Unsupported game log version/header: received v{version}/{header_size}; '
                          'this decoder requires v9/256 or v10/256. Use a matching mod build.')
     if len(data) < 256 or data[12] != 1:
-        raise ValueError('Unsupported battle log version, header, or time unit')
+        raise ValueError('Unsupported game log version, header, or time unit')
     recording_hash = hashlib.sha256(data).hexdigest()
     if version == 10:
         data = _expand_packed_body(data)
@@ -1003,9 +1001,9 @@ def decode(data, vocabulary=None):
             raise ValueError('Recorder omission counters do not match header')
         header.update(zip(('omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'), quality_fields[11:14]))
     if header['byte_length'] != len(data) or not len(data) <= header['payload_limit'] <= MAX_BYTES:
-        raise ValueError('Battle log byte length or payload limit mismatch')
+        raise ValueError('Game log byte length or payload limit mismatch')
     if not 0 <= header['count'] <= min(header['record_limit'], (len(data) - 256) // 41) or header['duration_us'] > 2**53 - 1:
-        raise ValueError('Battle log record count or duration exceeds supported limits')
+        raise ValueError('Game log record count or duration exceeds supported limits')
     records, events, previous = [], [], {}
     observed_stocks = {}
     offset, last_time, last_update, retained_time = 256, -1, -1, -1
@@ -1108,7 +1106,7 @@ def decode(data, vocabulary=None):
         previous, last_time, last_update = current, elapsed, update
         offset += length
     if offset != len(data) or (records and (int(records[0]['update']) != header['first_update'] or last_update != header['last_update'] or retained_time != header['duration_us'])):
-        raise ValueError('Battle log header does not match records')
+        raise ValueError('Game log header does not match records')
     losses = [loss for row in records for loss in row['losses']]
     located_reasons = sum({1 << (loss['reason'] - 1) for loss in losses})
     unlocated_reasons = header.get('loss_reasons', 0) & ~located_reasons & ~(1 << 5)
@@ -1346,7 +1344,6 @@ def catalog_entry(summary):
 
 class BattleLogs:
     def __init__(self, app):
-        self.app = app
         self.directory = app.history.directory / 'battle-logs'
         self.lock = threading.RLock()
         self.cached = None
@@ -1356,10 +1353,10 @@ class BattleLogs:
 
     def path(self, identity):
         if not isinstance(identity, str) or not re.fullmatch(r'[0-9a-f]{64}(?::[0-9]{4}:[0-9a-f]{64})?', identity):
-            raise ValueError('Invalid battle log ID')
+            raise ValueError('Invalid game log ID')
         path = self.directory / (identity[:64] + '.bin')
         if path.is_symlink():
-            raise ValueError('Symlink battle logs are unsupported')
+            raise ValueError('Symlink game logs are unsupported')
         return path
 
     def metadata(self, path):
@@ -1553,7 +1550,7 @@ class BattleLogs:
         else:
             data = self._read(path)
         if hashlib.sha256(data).hexdigest() != identity:
-            raise ValueError('Battle log does not match its archive ID')
+            raise ValueError('Game log does not match its archive ID')
         return data
 
     def get(self, identity, start=0, time_us=None, event_start=0, event_type='all',
@@ -1562,7 +1559,7 @@ class BattleLogs:
         if (start < 0 or event_start < 0 or event_type not in event_types
                 or part not in ('all', 'records', 'events')
                 or (event_index is not None and event_index < 0)):
-            raise ValueError('Invalid battle log page')
+            raise ValueError('Invalid game log page')
         with self.lock:
             path = self.path(identity)
             if not self.cached or self.cached[0] != identity or self.cached[2] != path.stat().st_mtime_ns:
@@ -1623,77 +1620,21 @@ class BattleLogs:
 
     def perform(self, data):
         if not isinstance(data, dict):
-            raise ValueError('Invalid battle log request')
+            raise ValueError('Invalid game log request')
         operation = data.get('operation')
         if operation in ('import', 'import-block'):
             name = data.get('name')
             content = data.get('content')
             report = data.get('report')
             if not isinstance(content, str) or len(content) > (MAX_BYTES + 2) // 3 * 4:
-                raise ValueError('Battle log import exceeds 24 MiB')
+                raise ValueError('Game log import exceeds 24 MiB')
             try:
                 raw = base64.b64decode(content, validate=True)
             except ValueError as error:
-                raise ValueError('Invalid base64 battle log') from error
+                raise ValueError('Invalid base64 game log') from error
             with self.lock:
                 local_name = name if isinstance(name, str) and re.fullmatch(r'[^/\\\x00-\x1f]{1,240}\.bin', name, re.I) else None
                 if operation == 'import-block':
                     return self._upload_block(data, local_name, raw)
                 return self.archive(raw, local_name, report=report)
-        if operation not in ('list', 'download'):
-            raise ValueError('Unknown battle log operation')
-        if self.app.offline_smoke:
-            raise RuntimeError('Offline smoke mode blocks FTP')
-        target = data.get('target')
-        if target not in ('switch1', 'switch2'):
-            raise ValueError('Choose a saved Switch FTP target')
-        name = data.get('name')
-        if operation == 'download' and (not isinstance(name, str) or not NAME.fullmatch(name)):
-            raise ValueError('Choose a .bin filename from the battle log folder')
-        import sequence_transfer as transfer
-        endpoint = SimpleNamespace(host=self.app.host(target), port=self.app.port(target))
-        import ftplib
-        from contextlib import contextmanager
-        @contextmanager
-        def connection():
-            try:
-                with transfer.connect(endpoint) as ftp:
-                    yield ftp
-            except ftplib.Error as error:
-                raise RuntimeError('Battle log FTP failed: ' + str(error)) from error
-        if operation == 'list':
-            with connection() as ftp:
-                ftp.cwd(REMOTE_DIRECTORY)
-                names = set()
-                lines = 0
-                def receive(line):
-                    nonlocal lines
-                    lines += 1
-                    if lines > 20000:
-                        raise ValueError('Too many remote battle logs; narrow the folder on the device')
-                    candidate = line.removeprefix(REMOTE_DIRECTORY + '/')
-                    if NAME.fullmatch(candidate):
-                        names.add(candidate)
-                ftp.retrlines('NLST', receive)
-                return {'target': target, 'directory': REMOTE_DIRECTORY, 'files': sorted(names, reverse=True),
-                        'reports': []}
-        self.directory.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryFile(dir=self.directory) as stream:
-            with connection() as ftp:
-                ftp.cwd(REMOTE_DIRECTORY)
-                prefix = bytearray()
-                def receive(block):
-                    if len(prefix) < 8:
-                        prefix.extend(block[:8 - len(prefix)])
-                    limit = MAX_MATCH_BYTES if prefix == SET_MAGIC else MAX_BYTES
-                    if stream.tell() + len(block) > limit:
-                        raise ValueError('Remote battle log exceeds size limit (24 MiB per part, 4 GiB per match)')
-                    stream.write(block)
-                ftp.retrbinary('RETR ' + name, receive)
-            with self.lock:
-                if prefix == SET_MAGIC:
-                    result = self._archive_match(stream, name, target)
-                else:
-                    stream.seek(0)
-                    result = self.archive(stream.read(MAX_BYTES + 1), name, target)
-        return {**result, 'name': name, 'target': target}
+        raise ValueError('Unknown game log operation')

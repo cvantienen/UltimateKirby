@@ -2,10 +2,11 @@
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 include!("support/native_observation_fixture.rs");
-#[path = "../../../src/game_reader/adapters/defense.rs"]
+#[path = "../../../crates/game_reader/src/game_reader/adapters/defense.rs"]
 mod defense;
 use defense::{counter, reflect};
-#[path = "../../../src/game_reader/adapters/tech.rs"]
+use kirby_assist_core::bridge::tech_types;
+#[path = "../../../crates/game_reader/src/game_reader/adapters/tech.rs"]
 mod tech;
 use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
@@ -917,7 +918,7 @@ fn ordinary_combat_states_never_enter_native_tech_prediction() {
     for current in [status::WAIT, status::ATTACK_LW3, status::ATTACK_AIR, status::SPECIAL_N] {
         own.status = current;
         let assessment = assess_native_tech(&mut own, Default::default());
-        assert_eq!(assessment.reason, "not_tech_status");
+
         assert_eq!(assessment.contact_in, None);
     }
 }

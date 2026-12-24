@@ -10,8 +10,8 @@ impl MenuSelection {
         // Contextual actions are invoked while L remains held; simulating a
         // release here would cancel an active preview before Test / stop runs.
         self.input_with_editing(MAPPER_L, presets, allow_editing);
-        if matches!(label, "Restore appearance defaults" | "Save appearance") {
-            self.appearance_row = if label == "Save appearance" { 13 } else { 12 };
+        if matches!(label, "Restore appearance defaults" | "Undo appearance") {
+            self.appearance_row = if label == "Undo appearance" { 13 } else { 12 };
             self.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, allow_editing);
             return self.input_with_editing(MAPPER_L, presets, allow_editing);
         }

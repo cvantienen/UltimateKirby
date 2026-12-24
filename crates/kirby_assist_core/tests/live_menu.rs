@@ -18,7 +18,7 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::settings_menu::{MenuRow, MenuSelection, RecipePanel};
 
 #[test]
-fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
+fn flat_pages_include_fighter_groups_and_telemetry_without_hold_to_enter() {
     use kirby_assist_core::settings_menu::{MenuSelection, MENU_STICK_CLICK};
     use kirby_assist_core::shared::native_input::*;
     let profiles = FighterProfiles::default();
@@ -41,34 +41,34 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
         assert_eq!(selection.training_category, page);
         assert!(selection.dropdown_title().is_none());
     }
-    selection.set_training_category(MenuSelection::BATTLE_LOG_CATEGORY);
+    selection.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     let snapshot = view::build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.battle_logs);
+    assert!(snapshot.telemetry);
     assert!(snapshot.values.is_empty());
-    for step in 1..=MenuSelection::BATTLE_LOG_SECTIONS.len() {
+    for step in 1..=MenuSelection::TELEMETRY_SECTIONS.len() {
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
-        assert!(selection.battle_log_scroll > 0);
+        assert!(selection.telemetry_scroll > 0);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
-        assert_eq!(selection.battle_log_section, step % MenuSelection::BATTLE_LOG_SECTIONS.len());
-        assert_eq!(selection.battle_log_scroll, 0);
+        assert_eq!(selection.telemetry_section, step % MenuSelection::TELEMETRY_SECTIONS.len());
+        assert_eq!(selection.telemetry_scroll, 0);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_LEFT, presets);
-        assert_eq!(selection.battle_log_section, step - 1);
+        assert_eq!(selection.telemetry_section, step - 1);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
         selection.input(MAPPER_L, presets);
-        let report = step % MenuSelection::BATTLE_LOG_SECTIONS.len();
+        let report = step % MenuSelection::TELEMETRY_SECTIONS.len();
         for _ in 0..report {
             selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
             selection.input(MAPPER_L, presets);
         }
         selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
         selection.input(MAPPER_L, presets);
-        assert_eq!(selection.battle_log_section, report);
-        assert_eq!(selection.battle_log_scroll, 0);
-        assert!(selection.battle_logs_page());
+        assert_eq!(selection.telemetry_section, report);
+        assert_eq!(selection.telemetry_scroll, 0);
+        assert!(selection.telemetry_page());
     }
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
@@ -79,6 +79,52 @@ fn flat_pages_include_fighter_groups_and_logs_without_hold_to_enter() {
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
     selection.input(MAPPER_L, presets);
     assert!(selection.menu_action_cursor.is_none(), "Back dismisses actions");
+}
+
+#[test]
+fn telemetry_requires_visible_action_confirmation_and_toggles_once_per_click() {
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    use kirby_assist_core::shared::native_input::*;
+    let _guard = live_menu::save_test_guard();
+    let profiles = FighterProfiles::default();
+    let presets = &profiles.profile(6).unwrap().menu_options;
+    let mut selection = MenuSelection::new(presets);
+    selection.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    let toggle = selection.command_labels().iter().position(|s| s == "Toggle TCP telemetry").unwrap();
+    let sample = |selection: &mut MenuSelection, buttons| {
+        live_menu::route_input(selection, presets, live_menu::MenuInput {
+            buttons, physical: buttons, available: true, bindings_blocked: true, ..Default::default()
+        });
+    };
+    let choose = |selection: &mut MenuSelection| {
+        sample(selection, MAPPER_L);
+        sample(selection, MAPPER_L | MENU_STICK_CLICK);
+        sample(selection, MAPPER_L);
+        for _ in 0..toggle {
+            sample(selection, MAPPER_L | MAPPER_DPAD_DOWN);
+            sample(selection, MAPPER_L);
+        }
+        sample(selection, MAPPER_L | MENU_STICK_CLICK);
+        sample(selection, MAPPER_L | MENU_STICK_CLICK);
+    };
+    assert!(!live_menu::transport::status().enabled);
+    selection.menu_hidden = true;
+    choose(&mut selection);
+    sample(&mut selection, MAPPER_L);
+    assert!(!live_menu::transport::status().enabled);
+    sample(&mut selection, MAPPER_MINUS);
+    sample(&mut selection, 0);
+    assert!(!selection.menu_hidden);
+    for enabled in [true, false] {
+        choose(&mut selection);
+        assert_eq!(selection.menu_action_cursor, Some(toggle));
+        assert_ne!(live_menu::transport::status().enabled, enabled);
+        sample(&mut selection, MAPPER_L);
+        sample(&mut selection, MAPPER_L);
+        assert_eq!(live_menu::transport::status().enabled, enabled);
+        assert!(selection.menu_action_cursor.is_none());
+        assert!(!selection.save_requested && !selection.tuning_save_requested);
+    }
 }
 
 fn menu_with_jump_choices() -> live_menu::SettingsMenu {
@@ -226,7 +272,7 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
         }
     }
     assert!(matches!(&snapshot.body_widgets[5], PanelWidget::Choice { .. }));
-    for (row, expected) in [(12, "Restore defaults"), (13, "Save appearance")] {
+    for (row, expected) in [(12, "Restore defaults"), (13, "Undo appearance")] {
         match &snapshot.body_widgets[row] {
             PanelWidget::Action { label } => assert_eq!(label.to_str().unwrap(), expected),
             _ => panic!("appearance row {row} must be an action"),

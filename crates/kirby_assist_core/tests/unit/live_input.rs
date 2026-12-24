@@ -22,17 +22,17 @@ fn retired_diagnostic_switches_cannot_override_shared_preferences() {
 
 
 #[test]
-fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
+fn compiled_gameplay_defaults_match_the_shipped_controller_profile() {
     let defaults = LiveConfig::default();
-    assert!(!defaults.auto_sdi);
-    assert!(!defaults.auto_di.enabled);
-    assert!(!defaults.controls.auto_tech);
+    assert!(defaults.auto_sdi);
+    assert!(defaults.auto_di.enabled);
+    assert!(defaults.controls.auto_tech);
     assert!(!defaults.controls.auto_mash);
-    let menu = crate::settings_menu::MenuSelection::new(
-        &crate::fighters::fighter_profiles::presets::MenuPresets::default(),
-    );
-    assert!(!menu.auto_tech);
-
+    assert!(defaults.assist.enabled && defaults.assist.drop_defense);
+    assert_eq!(defaults.auto_di.mode, crate::assistance::survival::auto_di::Mode::Survival);
+    assert_eq!(defaults.auto_di.survival_speed, 3.0);
+    assert!(defaults.auto_turn_tilts_c_stick_tilt_mapping && defaults.decision_trace_enabled);
+    assert_eq!(defaults.controls.tech_cooldown, 40);
     let saved = LiveConfig::parse("auto_sdi = true\nauto_di = true\nauto_di_mode = escape\nauto_tech = true\nauto_mash = true")
         .unwrap();
     assert!(saved.auto_sdi);
@@ -43,71 +43,6 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
         saved.auto_di.mode,
         crate::assistance::survival::auto_di::Mode::Escape
     );
-}
-
-#[test]
-fn battle_logger_defaults_and_explicit_settings_are_parsed() {
-    for config in [LiveConfig::default(), LiveConfig::parse("").unwrap()] {
-        assert!(config.battle_log_enabled);
-        assert_eq!(config.battle_log_max_mib, 18);
-    }
-    for limit in [1, 4, 8, 12, 13, 18, 19, 24] {
-        let config = LiveConfig::parse(&format!(
-            "battle_log_enabled = false\nbattle_log_max_mib = {limit} # MiB"
-        ))
-        .unwrap();
-        assert!(!config.battle_log_enabled);
-        assert_eq!(config.battle_log_max_mib, limit);
-    }
-}
-
-#[test]
-fn streaming_survives_menu_save_without_upgrading_existing_documents() {
-    use crate::config::document::{parse_for_startup, with_appearance};
-    for (source, streaming) in [
-        ("", true),
-        ("[settings]\nbattle_log_enabled = true", false),
-        ("[settings]\nbattle_log_stream_enabled = false", false),
-        (include_str!("../../../../deployment/ultimate/kirby_assist/configs.toml"), true),
-    ] {
-        let saved = with_appearance(source, Default::default()).unwrap();
-        for text in [source, saved.as_str()] {
-            assert_eq!(parse_for_startup(text).unwrap().0.battle_log_stream_enabled, streaming);
-        }
-    }
-}
-
-#[test]
-fn battle_logger_rejects_invalid_settings_even_when_disabled() {
-    for value in ["0", "25", "-1", "1.5", "NaN", "4294967296"] {
-        assert!(LiveConfig::parse(&format!(
-            "battle_log_enabled = false\nbattle_log_max_mib = {value}"
-        ))
-        .is_err());
-    }
-    for value in ["1", "yes", "TRUE"] {
-        assert!(LiveConfig::parse(&format!("battle_log_enabled = {value}")).is_err());
-    }
-    assert!(LiveConfig::parse("battle_log_unknown = true").is_err());
-}
-
-#[test]
-fn battle_logger_settings_survive_catalog_menu_save() {
-    use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::sequence_config::{layout, persist, Catalog};
-    let source = "[universal.settings]\nbattle_log_enabled = false\nbattle_log_max_mib = 3\n[kirby.neutral.first]\nstart_delay = 0\ndefault = true\nactions = grab\n[kirby.neutral.second]\nstart_delay = 0\nactions = wait:2,jab\n";
-    let updated = persist::set_default(source, 6, PresetSlot::Neutral, "second").unwrap();
-    let saved = layout::for_save(source, updated).unwrap();
-    let catalog = Catalog::parse(&saved).unwrap();
-    let config = LiveConfig::parse(catalog.universal.as_deref().unwrap()).unwrap();
-    assert!(!config.battle_log_enabled);
-    assert_eq!(config.battle_log_max_mib, 3);
-
-    let (config, _) = crate::config::document::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/configs.toml"
-    )).unwrap();
-    assert!(config.battle_log_enabled);
-    assert_eq!(config.battle_log_max_mib, 12);
 }
 
 #[test]
@@ -128,9 +63,7 @@ fn sequence_input_delay_config_is_opt_in_and_bounded() {
 }
 #[test]
 fn direct_config_selects_one_controller_and_takeover_tools() {
-    let (config, _) = crate::config::document::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/configs.toml"
-    )).unwrap();
+    let config = LiveConfig::default();
     assert_eq!(config.player_index, 0);
     assert!(config.controls.takeover);
     assert!(!config.controls.auto_mash && config.controls.auto_tech);
@@ -201,9 +134,7 @@ fn removed_spacing_cap_is_rejected_in_both_formats() {
 
 #[test]
 fn bundled_config_keeps_analog_mash_and_extended_prediction() {
-    let (config, _) = crate::config::document::parse(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/configs.toml"
-    )).unwrap();
+    let config = LiveConfig::default();
     assert!(config.assist.enabled);
     assert_eq!(config.turbo.walk_strength, 0.35);
     assert_eq!(config.lookahead, 5.0);
@@ -289,7 +220,7 @@ fn retired_aerial_settings_are_rejected_and_active_ledge_settings_remain_valid()
     let config = LiveConfig::parse("ledge_trap = true").unwrap();
     assert!(config.assist.enabled);
     assert!(!config.controls.auto_mash);
-    assert!(!config.controls.auto_tech);
+    assert!(config.controls.auto_tech);
 }
 #[test]
 fn retired_button_mash_settings_are_rejected_and_analog_mash_remains_active() {
@@ -306,7 +237,7 @@ fn retired_button_mash_settings_are_rejected_and_analog_mash_remains_active() {
         controls.update(config.controls, tick, 1, true);
         assert!(controls.mash_stick().is_some());
     }
-    assert!(!config.controls.auto_tech);
+    assert!(config.controls.auto_tech);
 }
 
 #[test]
@@ -537,7 +468,7 @@ fn followups_are_independent_kirby_settings_not_global_switches() {
     assert_eq!(catalog.tuning[&KIRBY].get(FAIR_FOLLOWUP), 0.);
     assert_eq!(catalog.tuning[&KIRBY].get(TRIP_FOLLOWUP), 1.);
     assert!(Catalog::parse_toml("[mario.settings]\ntrip_followup=true").is_err());
-    assert!(!LiveConfig::default().auto_sdi);
+    assert!(LiveConfig::default().auto_sdi);
     assert!(LiveConfig::parse("auto_sdi = fastest").is_err());
 }
 

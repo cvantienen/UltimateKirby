@@ -3,7 +3,7 @@ use std::cell::Cell;
 
 /// A new native ATTACK on a reused object is a fresh opportunity, not the
 /// previous shot. No wall-clock cooldown or permanent object-ID blacklist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectileKey {
     /// Native projectile battle-object ID.
     pub id: u32,

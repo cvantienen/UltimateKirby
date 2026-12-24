@@ -66,8 +66,8 @@ class GuiTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        source = self.root / 'configs.toml'
-        source.write_bytes(b'[settings]\nenabled=true\n')
+        source = self.root / 'templates.toml'
+        source.write_bytes(b'[template.example]\nactions="wait:1"\n')
         (self.root / 'fighters').mkdir()
         for name, value in [('SOURCE', source)]:
             mocked = patch.object(sources, name, value)
@@ -84,7 +84,7 @@ class GuiTests(unittest.TestCase):
         except PermissionError as error:
             self.skipTest(f"Local TCP listener unavailable ({error})")
         self.app.offline_smoke = True
-        self.app.preferences.update(gui_source_file=str(self.root / 'saved-configs.toml'))
+        self.app.preferences.update(gui_source_file=str(self.root / 'saved-templates.toml'))
         urls = queue.Queue()
         failures = []
         from workbench_local_broker import LocalBroker
@@ -116,7 +116,7 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(code, 200)
                 token = json.loads(re.search(r'const TOKEN\s*=\s*("[0-9a-f]+")', html)[1])
                 initial = json.loads(re.search(r'INITIAL\s*=\s*(\{[^\n]+\})', html)[1])
-                self.assertEqual(initial['source_file'], str(self.root / 'saved-configs.toml'))
+                self.assertEqual(initial['source_file'], str(self.root / 'saved-templates.toml'))
                 self.assertEqual(initial['destination_file'], '/ultimate/kirby_assist')
                 self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
@@ -141,6 +141,9 @@ class GuiTests(unittest.TestCase):
                 for path, data in (('/api/run', {'action': 'build'}), ('/api/lan', {'operation': 'connect'})):
                     self.assertEqual(request('POST', path, data, token)[0], 400)
                 self.assertEqual(request('GET', '/api/battle/library', token=token)[0], 200)
+                connect = {'operation': 'connect', 'host': '192.168.1.10'}
+                self.assertEqual(request('POST', '/api/battle/telemetry', connect)[0], 403)
+                self.assertEqual(request('POST', '/api/battle/telemetry', connect, token)[0], 400)
             finally:
                 request('POST', '/api/close', {}, token)
                 thread.join(timeout=3)
@@ -203,7 +206,7 @@ const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
 const inputs = Object.fromEntries(['helper', 'arguments', 'source', 'sourceFile', 'destination', 'destinationFile']
   .map(id => [id, {value: '', addEventListener(event, fn) { this[event] = fn; }}]));
 let accepted = false, prompts = 0, calls = [], invalidations = 0;
-const context = {$: id => inputs[id], INITIAL: {file: '/repo/configs.toml'},
+const context = {$: id => inputs[id], INITIAL: {file: '/repo'},
   confirm: () => { prompts++; return accepted; },
   run: (...args) => calls.push(args), invalidate: () => invalidations++};
 vm.createContext(context);
@@ -223,12 +226,12 @@ vm.runInContext(code.slice(code.indexOf('for (const [endpoint, file]'), code.ind
 inputs.destination.value = 'switch2'; inputs.destination.change();
 assert.equal(inputs.destinationFile.value, '/ultimate/kirby_assist');
 inputs.source.value = 'local'; inputs.source.change();
-assert.equal(inputs.sourceFile.value, '/repo/configs.toml'); assert.equal(invalidations, 2);
+assert.equal(inputs.sourceFile.value, '/repo'); assert.equal(invalidations, 2);
 '''
         subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
 
     @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
-    def test_browser_stage_selection_and_upload_confirmation(self):
+    def test_browser_standard_upload_confirmation(self):
         script = r'''
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -244,30 +247,13 @@ vm.runInContext(code.slice(code.indexOf('function settings()'), code.indexOf('fu
 vm.runInContext(code.slice(code.indexOf('async function run('), code.indexOf('function runHelper()')), context);
 input('ready').checked = true;
 (async () => {
-  for (const [stage, label] of [['standard', 'Standard'], ['diagnostic', 'Diagnostic (Standard runtime with Skyline logging']]) {
-    input('diagnosticStage').value = stage;
-    const settings = context.settings();
-    assert.equal(settings.diagnostic, stage === 'diagnostic');
-    input('createBackup').checked = true;
-    assert.equal(context.settings().backup, true);
-    input('createBackup').checked = false;
-    assert.equal(context.settings().backup, false);
-    assert.deepEqual(Object.keys(settings).filter(key => key.startsWith('diagnostic')), ['diagnostic']);
-    await context.run('upload');
-    assert.ok(prompt.includes(label), prompt);
-    if (stage === 'diagnostic') {
-      assert.ok(prompt.includes('Standard runtime with Skyline logging'));
-      assert.ok(!prompt.includes('all default off'));
-    }
-  }
-  for (const stage of ['config-only', 'retained-live', 'no-startup', 'unexpected']) {
-    input('diagnosticStage').value = stage;
-    assert.throws(() => context.settings(), /Choose Standard or Diagnostic/);
-  }
-  const html = fs.readFileSync('tools/workbench_ui/index.html', 'utf8');
-  assert.ok(html.includes('<option value="standard" selected>'));
-  const select = html.split(/<select id="diagnosticStage"[^>]*>/)[1].split('</select>')[0];
-  assert.deepEqual([...select.matchAll(/value="([^"]+)"/g)].map(match => match[1]), ['standard', 'diagnostic']);
+  assert.ok(!('diagnostic' in context.settings()));
+  input('createBackup').checked = true;
+  assert.equal(context.settings().backup, true);
+  input('createBackup').checked = false;
+  assert.equal(context.settings().backup, false);
+  await context.run('upload');
+  assert.ok(prompt.includes('libkirby_assist.nro') && prompt.includes('libgame_reader.nro'), prompt);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''
         subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
@@ -426,24 +412,12 @@ input('ready').checked = true;
 
     def test_retired_and_invalid_diagnostic_api_options_are_rejected(self):
         for selection in ({'diagnostic_no_startup': True}, {'diagnostic_retained_live': True},
-                          {'diagnostic': 'true'}, {'diagnostic': 1}):
+                          {'diagnostic': True}, {'diagnostic': False}):
             with patch.object(self.app, 'build_release') as build, patch.object(self.app, 'run') as preview:
                 with self.assertRaises(ValueError):
                     self.gui.perform({'action': 'build', 'version': '2.2.5', **selection})
                 build.assert_not_called()
                 preview.assert_not_called()
-
-    def test_diagnostic_ship_propagates_selection_without_version_change(self):
-        with patch.object(controller_module, 'version', return_value='2.2.5'), \
-             patch.object(self.app, 'build_release') as build, patch.object(self.app, 'run') as preview, \
-             patch.object(self.app, 'upload_release', return_value=True) as upload:
-            result = self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all',
-                                       'ready': True, 'diagnostic': True})
-        assert build.call_args.kwargs == {'diagnostic': True}
-        assert upload.call_args.kwargs == {'verify': False, 'diagnostic': True}
-        assert all('--diagnostic' in call.args[1] for call in preview.call_args_list)
-        assert result['build'] == 'Diagnostic'
-
 
     def test_ship_can_skip_both_backups(self):
         with patch.object(controller_module, 'version', return_value='2.2.5'), \
@@ -471,12 +445,12 @@ input('ready').checked = true;
                               'replace_fighters': True, 'replace_config': True})
         assert upload.call_args.kwargs == {'verify': True}
 
-    def test_folder_preview_and_commit_include_consolidated_config(self):
+    def test_folder_preview_and_commit_include_optional_templates(self):
         origin, destination = self.root / 'repo', self.root / 'device'
         for root in (origin, destination):
             root.mkdir()
             (root / 'fighters').mkdir()
-            (root / 'configs.toml').write_text('[settings]\nenabled=true\n')
+            (root / 'templates.toml').write_text('[template.example]\nactions="wait:1"\n')
             (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=true\n')
         result = self.gui.perform({'action': 'preview', 'source': 'local', 'destination': 'local',
                                   'source_file': str(origin), 'destination_file': str(destination)})

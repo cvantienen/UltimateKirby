@@ -110,9 +110,10 @@ include!(concat!(env!("OUT_DIR"), "/fighter_settings.rs"));
 pub const DAMAGE_STICKS: [usize; 2] = [AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT];
 
 /// Optional per-fighter overrides for input-assistance policy values.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tuning(
     /// Per-field optional tuning overrides in schema order.
+    #[serde(with = "serde_big_array::BigArray")]
     pub [Option<f32>; COUNT],
 );
 /// Resolved numeric tuning values after defaults and fighter overrides are applied.

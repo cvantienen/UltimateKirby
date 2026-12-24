@@ -10,7 +10,7 @@ impl MenuSelection {
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
     pub const TRAINING_CATEGORIES: [&'static str; 6] =
-        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Battle logs"];
+        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Telemetry"];
     // Page IDs are also used by saved menu state. Navigation has its own order.
     pub const PAGE_ORDER: [u8; 6] = [0, 1, 2, 3, 4, 5];
 
@@ -22,15 +22,14 @@ impl MenuSelection {
         Self::PAGE_ORDER[cycle(Self::page_position(category), Self::PAGE_ORDER.len(), forward)]
     }
 
-    pub const BATTLE_LOG_CATEGORY: u8 = 5;
-    pub const BATTLE_LOG_SCROLL_STEPS: u8 = 8;
-    pub const BATTLE_LOG_SECTIONS: [&'static str; 6] = [
-        "Overview", "Capture quality", "Recording losses", "Match and buffer",
-        "Assist decisions", "Training diagnostics",
+    pub const TELEMETRY_CATEGORY: u8 = 5;
+    pub const TELEMETRY_SCROLL_STEPS: u8 = 8;
+    pub const TELEMETRY_SECTIONS: [&'static str; 3] = [
+        "Overview", "Assist decisions", "Training diagnostics",
     ];
 
-    pub fn battle_logs_page(&self) -> bool {
-        self.training_categories_active && self.training_category == Self::BATTLE_LOG_CATEGORY
+    pub fn telemetry_page(&self) -> bool {
+        self.training_categories_active && self.training_category == Self::TELEMETRY_CATEGORY
     }
 
     pub fn current_page(&self) -> u8 {
@@ -104,7 +103,7 @@ impl MenuSelection {
     }
     /// Returns the current page's row order before visibility filtering.
     pub fn display_rows(&self) -> &'static [MenuRow] {
-        if self.appearance_page() || self.battle_logs_page() {
+        if self.appearance_page() || self.telemetry_page() {
             &[]
         } else if self.tuning_page {
             &Self::FIGHTER_ROWS
@@ -156,8 +155,8 @@ impl MenuSelection {
         self.popup_scroll = 0;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
-        self.battle_log_section = 0;
-        self.battle_log_scroll = 0;
+        self.telemetry_section = 0;
+        self.telemetry_scroll = 0;
         self.button_menu = self.training_category == 1;
         self.modes_menu = self.training_category == 2;
         self.quick_menu = false;

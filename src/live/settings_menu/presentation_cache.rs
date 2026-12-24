@@ -27,7 +27,7 @@ fn chrome(value: &str) -> String {
         ("ZL/ZR", "ZL · ZR"), ("R3/L3", "R3 · L3"), ("B/R3", "B · R3"),
         ("B/L3", "B · L3"), ("A/R3", "A · R3"), ("A/Left", "A · Left"),
         ("ON/OFF", "On or off"), ("show/hide", "show or hide"),
-        ("record/pause", "record or pause"), ("actions/timings", "actions and timings"),
+        ("actions/timings", "actions and timings"),
         ("Conditional/spatial", "Conditional · spatial"), ("Roll/spot/air", "Roll, spot dodge, air"),
         ("grabs/backup", "grabs and backup"), ("Left · Right/A", "Left · Right · A"),
         ("A / ZL+ZR", "A or ZL+ZR"), ("add / rename / duplicate / delete", "add, rename, duplicate, delete"),

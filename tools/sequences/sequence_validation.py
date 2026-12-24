@@ -16,7 +16,7 @@ def validate_semantics(data: bytes, owner: str | None, *, editor=False):
     result = subprocess.run(
         ['cargo', '+stable', 'run', '--quiet', '--offline', '--manifest-path',
          str(PROJECT_ROOT / 'crates/kirby_assist_core/Cargo.toml'),
-         '--bin', 'validate_sequences', '--', *(['--editor'] if editor else []), '--toml', '--owner', owner or 'config'],
+         '--bin', 'validate_sequences', '--', *(['--editor'] if editor else []), '--toml', '--owner', owner or 'templates'],
         input=data, capture_output=True, cwd=PROJECT_ROOT,
     )
     if result.returncode:
@@ -42,32 +42,32 @@ def validate_document(data: bytes, owner: str | None) -> None:
 
 def validate_folder(source: Path) -> int:
     files = config_files(source)
-    if 'configs.toml' not in files:
-        raise ValueError('configs.toml is missing')
+    if not files:
+        raise ValueError('No fighter or template TOML files found')
     for name, data in files.items():
         # config_files already checked TOML structure and ownership.
-        validate_semantics(data, None if name == 'configs.toml' else Path(name).stem)
+        validate_semantics(data, None if name == 'templates.toml' else Path(name).stem)
     return len(files)
 
 
 def validate_sequences(data: bytes) -> None:
     parsed = tomllib.loads(data.decode())
-    owners = set(parsed) - {'settings', 'menu', 'template'}
+    owners = set(parsed) - {'template'}
     if len(owners) > 1 or owners and set(parsed) != owners:
-        raise ValueError('Use independent configs.toml and fighter TOML files, not a combined document')
+        raise ValueError('Use independent templates.toml and fighter TOML files, not a combined document')
     validate_document(data, next(iter(owners)) if owners else None)
 
 
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('file', nargs='?', type=Path, default=PROJECT_ROOT / 'deployment/ultimate/kirby_assist/configs.toml')
+    parser.add_argument('file', nargs='?', type=Path, default=PROJECT_ROOT / 'deployment/ultimate/kirby_assist')
     args = parser.parse_args()
     try:
         if args.file.is_dir():
-            validate_folder(args.file / 'configs.toml')
+            validate_folder(args.file / 'templates.toml')
         else:
-            validate_document(read_config(args.file), None if args.file.name == 'configs.toml' else args.file.stem)
+            validate_document(read_config(args.file), None if args.file.name == 'templates.toml' else args.file.stem)
     except (OSError, ValueError) as error:
         parser.exit(1, str(error) + '\n')
     print('TOML checked with runtime parser/catalog; no Switch build or connection.')

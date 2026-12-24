@@ -7,7 +7,7 @@ mod trajectory {
     //! stage collision, recovery options and the game's KO decision remain native.
     use super::{predicted_launch, Context, Decision, Mode, Reason, Settings};
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct BlastZone {
         pub left: f32,
         pub right: f32,
@@ -69,7 +69,7 @@ mod trajectory {
         }
     }
 
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct Trajectory {
         /// world-space position.
         pub position: [f32; 2],
@@ -190,14 +190,14 @@ mod trajectory {
 }
 pub use trajectory::{choose_trajectory, BlastZone, Trajectory};
 /// Available `Mode` choices for the Smash assistance menu.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     Adaptive,
     #[default]
     Survival,
     Escape,
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     pub enabled: bool,
     pub mode: Mode,
@@ -209,7 +209,7 @@ impl Default for Settings {
         Self { enabled: true, mode: Mode::Survival, survival_speed: 3.0 }
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub object: u32,
     pub damage_stop: bool,

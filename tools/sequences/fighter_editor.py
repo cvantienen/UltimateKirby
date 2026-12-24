@@ -141,7 +141,7 @@ class Session:
 
     def load(self, endpoint):
         """Read the endpoint once; later edits diff against this exact snapshot."""
-        if transfer.folder(endpoint):
+        if transfer.folder(endpoint) or Path(endpoint.path).name == 'templates.toml':
             raise ValueError('Select an individual fighters/<name>.toml file for editing; folder sync is separate')
         data = transfer.read(endpoint)
         if data is None:
@@ -170,7 +170,7 @@ class Session:
                 'sha256': transfer.digest(self.original), 'bytes': len(self.original),
                 'source': self.destination.label(),
                 'requires_ready': self.requires_ready(),
-                'fighters': sorted({owner for owner, _, _, _ in index(self.original) if owner != 'configs'}),
+                'fighters': sorted({owner for owner, _, _, _ in index(self.original) if owner != 'templates'}),
                 'preview': self.preview}
 
     def get(self, fighter, load_id):
@@ -189,11 +189,11 @@ class Session:
         validate_sequences(updated)
         folder = self.directory / secrets.token_hex(16)
         folder.mkdir(parents=True)
-        source = folder / (Path(self.destination.path).name if self.destination.path.endswith('.toml') else 'configs.toml')
+        source = folder / Path(self.destination.path).name
         source.write_bytes(updated)
         plan = transfer.FolderPlan(transfer.Endpoint('local', str(source)), self.destination, fighter,
             {source.name: updated}, {source.name: self.original},
-            f"Update only {fighter}: {len(changes['added'])} added, {len(changes['changed'])} changed, {len(changes['removed'])} deleted sections. Other fighters/universal settings preserved.")
+            f"Update only {fighter}: {len(changes['added'])} added, {len(changes['changed'])} changed, {len(changes['removed'])} deleted sections. Other fighters/templates preserved.")
         before = ''.join(d['text'] for d in current['sections'])
         after = ''.join(d['text'] for d in fighter_sections(updated, fighter))
         diff = ''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), fromfile=f'{fighter} / loaded', tofile=f'{fighter} / proposed'))

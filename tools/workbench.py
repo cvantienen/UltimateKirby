@@ -33,7 +33,7 @@ from workbench_history import History, ROOT, STATE, command
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
-DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist/configs.toml"
+DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist"
 
 HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
            "sync_sequences.py", "sequence_validation.py",
@@ -58,7 +58,7 @@ from workbench_broker import BrokerEditorPeer
 
 
 class LanClient:
-    """Explicit diagnostic session; fragment retries never repeat a request."""
+    """Explicit LAN session; fragment retries never repeat a request."""
     def __init__(self, *, offline_smoke=False):
         self.offline_smoke = offline_smoke
         self.lock = threading.Lock()
@@ -204,9 +204,9 @@ class LanClient:
             if isinstance(error, RuntimeError):
                 raise
             if isinstance(error, ConnectionRefusedError):
-                reason = 'LAN connection refused; check the address, port, transport and Training diagnostic server'
+                reason = 'LAN connection refused; check the address, port, transport and Training server'
             elif isinstance(error, TimeoutError):
-                reason = 'LAN request timed out; check the address, transport, firewall and Training diagnostic server'
+                reason = 'LAN request timed out; check the address, transport, firewall and Training server'
             elif isinstance(error, OSError):
                 reason = 'LAN network connection failed; check the address and network connectivity'
             else:
@@ -273,24 +273,21 @@ class Workbench:
         return command(argv, interactive=False) if self.noninteractive else command(argv)
 
 
-    def build_release(self, cache, *, diagnostic=False, backup=True):
-        """Build the selected mode and record output paths without duplicate snapshots."""
-        label, feature = tool_paths.release_mode(diagnostic=diagnostic)
+    def build_release(self, cache, *, backup=True):
+        """Build both standard plugins and record output paths without duplicate snapshots."""
+        label = 'Standard'
         argv = helper("build.py")
         if type(backup) is not bool:
             raise ValueError('Backup must be a boolean')
         if not backup:
             argv.append('--no-backup')
-        if feature:
-            argv.append("--" + feature)
         if cache:
             argv += ["--cargo-home", str(Path(cache).expanduser())]
         built_version = version()
         details = {"command": argv, "version": built_version, "build": label}
         def operation():
             result = self.execute(argv)
-            mode = {"diagnostic": True} if diagnostic else {}
-            folder = upload_switch.selected_source(built_version, **mode)
+            folder = upload_switch.selected_source(built_version)
             artifacts = [{"build": label, "source": str(path), "bytes": path.stat().st_size}
                          for path in sorted(folder.iterdir()) if path.is_file() and not path.is_symlink()]
             return {**result, "artifacts": artifacts}
@@ -301,9 +298,9 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, config_parts=None, diagnostic=False, backup=True):
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, backup=True):
         """Verify plugins first, then replace explicitly selected configuration files."""
-        label, feature = tool_paths.release_mode(diagnostic=diagnostic)
+        label = 'Standard'
         upload_switch.release_version(release)
         self.validate_release_targets(targets)
         if type(backup) is not bool:
@@ -313,8 +310,6 @@ class Workbench:
         failures = []
         for host, name in targets:
             argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name), '--target', name)
-            if feature:
-                argv.append("--" + feature)
             if verify:
                 argv.append('--verify-only')
             if not backup:
@@ -397,7 +392,7 @@ def main():
     parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
     parser.add_argument('--offline-smoke', action='store_true',
-                        help='allow local UI and Battle Logs playback only; block operations and device connections')
+                        help='allow local UI and Game Logger playback only; block operations and device connections')
     args = parser.parse_args()
     try:
         interface = 'history' if args.history else 'web'
@@ -407,21 +402,21 @@ def main():
         if args.project and args.state_dir == STATE and 'KIRBY_ASSIST_STATE_DIR' not in os.environ:
             state_dir = project.parent / (project.name + '-workbench-state')
         manifest = project / "Cargo.toml"
-        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/configs.toml").is_file():
+        if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/fighters").is_dir():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
         if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project):
             raise RuntimeError("Keep Workbench state and recovery backups outside the project")
         PROJECT_ROOT = ROOT = project
-        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist/configs.toml"
+        DEFAULT_FILE = project / "deployment/ultimate/kirby_assist"
         workbench_history.ROOT = project
         os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = str(project)
         os.environ["KIRBY_ASSIST_STATE_DIR"] = str(state_dir)
         workbench_history.STATE = state_dir
         workbench_history.TOOLS_DIR = TOOLS_DIR
         sources.ROOT = project
-        sources.SOURCE = DEFAULT_FILE
+        sources.SOURCE = DEFAULT_FILE / "templates.toml"
         upload_switch.PROJECT_ROOT = project
         upload_switch.DEFAULT_RELEASE_ROOT = project.parent
         import sequence_validation

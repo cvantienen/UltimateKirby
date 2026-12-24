@@ -1,8 +1,6 @@
 use super::*;
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Appearance {
     pub theme: u8,
     pub scale: u16,
@@ -94,29 +92,6 @@ impl Appearance {
         self
     }
 
-    pub fn parse(source: &str) -> Result<Self, String> {
-        Self::from_toml_value(source.parse::<toml::Value>().map_err(|e| e.to_string())?)
-    }
-
-    pub fn from_toml_value(value: toml::Value) -> Result<Self, String> {
-        let toml::Value::Table(mut fields) = value else { return Err("menu: expected a TOML table".into()) };
-        // Structured extensions remain data, never appearance controls.
-        fields.remove("show_help");
-        fields.retain(|key, value| matches!(key, "theme" | "scale" | "text_size" | "anchor"
-            | "offset_x" | "offset_y" | "opacity" | "width" | "height" | "position_x" | "position_y"
-            | "rounding") || (!value.is_table() && !value.is_array()));
-        let appearance: Self = toml::Value::Table(fields).try_into().map_err(|e: toml::de::Error| e.to_string())?;
-        Ok(appearance.validated())
-    }
-
-    pub fn to_toml_value(self) -> Result<toml::Value, String> {
-        toml::Value::try_from(self.validated()).map_err(|e| e.to_string())
-    }
-
-    pub fn to_toml(self) -> Result<String, String> {
-        toml::to_string_pretty(&self.validated()).map_err(|e| e.to_string())
-    }
-
     pub fn scheme(self) -> ThemeScheme {
         let rgb = |hex: u32| ((hex >> 16) as f32 / 255.0,
             ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0);
@@ -184,6 +159,15 @@ impl MenuSelection {
         self.training_categories_active && self.training_category == Self::APPEARANCE_CATEGORY
     }
 
+    pub fn sync_appearance(&mut self, appearance: Appearance) {
+        if self.appearance != appearance {
+            self.appearance = appearance;
+            self.previous_appearance = None;
+            self.appearance_status = None;
+            self.content_changed();
+        }
+    }
+
     pub fn appearance_panel(&self) -> RecipePanel {
         let mut appearance = self.appearance.validated();
         let mut panel = RecipePanel {
@@ -202,7 +186,7 @@ impl MenuSelection {
                     (format!("{title}: {value}"), PanelWidget::Choice { label: label.into(), value: value.into() })
                 }
                 12 | 13 => {
-                    let label = if row == 12 { "Restore defaults" } else { "Save appearance" };
+                    let label = if row == 12 { "Restore defaults" } else { "Undo appearance" };
                     (label.into(), PanelWidget::Action { label: label.into() })
                 }
                 _ => {
@@ -239,7 +223,14 @@ impl MenuSelection {
                 }
                 self.appearance_status = Some("Defaults restored".into());
             }
-            13 => self.appearance_save_requested = true,
+            13 => {
+                if let Some(old) = self.previous_appearance.take() {
+                    self.appearance = old;
+                    self.appearance_status = Some("Appearance restored".into());
+                } else {
+                    self.appearance_status = Some("Nothing to undo".into());
+                }
+            }
             _ => {}
         }
         self.content_changed();
@@ -283,7 +274,7 @@ impl MenuSelection {
         }
         if self.appearance != previous {
             self.previous_appearance = Some(previous);
-            self.appearance_status = Some("Unsaved appearance".into());
+            self.appearance_status = Some("Appearance · This session only".into());
         }
     }
 }

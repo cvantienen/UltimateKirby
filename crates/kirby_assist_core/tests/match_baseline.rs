@@ -15,7 +15,6 @@ thread_local! {
     static WORLD: RefCell<StableObjects<native::Object>> = const { RefCell::new(Vec::new()) };
     static TRAINING: Cell<bool> = const { Cell::new(false) };
     static READY: Cell<bool> = const { Cell::new(true) };
-    static RECORDED_SAMPLES: Cell<u32> = const { Cell::new(0) };
     static READS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     static REACTION_FRAMES: Cell<f32> = const { Cell::new(12.) };
     static INVALID_RESOURCES: Cell<bool> = const { Cell::new(false) };
@@ -453,16 +452,11 @@ mod game_reader {
     pub(crate) use super::native;
     pub mod recorder {
         pub fn enabled() -> bool { super::super::CAPTURE_ENABLED.with(|e| e.get()) }
-        pub fn observe(_: super::sampling::MatchSample, _: &[super::sampling::ObjectSample]) {
-            super::super::RECORDED_SAMPLES.with(|samples| samples.set(samples.get() + 1));
-        }
-        pub fn enrich(_: super::sampling::MatchSample, _: &[super::recording::QueryObservation], _: &[super::recording::ControllerObservation], _: super::recording::Coverage, geometry: &[super::recording::GeometryObservation], coverage: super::recording::GeometryCoverage) {
-            super::super::CAPTURED_GEOMETRY.with(|g| *g.borrow_mut() = (geometry.to_vec(), coverage));
-        }
-        pub fn result(_: super::recording::MatchResult) {}
-        pub fn end() {}
-        pub fn phase(_: bool) {}
-        pub fn ended() {}
+    }
+    pub fn capture_geometry() {
+        queries::finish(|details| {
+            super::CAPTURED_GEOMETRY.with(|g| *g.borrow_mut() = (details.geometry.to_vec(), details.geometry_coverage));
+        });
     }
     pub mod battle_capture {
         pub unsafe fn current(sample: &super::sampling::MatchSample) -> bool {
@@ -471,27 +465,27 @@ mod game_reader {
                 && sample.stage_id.is_some_and(|id| super::native::stage_id() == id)
         }
     }
-    #[path = "../../../src/game_reader/volume_layout.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/volume_layout.rs"]
     mod volume_layout;
-    #[path = "../../../src/game_reader/memory.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/memory.rs"]
     mod memory;
-    #[path = "../../../src/game_reader/native_volumes.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/native_volumes.rs"]
     mod native_volumes;
-    #[path = "../../../src/game_reader/objects.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/objects.rs"]
     pub mod objects;
-    #[path = "../../../src/game_reader/recording.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/recording.rs"]
     pub mod recording;
-    #[path = "../../../src/game_reader/frame_clock.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/frame_clock.rs"]
     mod native_clock;
     pub mod frame_clock {
         pub(crate) use super::native_clock::Clock;
         pub fn counter() -> Option<u32> { Some(77) }
     }
-    #[path = "../../../src/game_reader/reader.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/reader.rs"]
     pub mod reader;
-    #[path = "../../../src/game_reader/queries.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/queries.rs"]
     pub mod queries;
-    #[path = "../../../src/game_reader/articles.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/articles.rs"]
     pub mod articles;
     pub mod items {
         pub fn collect(ids: &mut Vec<u32>) -> Result<(), ()> {
@@ -500,7 +494,7 @@ mod game_reader {
             Ok(())
         }
     }
-    #[path = "../../../src/game_reader/sampling.rs"]
+    #[path = "../../../crates/game_reader/src/game_reader/sampling.rs"]
     pub mod sampling;
 }
 mod live {
@@ -728,7 +722,7 @@ fn battle_capture_records_opponent_damage_facts_without_policy_demand_and_reuses
         assert!(!reads.contains(&"kinetic_type"));
         assert_eq!(reads.iter().filter(|&&name| name == "clatter_time").count(), 1);
     });
-    game_reader::queries::finish(sample);
+    game_reader::capture_geometry();
     CAPTURED_GEOMETRY.with(|g| {
         let (details, coverage) = &*g.borrow();
         assert_eq!(details.iter().filter(|d| matches!(d.kind, 4 | 5)).count(), 4);
@@ -857,6 +851,25 @@ fn attack_commands_keep_order_and_source_ticks_and_cannot_cross_battles() {
 }
 
 #[test]
+fn a_command_burst_is_bounded_and_omissions_are_reported_once() {
+    use game_reader::{objects::{push_command, Command}, recording::Query};
+    let _lock = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
+    let command = Command { id: 1, generation: sample.generation, tick: Some(2), time: Instant::now(), dead_range: None };
+    for _ in 0..500 { push_command(command); }
+    game_reader::queries::capture_commands(&sample);
+    game_reader::queries::capture_commands(&sample);
+    game_reader::queries::observations(|queries, _, coverage| {
+        let commands = queries.iter().filter(|q| q.query == Query::AttackCommandSource as u16).count();
+        assert!(commands > 0 && coverage.query_dropped > 0);
+        assert_eq!(commands + coverage.query_dropped as usize, 500);
+    });
+}
+
+#[test]
 fn articles_are_discovered_without_an_attack_hook_and_deduplicated() {
     let _lock = TEST_LOCK.lock().unwrap();
     reset();
@@ -949,7 +962,7 @@ fn recorded_attacks_include_weapons_and_items_but_skip_a_changed_owner() {
         assert!(queries.iter().filter(|q| q.query == Query::AttackAttribute as u16)
             .all(|q| q.value == 0x123456789a));
     });
-    game_reader::queries::finish(sample);
+    game_reader::capture_geometry();
     CAPTURED_GEOMETRY.with(|g| {
         let data = g.borrow();
         let ids: Vec<_> = data.0.iter().filter(|g| g.kind == 1 && g.availability == 1)
@@ -1071,30 +1084,45 @@ fn unknown_situations_cannot_establish_combat_candidates_or_opponent_clocks() {
 
 #[test]
 fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_commands() {
-    let source = include_str!("../../../src/live.rs");
-    let mapper = source
-        .split("unsafe fn map_controls(")
-        .nth(1)
-        .unwrap()
-        .split("unsafe fn observe_commands(")
-        .next()
-        .unwrap();
+    let source = include_str!("../../../crates/game_reader/src/live.rs");
+    let mapper = source.split_once("unsafe fn map_controls(").unwrap().1
+        .split_once("\n}").unwrap().0;
     let sample = mapper.find("game::sample_mapper(").expect("missing mapper sample");
+    let base = mapper.find("baseline(index, sample.as_ref())").unwrap();
     let lease = mapper.find("game::SampleLease::install(sample)").expect("missing sample lease");
-    let poll = mapper.find("mapper::prepare_poll(").expect("missing input preparation");
-    assert!(sample < lease && lease < poll, "input preparation requires the current sample lease");
-    let commands = source
-        .split("unsafe fn observe_commands(")
-        .nth(1)
-        .unwrap()
-        .split("unsafe fn observe_master_presence(")
-        .next()
-        .unwrap();
-    assert!(!commands.contains("install_mapper_if_ready();"));
-    assert!(source.split("fn diagnose_passive_hook_on_nro(").nth(1).unwrap()
-        .contains("install_mapper_if_ready();"));
-    assert!(!commands.contains("RUNTIME_ENABLED"));
-    assert!(!commands.contains("observation::observe_fighter"));
+    let assist = mapper.find("assist(index, report.cast(), mapped.cast(), &base").unwrap();
+    assert!(sample < base && base < lease && lease < assist);
+    let commands = source.split_once("unsafe fn observe_commands(").unwrap().1
+        .split_once("\n}").unwrap().0;
+    for forbidden in ["sample_mapper(", "SampleLease::install", "observation::collect(", "install_hooks!", "RUNTIME_ENABLED"] {
+        assert!(!commands.contains(forbidden), "command hook must not use {forbidden}");
+    }
+    let common = source.split_once("fn common(").unwrap().1;
+    assert!(common.find("ONCE.swap(true").unwrap()
+        < common.find("install_hooks!(observe_commands, map_controls)").unwrap());
+}
+
+#[test]
+fn copied_baseline_keeps_capture_age_and_expires_across_collection() {
+    let reader = include_str!("../../../crates/game_reader/src/live.rs");
+    assert!(reader.contains("b.age_us = s.captured.elapsed().as_micros() as u64"));
+    let client = include_str!("../../../src/reader_client.rs");
+    let lease = client.split_once("impl Lease {").unwrap().1;
+    assert!(lease.contains("now.checked_sub(Duration::from_micros(b.age_us))"));
+    assert!(lease.contains("VALID.set(b.sampled == 1)"));
+    let drop = lease.split_once("impl Drop for Lease").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(drop.contains("FRAME.set(None)") && drop.contains("invalidate()"));
+    let complete = client.split_once("fn complete()").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(complete.contains("VALID.get()") && complete.contains("t.elapsed() <= ")
+        && complete.contains("SNAPSHOT_LIFETIME"));
+    assert!(client.contains("complete().then(|| read(&b, time))"));
+    let evaluate = include_str!("../../../src/live/evaluate.rs");
+    let current = evaluate.find("game::with_current(").unwrap();
+    let collect = evaluate.find("game::call(api::COLLECT, &request)").unwrap();
+    let recheck = evaluate.find("result.filter(|_| game::complete())").unwrap();
+    let use_response = evaluate.find("response.floor_history").unwrap();
+    assert!(current < collect && collect < recheck && recheck < use_response);
+    assert!(evaluate[recheck..use_response].contains("game::invalidate()"));
 }
 
 #[test]
@@ -1123,7 +1151,7 @@ fn stale_baseline_does_not_read_memory_and_nonbaseline_keys_stay_in_acquisition(
 
 #[test]
 fn decision_modules_only_consume_copied_facts() {
-    let source = include_str!("../../../src/game_reader/acquisition/decisions.rs");
+    let source = include_str!("../../../src/live/evaluate/decisions.rs");
     assert!(!source.contains("game::"));
     assert!(!source.contains("unsafe fn"));
     assert!(!source.contains("crate::game_reader"));
@@ -1627,11 +1655,10 @@ fn baseline_captures_resources_contact_permissions_stocks_and_stage_without_repe
 }
 
 #[test]
-fn reader_capture_survives_unavailable_recording_storage() {
+fn reader_capture_survives_disconnected_transport() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
-    RECORDED_SAMPLES.with(|samples| samples.set(0));
     let mut controller = live::controller::Controller { connected: 1 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
     let sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
@@ -1647,7 +1674,6 @@ fn reader_capture_survives_unavailable_recording_storage() {
         assert_eq!(reads.iter().filter(|read| **read == "stock_count").count(), 2);
     });
     assert!(unsafe { game_reader::reader::capture_current(&sample, 0) });
-    assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
     {
         let _lease = game_reader::reader::SampleLease::install(Some(sample));
         let fresh = unsafe { sample_mapper(wrapper, 0) }.unwrap();
@@ -1660,14 +1686,13 @@ fn reader_capture_survives_unavailable_recording_storage() {
     let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     assert_eq!(next.generation, sample.generation);
     assert!(next.update > sample.update);
-    assert_eq!(RECORDED_SAMPLES.with(|samples| samples.get()), 0);
     READY.with(|ready| ready.set(false));
     assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
     assert!(game_reader::reader::packet_fence().is_none());
 }
 
 #[test]
-fn object_capture_requires_demand_and_keeps_remembered_identities_without_storage() {
+fn object_capture_requires_demand_and_keeps_remembered_identities() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(false));
@@ -1869,7 +1894,7 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
                 game_reader::queries::joint_position(object, joint, &local, &mut world, true);
             }
         }
-        game_reader::queries::finish(sample);
+        game_reader::capture_geometry();
         CAPTURED_GEOMETRY.with(|g| {
             let (details, coverage) = &*g.borrow();
             assert_eq!(details.len(), 262);
@@ -1883,7 +1908,7 @@ fn existing_geometry_reads_are_deduplicated_bounded_and_reset_per_lease() {
         });
     }
     let _lease = game_reader::reader::SampleLease::install(Some(sample));
-    game_reader::queries::finish(sample);
+    game_reader::capture_geometry();
     CAPTURED_GEOMETRY.with(|g| {
         assert!(g.borrow().0.is_empty());
         assert_eq!(g.borrow().1.dropped, 0);
@@ -1895,19 +1920,16 @@ fn recording_only_disconnect_and_post_delivery_details() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();
     CAPTURE_ENABLED.with(|enabled| enabled.set(true));
-    RECORDED_SAMPLES.with(|n| n.set(0));
     let mut controller = live::controller::Controller { connected: 0 };
     let wrapper = (&mut controller as *mut live::controller::Controller).cast();
     assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
     assert!(game_reader::reader::packet_fence().is_none());
-    assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 0);
     controller.connected = 1;
     assert_eq!(controller.connected, 1);
     let mut sample = unsafe { sample_mapper(wrapper, 0) }.unwrap();
     // Exercise a round previously skipped by the match context sampler.
     sample.update = 5;
     assert_eq!(sample.fighter(2, sample.captured).unwrap().stocks, Some(2));
-    assert_eq!(RECORDED_SAMPLES.with(|n| n.get()), 0);
     let _lease = game_reader::reader::SampleLease::install(Some(sample));
     unsafe { game_reader::queries::capture_recording_details(&sample); }
     use game_reader::recording::Query;
@@ -2181,8 +2203,7 @@ fn recorder_details_cover_larger_rosters_without_losing_base_fighters() {
     }.unwrap();
     assert_eq!(sample.fighters.iter().flatten().count(), 5);
     let mut visited = Vec::new();
-    let mut buffer = recording::Recording::new(1024 * 1024).unwrap();
-    buffer.begin_at(sample.generation, sample.captured).unwrap();
+    let mut buffer = Vec::new();
     for batch in 0..3 {
         sample.update = 1 + batch;
         sample.captured = Instant::now();
@@ -2196,9 +2217,8 @@ fn recorder_details_cover_larger_rosters_without_losing_base_fighters() {
             assert_eq!(coverage.scope & 4, 4);
             assert!(queries.iter().all(|query| query.update == sample.update));
             // Send the actual observation slice through the production wire validator.
-            assert_eq!(buffer.append(&sample).unwrap(), recording::AppendOutcome::Recorded);
-            assert_eq!(buffer.attach_observations(sample.generation, sample.update, queries, &[], coverage).unwrap(),
-                recording::AppendOutcome::Recorded);
+            recording::encode(&mut buffer, &sample, batch as u32, false, &[],
+                recording::Details { queries, coverage, ..Default::default() }).unwrap();
             visited.extend(ids);
         });
         assert_eq!(sample.fighters.iter().flatten().count(), 5);

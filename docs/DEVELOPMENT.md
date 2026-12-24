@@ -5,24 +5,18 @@ Kirby Assist uses copied native observations to decide which controller inputs t
 ## Runtime flow
 
 ```text
-startup catalog → admit local controller and session → collect native facts
-→ evaluate policies → choose one input owner → overlay physical input
-→ call the native mapper → restore physical input → reconcile delivery
+Game Reader: native battle hooks → copied observations → optional TCP stream
+Kirby Assist: validate observations → evaluate policies → choose one input owner
+→ overlay physical input → call the native mapper → restore input → reconcile delivery
 ```
 
-The mapper reads the roster and validates the selected controller. Command callbacks report scene presence and can feed the recorder. `src/game_reader/reader.rs` owns baseline acquisition, callback-local snapshot reuse, and selected-controller publication. Recorder and assistance reuse the same fighter facts when their callback or verified tick matches; their update counters still identify separate observations, not guaranteed simulation frames.
-
-Reader publication and recorder acquisition state are callback-thread-local. Other threads cannot read or invalidate that state; the save worker receives copied recordings and atomic lifecycle signals only. Each admitted observation lazily copies its own spatial facts once, sharing them across collectors without querying inactive features or carrying values into another observation. Native reads can re-enter hooks. Copy facts into local contexts, release shared state before native calls, and revalidate identity, scene, and configuration before publishing.
+The reader starts on independently of TCP. The network worker handles copied data, never native game pointers. Revalidate scene, identity and freshness before applying a proposal. Missing or stale observations must not authorize assistance.
 
 | Responsibility | Source |
 | --- | --- |
-| Hooks, callback admission, and mapper transaction | `src/live.rs` and `src/live/mapper.rs` |
+| Native battle hooks, observation capture and TCP (`libgame_reader.nro`) | `crates/game_reader/` |
+| Policy integration, menu and controller overlays (`libkirby_assist.nro`) | Root crate, `src/live/` |
 | Proposal selection, physical overlay, and delivery receipts | `src/live/mapper/{proposals,overlay,delivery}.rs` |
-| Native controller layout and restoration | `src/game_reader/controller.rs` |
-| Native reads and copied observations | `src/game_reader/` |
-| Recording buffers and wire encoding | `src/game_reader/{recording,recording_encoding}.rs` |
-| Observation assembly and lazy shared spatial facts | `src/game_reader/acquisition/{snapshot,collection}.rs` |
-| Battle update order and cross-feature gates | `src/game_reader/acquisition/decisions.rs` → `evaluate` |
 | Fighter-specific observation adapters, policy state and proposals | Core `fighters/{kirby,lucina,game_and_watch}.rs` → `Runtime` |
 | Shield timing, manual handback and guard input | Core `assistance/autopilot_guard.rs` → `Runtime::sample_guard` |
 | Ledge-trump movement, cancellation and current proposal | Core `assistance/ledge_trump.rs` → `LedgeTrump` |
@@ -31,8 +25,7 @@ Reader publication and recorder acquisition state are callback-thread-local. Oth
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
 | Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/persistence.rs` |
 | Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
-| File worker and appearance preferences | `src/live/settings_menu/{save,preferences}.rs` |
-| [Skyline diagnostics](DIAGNOSTICS.md) and trace storage | `src/live/diagnostic.rs` and core `shared/reliability.rs` |
+| Fighter file saves | `src/live/settings_menu/save.rs` |
 | Fighter IDs, section boundaries and independent TOML validation | `tools/sequences/sequence_sources.py` |
 | Draft editing, transfer previews and confirmed writes | `tools/sequences/{fighter_editor,sequence_transfer}.py` |
 | Workbench and maintenance tools | `tools/workbench.py`, `tools/workbench_app/`, `tools/workbench_ui/` and `tools/maintenance/` |
@@ -49,7 +42,7 @@ Keep native status ownership in `data/fighter_states.tsv` and read-only ground m
 
 `recipe_buttons!` in `shared/input/native_input.rs` defines the gameplay button order, HID conversion, saved chord tokens and editor labels together. Keep menu-only controls outside that list. In `settings_menu.rs`, `menu_rows!` lists assists in display order; preserve their explicit IDs when reordering.
 
-Import policies from `kirby_assist_core::assistance`, including `assistance::controller` and `assistance::survival`. Use `config::document` for the shared configuration file. The former `policies`, `shared::{controller, survival}` and `central_config` re-exports have been removed.
+Import policies from `kirby_assist_core::assistance`, including `assistance::controller` and `assistance::survival`. Only fighter documents and optional templates are deployable; gameplay defaults are compiled in. The former `policies`, `shared::{controller, survival}` and `central_config` re-exports have been removed.
 
 `assistance/controller.rs` owns admission, ranking and delivered-sequence protection. `fighters::capabilities` is the registry for specialized policies. Keep fighter-specific decisions in `fighters/`, with per-fighter switches in `data/fighter_settings.tsv`. Resolve tuning from the current fighter only. Held L modes block fresh offensive reactions. Spacing and Turbo yield to deliberate manual actions except for release obligations. Only safety, imminent grab avoidance or invalidation may end delivered playback early. A queued proposal is not proof of delivery.
 
@@ -81,7 +74,9 @@ A callback need not equal a simulation frame. Keep deadlines and freshness disti
 
 ## Verification
 
-Run `cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml -- --format terse` to see progress by binary. To isolate a slow suite, add `--test live_menu` before `--` and `--test-threads=1` after it, replacing `live_menu` with the affected suite. `battle_recorder` owns the recorder loss tests; `menu_render` imports production recorder status without running those tests again.
+For quick iteration, select `--test policy`, `--test delivery`, or `--test catalog`. Filter by the original module name, e.g. `cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test policy punish_grab_handoff::`. These targets share stateless fixtures; keep native stubs and allocator-sensitive tests isolated.
+
+Run `cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml -- --format terse` for the full suite. Use `cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --no-run --timings` to separate build time from test execution. Profile Game Logger with `python3 -m pytest -q tools/tests/workbench/test_workbench_battle.py --durations=5`.
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
@@ -89,12 +84,8 @@ cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib s
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib settings_menu
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test live_menu
 cargo skyline check
-RUSTFLAGS='-Z unstable-options --cfg skyline_std_v3' cargo +skyline-v3 check --offline --lib \
-  --features diagnostic -Zbuild-std=std,panic_abort -Zunstable-options -Zjson-target-spec \
-  --target "$HOME/.cargo/skyline/aarch64-skyline-switch.json"
+(cd crates/game_reader && cargo skyline check)
 ```
-
-Run the Standard check first to create the target file. The installed Skyline check command does not accept features, so the Diagnostic check invokes Cargo directly.
 
 Sequence syntax lives in `sequence_config/parser/actions.rs`; host migration uses `parser/legacy.rs`, while live saves use `toml_format/persist.rs`. Recording writers are generated from `tools/workbench_app/recording_sections.tsv`. Construct the corresponding named row and call `.write()`; the schema determines byte order, not the order of fields in the initializer.
 
@@ -111,3 +102,7 @@ python3 tools/maintenance/update_fighter_docs.py --check
 ```
 
 The fighter generator needs Python 3.11+ and reads the registered TOML files and canonical stats. Rebuild the reference tables and the standalone syntax sheet by omitting `--check`. Keep authored fighter notes outside the generated roster markers. Publish only reviewed changes and request external uploads or pushes separately.
+
+## Reader boundary
+
+`crates/game_reader/src/` owns native hooks, scene sampling, controller snapshots, and TCP. `src/reader_client.rs` exchanges bounded messages with it. `src/live/evaluate/` evaluates facts; `src/live/controller.rs` edits only a temporary input report. The v2 contract is in `crates/kirby_assist_core/src/bridge/`. Only the assist build embeds the fighter database. The reader feature requests motion windows, grab facts and current reach through a registered process-local provider. Never mix ABI versions.

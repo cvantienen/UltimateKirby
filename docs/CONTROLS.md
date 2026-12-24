@@ -1,6 +1,6 @@
 # Controls and editor
 
-Use the physical local controller selected by `player_index`. Its default is `0`.
+Use the first physical local controller (compiled index `0`).
 
 | Input | Action |
 | --- | --- |
@@ -13,7 +13,9 @@ Use the physical local controller selected by `player_index`. Its default is `0`
 | **X/Y, D-pad, L3/R3** without navigation | Use the saved fighter-specific button assignment |
 | **Plus + Minus** | Hold for 0.35 seconds, then release for at least 0.15 seconds. You can disable assistance in battle and re-enable it outside battle |
 
-The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, and **Battle logs**. Menu navigation reserves its inputs through release.
+The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, and **Telemetry**. Menu navigation reserves its inputs through release.
+
+On **Telemetry**, open Actions with **L + R3**, select **Toggle Native Reader** or **Toggle TCP telemetry** and confirm with **L + R3**. The reader starts on. The TCP action appears only while the reader is enabled. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
 
 ## Edit and save a recipe
 
@@ -29,9 +31,9 @@ Editing, saving, and deleting are available wherever the local menu is available
 
 ## Controller layouts
 
-Use `control_layout = "default"`. Set A to Attack, B to Special, R and Y to Grab, ZR to Shield, and X and ZL to Jump. Reserve L for assists and menu navigation.
+Match the compiled default layout in Smash. Set A to Attack, B to Special, R and Y to Grab, ZR to Shield, and X and ZL to Jump. Reserve L for assists and menu navigation.
 
-Keep Tap Jump off when practicing directional recipes. Kirby's forward-facing attack-cancel Bair and physical C-stick tilt correction use **C-stick Tilt Attack**. Set `auto_turn_tilts_c_stick_tilt_mapping = true` only when your C-stick uses that layout. The plugin translates assisted inputs and lets Smash apply your saved mapping.
+Keep Tap Jump off when practicing directional recipes. Kirby's forward-facing attack-cancel Bair and physical C-stick tilt correction use **C-stick Tilt Attack**. The plugin translates assisted inputs and lets Smash apply your saved mapping.
 
 Fighter-specific assignment slots are **X**, **Y**, **L3**, **R3**, and the four **D-pad** directions. Trigger buttons keep their native roles. The built-in picker offers **Default**, **Ledge trump**, **L mode swap**, and **Counter** where supported. Existing compatible `ledge_assist`, `turbo_teabag`, and `counter_toggle` assignments still load. For a short hop, use a recipe such as `actions = "short_hop:1"`. [Assignment syntax](SEQUENCE_SYNTAX_CHEATSHEET.md#button-assignments-and-templates)
 
@@ -41,7 +43,7 @@ In Training, **ZL + Up/Down** passes through while held. **Plus**, **B + Up/Down
 
 ## Fighter settings and appearance
 
-Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. **Save appearance** updates only `[menu]` in the central TOML. [Settings reference](SETTINGS_REFERENCE.md)
+Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. Appearance changes apply only to this session. [Settings reference](SETTINGS_REFERENCE.md)
 
 
-The **Assistance** page groups universal reactions, defense, held modes, survival and manual tools before **Fighter specific**. The selected row shows whether a value is inherited, overridden, unsaved or session-only. Kirby’s **Combo follow-ups** gates the two individual fighter switches. **Battle logs → Assist decisions** shows the current reservation, manual pauses and competing assists by name. Enabled means eligible, not necessarily running.
+The **Assistance** page groups universal reactions, defense, held modes, survival and manual tools before **Fighter specific**. The selected row shows whether a value is inherited, overridden, unsaved or session-only. Kirby’s **Combo follow-ups** gates the two individual fighter switches. **Telemetry → Assist decisions** shows the current reservation, manual pauses and competing assists by name. Enabled means eligible, not necessarily running.

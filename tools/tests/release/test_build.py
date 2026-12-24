@@ -2,6 +2,9 @@
 import contextlib
 import hashlib
 import io
+import json
+import pytest
+import upload_switch
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,10 +22,10 @@ class BuildTests(unittest.TestCase):
 
 
     def test_source_backup_excludes_private_files_without_reading_them(self):
-        private = ["deployment/ultimate/kirby_assist/configs.toml", "deployment/ultimate/kirby_assist/fighters/kirby.toml", "deployment/ultimate/kirby_assist/menu.json", ".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
+        private = ["session.kbtm", "frame-12.bin", "deployment/ultimate/kirby_assist/configs.toml", "deployment/ultimate/kirby_assist/fighters/kirby.toml", "deployment/ultimate/kirby_assist/menu.json", ".cargo-home/config.toml", ".venv/token.txt", "venv/token.txt", ".kilo/session.json",
                    ".cargo/credentials.toml", ".env", ".env.local", "nested/credentials.toml",
                    ".netrc", "private.key", "certificate.p12", "tools/ui/node_modules/package/index.js",
-                   ".diagnostic-backups/switch2-before-diagnostic.nro"]
+                   ".plugin-backups/switch2-before.bin"]
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temporary:
             root = Path(temporary) / "project"
             root.mkdir()
@@ -89,9 +92,11 @@ class BuildTests(unittest.TestCase):
             with patch.object(builder, 'ROOT', root):
                 builder.copy_deployment(output)
                 deployed = output / 'ultimate/kirby_assist'
-                self.assertEqual((deployed / 'configs.toml').read_bytes(), (source / 'configs.toml').read_bytes())
+                self.assertFalse((deployed / 'configs.toml').exists())
+                (source / 'templates.toml').write_bytes(b'[template.jump]\nactions="short_hop:2"\n')
+                builder.copy_deployment(output)
                 self.assertEqual({p.relative_to(deployed).as_posix() for p in deployed.rglob('*') if p.is_file()},
-                                 {'configs.toml', 'fighters/kirby.toml'})
+                                 {'templates.toml', 'fighters/kirby.toml'})
                 (source / 'fighters/kirby.toml').unlink()
                 (source / 'fighters/kirby.toml').symlink_to(source / 'configs.toml')
                 with self.assertRaisesRegex(RuntimeError, 'regular file'):
@@ -103,8 +108,8 @@ class BuildTests(unittest.TestCase):
             root = Path(directory)
             source = root / 'deployment/ultimate/kirby_assist'
             (source / 'fighters').mkdir(parents=True)
-            invalid = b'[settings]\nnot_a_tuning_key=true\n'
-            (source / 'configs.toml').write_bytes(invalid)
+            invalid = b'[kirby.settings]\nnot_a_tuning_key=true\n'
+            (source / 'fighters/kirby.toml').write_bytes(invalid)
             output = root / 'output'
             with patch.object(builder, 'ROOT', root), \
                     patch.object(sequence_validation, 'validate_semantics', RUNTIME_VALIDATOR), \
@@ -145,94 +150,6 @@ class BuildTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 builder.parse_options(args)
 
-    def test_diagnostic_package_is_isolated_with_same_binary_metadata(self):
-        import json
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-            root = Path(directory)
-            standard = root / "releases/Standard/keep.txt"
-            standard.parent.mkdir(parents=True)
-            standard.write_bytes(b"standard")
-            binary = root / "target/diagnostic/aarch64-skyline-switch/release/libkirby_assist.nro"
-            binary.parent.mkdir(parents=True)
-            binary.write_bytes(nro_fixture(b"diagnostic"))
-            with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
-                    patch.object(builder, "read_release_summary", return_value=b"description"), \
-                    patch.object(builder, "copy_deployment"), \
-                    patch.object(builder.subprocess, "run") as run:
-                output = builder.build_standard({}, diagnostic=True, destination=root / "external")
-            self.assertEqual(run.call_args.args[0], ["cargo", "skyline", "build", "--release", "--features",
-                             "diagnostic"])
-            self.assertEqual(run.call_args.kwargs["env"]["CARGO_TARGET_DIR"],
-                             str(root / "target/diagnostic"))
-            self.assertEqual(output.name, "Diagnostic")
-            self.assertEqual(standard.read_bytes(), b"standard")
-            metadata = json.loads((output / "VALIDATION.json").read_text())
-            import upload_switch
-            upload_switch.verify_diagnostic_metadata(output / "VALIDATION.json")
-            self.assertEqual(metadata["build"], "Diagnostic")
-            self.assertTrue(metadata["startup_install_enabled"])
-            self.assertEqual(metadata["diagnostic_mode"], "skyline-logging")
-            self.assertTrue(metadata["shared_runtime"])
-            for field in ("gui_available", "recorder_available", "persistent_workers_available"):
-                self.assertTrue(metadata[field])
-            for field in ("attack_source_tracking_enabled", "gui_enabled", "recorder_enabled", "persistent_workers_enabled"):
-                self.assertTrue(metadata[field])
-            self.assertTrue(metadata["explicit_plugin_logging"])
-            self.assertFalse(metadata["training_live_analysis"])
-            self.assertIn("cargo skyline listen --ip", (output / "INSTALL.txt").read_text())
-            summary = (output / builder.RELEASE_SUMMARY_NAME).read_bytes()
-            import upload_switch
-            upload_switch.verify_standard_summary(summary, diagnostic=True)
-            with self.assertRaises(RuntimeError):
-                upload_switch.verify_standard_summary(summary)
-
-
-    def test_diagnostic_main_replaces_shared_source_and_preserves_standard(self):
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            root = base / 'project'
-            root.mkdir()
-            (root / 'Cargo.toml').write_text('fixture')
-            latest = base / f'Latestbuild-{builder.RELEASE_VERSION}'
-            (latest / 'Standard').mkdir(parents=True)
-            (latest / 'Standard/keep.txt').write_bytes(b'preserve')
-            source = latest / f'kirby_assist-{builder.RELEASE_VERSION}-source.zip'
-            source.write_bytes(b'old')
-            def fake_build(env, *, diagnostic, destination):
-                self.assertTrue(diagnostic)
-                output = destination / 'Diagnostic'
-                output.mkdir()
-                (output / 'libkirby_assist.nro').write_bytes(b'diagnostic')
-                return output
-            with patch.object(builder, 'ROOT', root), \
-                 patch.object(builder, 'parse_options', return_value=builder.parse_options(['--diagnostic'])), \
-                 patch.object(builder, 'build_standard', side_effect=fake_build), \
-                 contextlib.redirect_stdout(io.StringIO()):
-                builder.main()
-            self.assertEqual((latest / 'Standard/keep.txt').read_bytes(), b'preserve')
-            self.assertEqual((latest / 'Diagnostic/libkirby_assist.nro').read_bytes(), b'diagnostic')
-            self.assertEqual(list(latest.glob('*.zip')), [source])
-            with zipfile.ZipFile(source) as archive:
-                self.assertEqual(archive.read('project/Cargo.toml'), b'fixture')
-
-
-    def test_only_canonical_diagnostic_flag_is_supported(self):
-        import upload_switch
-        import upload_all_switches
-        for parser, prefix in ((builder.parse_options, []),
-                               (upload_switch.parse_options, ["192.168.1.142", "-v", "1.7.6"]),
-                               (upload_all_switches.parse_options, ["-v", "1.7.6"])):
-            self.assertFalse(parser(prefix).diagnostic)
-            self.assertTrue(parser(prefix + ["--diagnostic"]).diagnostic)
-            for flag in ("--diagnostic-no-startup", "--diagnostic-retained-live", "--diagnostic-config-only", "--diagnostic-menu"):
-                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                    parser(prefix + [flag])
-        with self.assertRaises(ValueError):
-            builder.tool_paths.release_mode(diagnostic="true")
-        with patch.object(builder.subprocess, "run") as run:
-            builder.upload_built_release(diagnostic=True)
-        self.assertEqual(run.call_args.args[0][-1], "--diagnostic")
-
     def test_partial_publish_restores_previous_plugin_and_archive(self):
         with tempfile.TemporaryDirectory() as folder:
             staged, latest = Path(folder) / "staged", Path(folder) / "latest"
@@ -269,28 +186,6 @@ class BuildTests(unittest.TestCase):
                 patch.object(builder.Path, "home", return_value=Path(directory)):
             with self.assertRaisesRegex(RuntimeError, "Cargo was not found"):
                 builder.cargo_command({"PATH": ""})
-
-    def test_standard_package_is_external_without_release_zip(self):
-        import json
-        from types import SimpleNamespace
-        config = b"tech_debug = true\nplayer_index = 0\n"
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-            root = Path(directory)
-            binary = root / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
-            binary.parent.mkdir(parents=True)
-            binary.write_bytes(nro_fixture())
-            with patch.object(builder, "ROOT", root), patch.object(builder, "cargo_command", return_value=("cargo", {})), \
-                    patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
-                    patch.object(builder, "copy_deployment"), \
-                    patch.object(builder.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
-                output = builder.build_standard({}, destination=root / "external")
-            run.assert_called_once_with(["cargo", "skyline", "build", "--release"], cwd=root, env={"CARGO_TARGET_DIR": str(root / "target")}, check=True)
-            self.assertEqual(output.name, "Standard")
-            self.assertFalse((root / "releases").exists())
-            self.assertEqual((output / "libkirby_assist.nro").read_bytes(), nro_fixture())
-            metadata = json.loads((output / "VALIDATION.json").read_text())
-            self.assertEqual(metadata["build"], "Standard")
-            self.assertTrue(metadata["explicit_plugin_logging"])
 
     def test_upload_flag_runs_the_fixed_versioned_uploader_command(self):
         with patch.object(builder.subprocess, "run") as run:
@@ -357,22 +252,54 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_standard_uses_configured_target_directory_and_never_packages_default_artifact(tmp_path):
-    default = tmp_path / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
-    default.parent.mkdir(parents=True)
-    default.write_bytes(nro_fixture(b"stale"))
-
+@pytest.mark.parametrize("custom", [False, True])
+def test_standard_compiles_and_verifies_both_crates(tmp_path, custom):
+    names = ("libkirby_assist.nro", "libgame_reader.nro")
+    crates = [tmp_path, tmp_path / "crates/game_reader"]
+    calls = []
     def cargo(command, *, cwd, env, check):
-        assert check and cwd == tmp_path
-        assert Path(env["CARGO_TARGET_DIR"]) == tmp_path / "alternate"
-        binary = Path(env["CARGO_TARGET_DIR"]) / "aarch64-skyline-switch/release/libkirby_assist.nro"
-        binary.parent.mkdir(parents=True)
-        binary.write_bytes(nro_fixture(b"current"))
+        assert check and command == ["cargo", "skyline", "build", "--release"]
+        assert cwd == crates[len(calls)]
+        target = tmp_path / "alternate" if custom else cwd / "target"
+        assert Path(env["CARGO_TARGET_DIR"]) == target
+        name = names[len(calls)]
+        calls.append(cwd)
+        binary = target / "aarch64-skyline-switch/release" / name
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_bytes(nro_fixture(name.encode()))
 
+    env = {"CARGO_TARGET_DIR": "alternate"} if custom else {}
     with patch.object(builder, "ROOT", tmp_path), \
-         patch.object(builder, "cargo_command", return_value=("cargo", {"CARGO_TARGET_DIR": "alternate"})), \
-         patch.object(builder, "standard_release_summary", return_value=b"fixture"), \
+         patch.object(builder, "cargo_command", return_value=("cargo", env)), \
+         patch.object(builder, "read_release_summary", return_value=b"fixture"), \
          patch.object(builder, "copy_deployment"), \
          patch.object(builder.subprocess, "run", side_effect=cargo):
         output = builder.build_standard({}, destination=tmp_path / "external")
-    assert (output / "libkirby_assist.nro").read_bytes() == nro_fixture(b"current")
+    assert calls == crates
+    assert output == tmp_path / "external/Standard"
+    metadata = json.loads((output / "VALIDATION.json").read_text())
+    assert metadata["plugins"] == {name: hashlib.sha256(nro_fixture(name.encode())).hexdigest() for name in names}
+    assert [path.name for path, _ in upload_switch.upload_payloads(output, builder.RELEASE_VERSION)] == list(names)
+
+
+def test_missing_reader_cannot_publish_stale_pair(tmp_path):
+    output = tmp_path / "external/Standard"
+    output.mkdir(parents=True)
+    old = output / "libkirby_assist.nro"
+    old.write_bytes(b"previous")
+    reader = tmp_path / "crates/game_reader/target/aarch64-skyline-switch/release/libgame_reader.nro"
+    reader.parent.mkdir(parents=True)
+    reader.write_bytes(nro_fixture(b"stale"))
+    def cargo(command, *, cwd, env, check):
+        if cwd == tmp_path:
+            artifact = tmp_path / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
+            artifact.parent.mkdir(parents=True, exist_ok=True)
+            artifact.write_bytes(nro_fixture())
+    with patch.object(builder, "ROOT", tmp_path), \
+         patch.object(builder, "cargo_command", return_value=("cargo", {})), \
+         patch.object(builder, "read_release_summary", return_value=b"fixture"), \
+         patch.object(builder.subprocess, "run", side_effect=cargo), \
+         pytest.raises(RuntimeError, match="libgame_reader.nro"):
+        builder.build_standard({}, destination=output.parent)
+    assert old.read_bytes() == b"previous"
+    assert reader.read_bytes() == nro_fixture(b"stale")

@@ -6,7 +6,7 @@ use kirby_assist_core::shared::native_input::ButtonTrace;
 
 use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
 
-#[path = "../../../src/game_reader/controller.rs"]
+#[path = "../../../src/live/controller.rs"]
 mod controller;
 
 #[repr(C)]
@@ -51,9 +51,9 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let lifecycle = include_str!("../../../src/live/state.rs");
     let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
-    let snapshot = include_str!("../../../src/game_reader/acquisition/snapshot.rs");
-    let sampling = include_str!("../../../src/game_reader/acquisition/decisions.rs");
-    let collection = include_str!("../../../src/game_reader/acquisition/collection.rs");
+    let snapshot = include_str!("../../../src/live/evaluate/snapshot.rs");
+    let sampling = include_str!("../../../src/live/evaluate/decisions.rs");
+    let collection = include_str!("../../../crates/game_reader/src/game_reader/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
     assert!(mapper.contains("let modes = state.held_modes();"));
@@ -76,21 +76,21 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
 
 #[test]
 fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets() {
-    let live = include_str!("../../../src/live.rs");
-    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
-        .split("// Exported ControlModule symbol").next().unwrap();
-    let capture = include_str!("../../../src/game_reader/controller_capture.rs");
+    let map = reader_function("unsafe fn map_controls(");
+    let capture = include_str!("../../../crates/game_reader/src/game_reader/controller_capture.rs");
     let lease = capture.split("impl Drop for RecordingLease").nth(1).unwrap();
-    assert!(map.find("controller_capture::begin").unwrap() < map.find("passive_execution()").unwrap());
-    assert!(map.find("controller_capture::begin").unwrap() < map.find("game::sample_mapper").unwrap());
-    let active = map.split("let native_elapsed;").nth(1).unwrap();
-    let acquisition = active.split("let _sample_lease").next().unwrap();
-    assert!(acquisition.find("RUNTIME_ENABLED.load(Ordering::Acquire)").unwrap()
-        < acquisition.find("game::sample_mapper").unwrap());
-    assert!(acquisition.contains("config.controls.enabled"));
-    assert_eq!(active.matches("original!()").count(), 1);
-    assert!(active.find("mapper::prepare_poll").unwrap() < active.find("original!()").unwrap());
-    assert!(active.find("original!()").unwrap() < active.find("poll.finish").unwrap());
+    let begin = map.find("recording.then(|| game::controller_capture::begin").unwrap();
+    assert!(begin < map.find("ASSIST.get()").unwrap());
+    assert!(begin < map.find("game::sample_mapper").unwrap());
+    assert!(map.find("invoke(ctx);").unwrap() < map.find("capture.filter(").unwrap());
+    let live = include_str!("../../../src/live.rs");
+    let active = live.split_once("game::Lease::enter(*base)").unwrap().1.split_once("\n}").unwrap().0;
+    let prepare = active.find("mapper::prepare_poll").unwrap();
+    assert!(active[..prepare].contains("game::complete() && !passive_execution() && RUNTIME_ENABLED.load"));
+    assert!(live.contains("LIVE_EXECUTION.store(config.controls.enabled"));
+    assert_eq!(active.matches("original(ctx)").count(), 1);
+    assert!(prepare < active.find("original(ctx)").unwrap());
+    assert!(active.find("original(ctx)").unwrap() < active.find("poll.finish").unwrap());
     assert!(lease.find("is_aligned()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("recording_packet_fence()").unwrap() < lease.find("controller::mapped_inputs").unwrap());
     assert!(lease.find("controller::mapped_inputs").unwrap() < lease.find("super::local_packet(").unwrap());
@@ -103,32 +103,58 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
         include_str!("../../../src/live/mapper/delivery.rs")] {
         assert!(!source.contains("queries::controller("));
     }
-    assert!(active.find("poll.finish").unwrap() < active.find("drop(capture)").unwrap());
+}
+
+fn reader_function(signature: &str) -> &'static str {
+    include_str!("../../../crates/game_reader/src/live.rs")
+        .split_once(signature).unwrap().1.split_once("\n}").unwrap().0
+}
+
+#[test]
+fn original_mapper_is_consumed_once_even_if_assist_skips_or_repeats_it() {
+    let invoke = reader_function("fn invoke(");
+    assert!(invoke.contains("if let Some(call) = m.call.take() {"));
+    assert_eq!(invoke.matches("call(m.mappings, m.index, m.output, m.wrapper, m.arg)").count(), 1);
+    let map = reader_function("unsafe fn map_controls(");
+    let (assisted, standalone) = map.split_once("if let Some(assist) = ASSIST.get()").unwrap().1
+        .rsplit_once("} else {").unwrap();
+    assert_eq!(assisted.matches("original!()").count(), 1);
+    let saved = assisted.find("call: Some(original!())").unwrap();
+    let callback = assisted.find("assist(index, report.cast(), mapped.cast(), &base, &mut decision, invoke, ctx);").unwrap();
+    let fallback = assisted.find("invoke(ctx);").unwrap();
+    assert!(saved < callback && callback < fallback);
+    assert!(!assisted[callback..fallback].contains("return"));
+    assert_eq!(standalone.trim().strip_suffix('}').unwrap().trim(),
+        "original!()(mappings, index, output, wrapper, arg);");
 }
 
 #[test]
 fn native_entrypoints_preserve_callback_exclusion() {
-    let live = include_str!("../../../src/live.rs");
-    let map = live.split("unsafe fn map_controls(").nth(1).unwrap()
-        .split("unsafe fn observe_commands(").next().unwrap();
-    assert!(map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap()
-        < map.find("original!()").unwrap());
-    assert!(map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap()
-        < map.find("COMMAND_CALLBACK.load(Ordering::Acquire)").unwrap());
-    let commands = live.split("unsafe fn observe_commands(").nth(1).unwrap()
-        .split("unsafe fn observe_master_presence(").next().unwrap();
-    assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap()
-        < commands.find("original!()").unwrap());
-    assert_eq!(commands.matches("game::object_pointer_aligned(object)").count(), 1);
-    assert!(!commands.contains("object.is_aligned()"));
-    assert!(commands.find("MAPPING_CALLBACK.load(Ordering::Acquire)").unwrap()
-        < commands.find("observe_master_presence(").unwrap());
+    let map = reader_function("unsafe fn map_controls(");
+    let guard = map.find("CallbackGuard::acquire(&MAPPING_CALLBACK)").unwrap();
+    let command = map.find("if COMMAND_CALLBACK.load(Ordering::Acquire)").unwrap();
+    let enabled = map.find("let enabled =").unwrap();
+    for blocked in [&map[guard..command], &map[command..enabled]] {
+        assert!(blocked.find("original!()(mappings, index, output, wrapper, arg)").unwrap()
+            < blocked.find("return;").unwrap());
+        assert!(!blocked.contains("sample_mapper("));
+    }
+    let commands = reader_function("unsafe fn observe_commands(");
+    let original = commands.find("let flags = original!()(object, category)").unwrap();
+    assert_eq!(commands.matches("original!()").count(), 1);
+    assert!(commands.find("CallbackGuard::acquire(&COMMAND_CALLBACK)").unwrap() < original);
+    let id = commands.find("game::battle_object_id(object)").unwrap();
+    let checks = &commands[original..id];
+    assert!(checks.contains("callback_guard.is_none()"));
+    assert!(checks.contains("MAPPING_CALLBACK.load(Ordering::Acquire)"));
+    assert!(checks.contains("!game::object_pointer_aligned(object)"));
+    assert!(checks.contains("return flags;"));
     assert!(commands.find("game::module_accessor(id) != object").unwrap()
-        < commands.find("observe_master_presence(").unwrap());
-    let observe = include_str!("../../../src/game_reader/acquisition/mod.rs");
-    let entry = observe.split("pub(super) unsafe fn refresh_selected_fighter(").nth(1).unwrap();
-    assert!(entry.find("CallbackGuard::acquire(&OBSERVING_FIGHTER)").unwrap()
-        < entry.find("observations::local_accessor(").unwrap());
+        < commands.find("game::scene_status(object)").unwrap());
+    assert!(commands.trim_end().ends_with("flags"));
+    let exchange = reader_function("fn exchange(");
+    assert!(exchange.find("api::COLLECT if feature_activity_allowed() && MAPPING_CALLBACK.load").unwrap()
+        < exchange.find("observation::collect(request)").unwrap());
 }
 
 #[test]
@@ -142,52 +168,38 @@ fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
 }
 
 #[test]
-fn scene_worker_reserves_callback_stages_and_rechecks_freshness_before_mutation() {
+fn scene_worker_reserves_assist_mapper_and_rechecks_freshness_before_mutation() {
     let menu = include_str!("../../../src/live/settings_menu/menu.rs");
     let poll = menu.split("unsafe fn poll_scene_menu()").nth(1).unwrap()
         .split("/// Pending master-switch notification").next().unwrap();
     let mapping = poll.find("CallbackGuard::acquire(").unwrap();
-    let command = poll[mapping + 1..].find("CallbackGuard::acquire(").unwrap() + mapping + 1;
+    let scene = poll.find("super::scene_sample(now)").unwrap();
     let maintenance = poll.find("super::poll_maintenance()").unwrap();
     let state = poll.find("STATE.try_lock()").unwrap();
-    assert!(mapping < command && command < maintenance && maintenance < state);
-    assert!(command < poll.find("super::scene_sample(now)").unwrap());
-    let live = include_str!("../../../src/live.rs");
-    let map = live.split("unsafe fn map_controls(").nth(1).unwrap();
-    let contended = map.split("let Some(_callback_guard)").nth(1).unwrap()
-        .split("if COMMAND_CALLBACK").next().unwrap();
-    assert!(contended.contains("original!()(mappings, index, output, wrapper, arg)"));
-    assert!(contended.contains("return;"));
-    assert!(!contended.contains("prepare_poll("));
-    let reserved = &poll[command..maintenance];
+    assert!(mapping < scene && scene < maintenance && maintenance < state);
+    let reserved = &poll[mapping..scene];
+    assert!(reserved.contains("&super::super::MAPPING_CALLBACK"));
     assert!(reserved.contains("LAST_MAPPER_INPUT.try_lock()"));
     assert!(reserved.contains("now.saturating_duration_since(seen)"));
     assert!(reserved.contains("TRAINING_MODAL_HANDOFF.load"));
     assert!(reserved.contains("TRAINING_PASSTHROUGH.load"));
-    assert!(!poll[command..].contains("drop(_mapping)"));
-    assert!(!poll[command..].contains("drop(_command)"));
-
-    let mapping = std::sync::atomic::AtomicBool::new(false);
-    let command = std::sync::atomic::AtomicBool::new(false);
-    let worker_mapping = controller::CallbackGuard::acquire(&mapping).unwrap();
-    let worker_command = controller::CallbackGuard::acquire(&command).unwrap();
-    assert!(controller::CallbackGuard::acquire(&mapping).is_none());
-    assert!(controller::CallbackGuard::acquire(&command).is_none());
-    drop((worker_mapping, worker_command));
-    assert!(controller::CallbackGuard::acquire(&mapping).is_some());
-    assert!(controller::CallbackGuard::acquire(&command).is_some());
+    assert!(!poll[mapping..].contains("drop(_mapping)"));
+    let live = include_str!("../../../src/live.rs");
+    let contended = live.split_once("CallbackGuard::acquire(&MAPPING_CALLBACK) else {").unwrap().1
+        .split_once("};").unwrap().0;
+    assert!(contended.find("original(ctx);").unwrap() < contended.find("return;").unwrap());
+    assert!(!contended.contains("prepare_poll("));
 }
 
 #[test]
-fn shared_startup_resolves_native_presence_before_installing_the_worker() {
+fn startup_locks_assistance_before_workers_and_resolves_reader_before_registration() {
     let live = include_str!("../../../src/live.rs");
-    let install = live.split("pub fn install()").nth(1).unwrap()
-        .split("fn diagnose_passive_hook_on_nro").next().unwrap();
-    assert!(!install.contains("startup_systems"));
-    assert!(install.find("MASTER_IN_MATCH.store(true, Ordering::Release)").unwrap()
-        < install.find("resolve_battle_startup()").unwrap());
-    assert!(install.find("resolve_battle_startup()").unwrap()
-        < install.find("add_hook(").unwrap());
+    let install = live.split_once("pub fn install()").unwrap().1;
+    let lock = install.find("MASTER_IN_MATCH.store(true, Ordering::Release)").unwrap();
+    assert!(lock < install.find("settings_menu::install()").unwrap());
+    assert!(lock < install.find("master_switch::install()").unwrap());
+    let reader = reader_function("pub fn install()");
+    assert!(reader.find("resolve_battle_startup()").unwrap() < reader.find("add_hook(common)").unwrap());
 }
 
 #[test]
@@ -235,7 +247,8 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     let admission = include_str!("../../../src/live/mapper.rs");
     let admission = admission.split("unsafe fn admit_mapper_callback(").nth(1).unwrap();
     let publish = admission.find("settings_menu::observe_scene(ready, training_mode)").unwrap();
-    assert!(admission.find("game::with_current(|sample, _| sample.context.training)").unwrap() < publish);
+    let training = admission[..publish].split_whitespace().collect::<String>();
+    assert!(training.contains("game::with_current(|sample,_|sample.training!=0)"));
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
     let standalone_source = include_str!("../../../src/live/mapper/physical_menu.rs");
     let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
@@ -245,9 +258,10 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
     assert!(standalone.find("!RUNTIME_ENABLED.load").unwrap()
         < standalone.find("STATE.try_lock()").unwrap());
     let live = include_str!("../../../src/live.rs");
-    let presence = live.split("unsafe fn observe_master_presence(").nth(1).unwrap()
-        .split("unsafe fn install_mapper_if_ready(").next().unwrap();
+    let presence = live.split_once("game::Lease::enter(*base)").unwrap().1
+        .split_once("mapper::prepare_poll(").unwrap().0;
     assert!(presence.contains("settings_menu::observe_scene(ready, game::is_training_mode())"));
+    assert!(presence.contains("ready == Some(true) || base.intro != 0"));
     let mapper = include_str!("../../../src/live/mapper.rs");
     let prepare = mapper.split("unsafe fn prepare_mapper_overlay(").nth(1).unwrap()
         .split("unsafe fn compose_overlay(").next().unwrap();

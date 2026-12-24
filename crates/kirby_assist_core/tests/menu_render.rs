@@ -1,5 +1,5 @@
 //! Exercise the production snapshot builder and draw calls on the host.
-//! Only ImGui is replaced with a text/stack recorder; no Switch or mod build.
+//! Host fixtures supply ImGui, assist reports and TCP status without opening sockets.
 #![allow(
     dead_code,
     non_snake_case,
@@ -8,25 +8,6 @@
     unexpected_cfgs
 )]
 extern crate self as imgui_api;
-#[path = "../../../src/game_reader/frame_clock.rs"]
-mod frame_clock;
-// The menu needs production recorder status, not a second copy of battle_recorder's tests.
-macro_rules! owned_recorder_tests { () => {}; }
-#[path = "../../../src/game_reader/recorder.rs"]
-mod recorder;
-#[path = "../../../src/game_reader/recording.rs"]
-pub mod recording;
-#[path = "../../../src/game_reader/sampling.rs"]
-mod sampling;
-mod objects { pub(crate) fn clear() {} }
-mod controller_capture {
-    pub type Opening = [Option<super::recording::ControllerObservation>; 8];
-    pub fn take_opening(_: Option<u32>, _: std::time::Instant) -> (Option<Opening>, u64) { (None, 0) }
-}
-mod battle_capture { pub(crate) fn packet_fence() -> Option<(u64, u64)> { None } }
-mod coordinator {
-    pub(crate) fn packet_fence() -> Option<(u64, u64, std::time::Instant)> { None }
-}
 mod live {
     pub fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
         use kirby_assist_core::shared::reliability::{DecisionTrace, Latency, Rejection};
@@ -40,8 +21,17 @@ mod live {
     }
 }
 mod game_reader {
-    pub use crate::recording;
-    pub use crate::recorder::status as recording_status;
+    pub mod transport {
+        #[derive(Default)]
+        pub struct Status {
+            pub enabled: bool, pub connected: bool, pub error: bool,
+            pub frames: u64, pub dropped: u64, pub read_failures: u64, pub queued: usize,
+            pub bytes: u64, pub fps: u64, pub bytes_per_sec: u64,
+        }
+        pub fn status() -> Status { Status::default() }
+        pub fn reader_available() -> bool { true }
+        pub fn reader_enabled() -> bool { true }
+    }
 }
 use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
 use kirby_assist_core::sequence_config::Catalog;
@@ -146,7 +136,7 @@ fn color(x: f32, y: f32, z: f32, w: f32) -> bindings::ImVec4_c {
 include!("menu_render/bindings.rs");
 mod full {
     mod diagnostics { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/live/settings_menu/diagnostics.rs")); }
-    use diagnostics::{draw_log_report, recording_report, LogReport};
+    use diagnostics::{draw_telemetry_report, telemetry_report, TelemetryReport};
     use super::*;
     use bindings::*;
     use std::sync::Mutex;
@@ -169,29 +159,29 @@ mod full {
     }
     include!("../../../src/live/settings_menu/presentation.rs");
     #[test]
-    fn recording_draw_only_borrows_reports_and_worker_retries_contention() {
+    fn telemetry_draw_only_borrows_reports_and_worker_retries_contention() {
         let _serial = REPORT_TEST.lock().unwrap();
         let source = include_str!("../../../src/live/settings_menu/diagnostics.rs");
-        let draw = source.split("fn recording_report(").nth(1).unwrap()
-            .split("pub(super) fn refresh_recording_report").next().unwrap();
+        let draw = source.split("fn telemetry_report(").nth(1).unwrap()
+            .split("pub(super) fn refresh_telemetry_report").next().unwrap();
         assert!(!draw.contains("build_report("));
-        drop(recording_report(0));
-        diagnostics::refresh_recording_report();
-        let report = recording_report(0).unwrap();
-        let pointer = &*report as *const LogReport;
-        assert!(recording_report(1).is_none(), "draw never waits for a busy report");
-        diagnostics::refresh_recording_report();
+        drop(telemetry_report(0));
+        diagnostics::refresh_telemetry_report();
+        let report = telemetry_report(0).unwrap();
+        let pointer = &*report as *const TelemetryReport;
+        assert!(telemetry_report(1).is_none(), "draw never waits for a busy report");
+        diagnostics::refresh_telemetry_report();
         drop(report);
-        assert_eq!(&*recording_report(0).unwrap() as *const LogReport, pointer);
-        drop(recording_report(1));
-        diagnostics::refresh_recording_report();
-        assert!(recording_report(1).is_some());
-        assert!(recording_report(0).is_none(), "never draw the wrong page");
-        diagnostics::deactivate_recording_report();
-        diagnostics::refresh_recording_report();
-        assert!(recording_report(1).is_some(), "inactive worker keeps the existing report");
-        diagnostics::deactivate_recording_report();
-        let refresh = source.split("fn refresh_recording_report()").nth(1).unwrap()
+        assert_eq!(&*telemetry_report(0).unwrap() as *const TelemetryReport, pointer);
+        drop(telemetry_report(1));
+        diagnostics::refresh_telemetry_report();
+        assert!(telemetry_report(1).is_some());
+        assert!(telemetry_report(0).is_none(), "never draw the wrong page");
+        diagnostics::deactivate_telemetry_report();
+        diagnostics::refresh_telemetry_report();
+        assert!(telemetry_report(1).is_some(), "inactive worker keeps the existing report");
+        diagnostics::deactivate_telemetry_report();
+        let refresh = source.split("fn refresh_telemetry_report()").nth(1).unwrap()
             .split("fn build_report(").next().unwrap();
         assert!(refresh.find("section == usize::MAX").unwrap()
             < refresh.find("build_report(section)").unwrap());
@@ -218,10 +208,10 @@ mod full {
     }
     pub unsafe fn render(snapshot: &Snapshot, width: f32, height: f32) {
         let _serial = REPORT_TEST.lock().unwrap();
-        // Simulate the independent menu worker before rendering a log page.
-        if snapshot.battle_logs {
-            drop(recording_report(snapshot.battle_log_section));
-            diagnostics::refresh_recording_report();
+        // Simulate the independent menu worker before rendering a telemetry page.
+        if snapshot.telemetry {
+            drop(telemetry_report(snapshot.telemetry_section));
+            diagnostics::refresh_telemetry_report();
         }
         draw_card(
             snapshot,
@@ -246,8 +236,8 @@ fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool
 }
 
 fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, training: bool) {
-    if matches!(label, "Save appearance" | "Restore appearance defaults") {
-        m.appearance_row = if label == "Save appearance" { 13 } else { 12 };
+    if matches!(label, "Undo appearance" | "Restore appearance defaults") {
+        m.appearance_row = if label == "Undo appearance" { 13 } else { 12 };
         input(m, p, MAPPER_L, training);
         input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
         input(m, p, MAPPER_L, training);

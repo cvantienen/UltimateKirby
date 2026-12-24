@@ -15,6 +15,7 @@ import json
 import re
 from pathlib import Path
 import secrets
+import shutil
 import threading
 import time
 import webbrowser
@@ -94,7 +95,9 @@ def battle_definition(ui_root, name):
 def launch(app):
     controller = Controller(app)
     from workbench_battle import BattleLogs, MAX_BYTES, MAX_REPORT_BYTES
+    from workbench_telemetry import Telemetry
     battle = BattleLogs(app)
+    telemetry = Telemetry(battle, app.offline_smoke)
     from workbench_local_broker import shared_broker
     broker = shared_broker()
     broker.set_offline_smoke(app.offline_smoke)
@@ -159,8 +162,8 @@ def launch(app):
             if not self.allowed(api=route.path not in ('/', '/battle/') and not route.path.startswith('/ui/')):
                 return
             if route.path == '/battle/':
-                page = (ui_root / 'workbench_ui' / 'battle.html').read_text().replace('__TOKEN__', json.dumps(token)).replace('__OFFLINE__', str(app.offline_smoke).lower())
-                self.respond(200, page, 'text/html')
+                page = (ui_root / 'workbench_ui' / 'battle.html').read_text().replace('__TOKEN__', json.dumps(token))
+                self.respond(200, page.replace('__OFFLINE__', json.dumps(app.offline_smoke)), 'text/html')
             elif route.path.startswith('/api/battle/'):
                 try:
                     query = parse_qs(route.query)
@@ -177,7 +180,7 @@ def launch(app):
                         raw = battle.read_raw(identity)
                         self.respond(200, raw, 'application/octet-stream')
                     else:
-                        self.respond(404, {'error': 'Unknown battle log route'})
+                        self.respond(404, {'error': 'Unknown game log route'})
                 except (ValueError, OSError) as error:
                     self.respond(400, {'error': str(error)})
             elif route.path == '/ui/smash-ultimate-assets/catalog.json':
@@ -253,12 +256,14 @@ def launch(app):
             data = None
             try:
                 route = urlsplit(self.path)
-                if app.offline_smoke and route.path not in {'/api/close', '/api/battle'}:
+                if app.offline_smoke and route.path not in {'/api/close', '/api/battle', '/api/battle/telemetry'}:
                     raise RuntimeError('Offline smoke mode blocks this action endpoint')
                 if self.headers.get('Transfer-Encoding') is not None or len(self.headers.get_all('Content-Length', [])) > 1:
                     raise ValueError('Unsupported request framing')
                 size = int(self.headers.get('Content-Length', '0'))
                 limit = ((MAX_BYTES + 2) // 3 * 4 + MAX_REPORT_BYTES + 16384) if route.path == '/api/battle' else 4 * 1024 * 1024 if self.path in ('/api/lan', '/api/run') else 65536
+                if route.path == '/api/battle/telemetry':
+                    limit = 6 * 1024 * 1024
                 if not 0 < size <= limit:
                     raise ValueError('Invalid request size')
                 body = self.rfile.read(size)
@@ -267,6 +272,19 @@ def launch(app):
                 data = json.loads(body)
                 if route.path == '/api/battle':
                     self.respond(200, battle.perform(data))
+                elif route.path == '/api/battle/telemetry':
+                    result = telemetry.perform(data)
+                    if data['operation'] == 'download':
+                        with result:
+                            self.send_response(200)
+                            self.send_header('Content-Type', 'application/octet-stream')
+                            self.send_header('Content-Length', str(Path(result.name).stat().st_size))
+                            self.send_header('Content-Disposition', 'attachment; filename="game.kbtm"')
+                            self.send_header('Cache-Control', 'no-store')
+                            self.end_headers()
+                            shutil.copyfileobj(result, self.wfile)
+                    else:
+                        self.respond(200, result)
                 elif self.path == '/api/lan':
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')
@@ -317,6 +335,7 @@ def launch(app):
         except KeyboardInterrupt:
             print('\nClosing after any active operation finishes; transfers are not interrupted.', flush=True)
         finally:
+            telemetry.close()
             app.lan.disconnect()
             from workbench_local_broker import shutdown
             shutdown()

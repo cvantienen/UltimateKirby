@@ -149,11 +149,10 @@ class Controller:
         if action == 'connection-settings':
             return {'saved': True}
         if action in {'ship', 'build', 'upload', 'verify'}:
-            if any(key.startswith('diagnostic_') for key in data):
-                raise ValueError('Retired diagnostic stages are unsupported; use diagnostic boolean')
-            diagnostic = data.get('diagnostic', False)
-            label, feature = upload_switch.tool_paths.release_mode(diagnostic=diagnostic)
-            mode = {'diagnostic': True} if diagnostic else {}
+            if any(key.startswith('diagnostic') for key in data):
+                raise ValueError('Only the standard two-plugin release is supported')
+            label = 'Standard'
+            mode = {}
             backup = data.get('backup', True)
             if type(backup) is not bool:
                 raise ValueError('Backup must be a boolean')
@@ -177,8 +176,7 @@ class Controller:
             if action in {'ship', 'upload', 'verify'}:
                 for host, name in targets:
                     self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                        '--port', self.app.port(name), '--target', name, '--dry-run',
-                        *(['--' + feature] if feature else [])),
+                        '--port', self.app.port(name), '--target', name, '--dry-run'),
                         {'version': release, 'build': label, 'target': name, 'host': host})
                 config_parts = [part for part in ('fighters', 'config')
                                 if action != 'verify' and data.get('replace_' + part) is True]

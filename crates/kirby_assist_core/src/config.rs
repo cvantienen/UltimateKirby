@@ -1,5 +1,5 @@
 //! Shared preferences, per-fighter tuning and controller bindings.
-//! Startup reads the universal settings once. Fighter profiles supply defaults
+//! Global settings are compiled into the plugin. Fighter profiles supply defaults
 //! before saved overrides and the current menu selection are applied.
 pub mod document;
 pub mod fighter;
@@ -21,6 +21,7 @@ pub mod button_bindings {
     use crate::fighters::fighter_profiles::presets::PresetSlot;
 
     named_enum! {
+        #[derive(serde::Serialize, serde::Deserialize)]
         pub enum Mode {
             LedgeTrap => "ledge_trap",
             AutoTech => "auto_tech",
@@ -37,7 +38,7 @@ pub mod button_bindings {
         }
     }
     named_enum! {
-        #[derive(Default)]
+        #[derive(Default, serde::Serialize, serde::Deserialize)]
         pub enum Activation {
             #[default]
             Hold => "hold",
@@ -45,7 +46,7 @@ pub mod button_bindings {
         }
     }
     /// Historical mode assignment kept for reading and preserving saved recipes.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     pub struct ModeBinding {
         pub mode: Mode,
         pub activation: Activation,
@@ -53,6 +54,7 @@ pub mod button_bindings {
 
     named_enum! {
         /// Input helpers assignable without a recipe tape.
+        #[derive(serde::Serialize, serde::Deserialize)]
         pub enum Builtin {
             Normal => "normal" => "Default",
             LedgeAssist => "ledge_assist" => "Built-in: Ledge assist / walk",
@@ -100,7 +102,7 @@ pub mod settings {
     use crate::fighters::fighter_profiles::{presets::PresetSlot, FighterGrabData};
 
     /// Validated assistance settings. Defaults and response timing are shared by both builds.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
     pub struct AssistSettings {
         /// Native fighter identity for startup-loaded file menus.
         pub fighter_kind: i32,

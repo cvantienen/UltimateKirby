@@ -186,13 +186,11 @@ fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     m.input_with_editing(0, &presets, true);
     m.input_with_editing(MAPPER_Y, &presets, true);
-    assert!(!m.appearance_save_requested);
+    assert!(!m.telemetry_toggle_requested);
     m.input_with_editing(0, &presets, true);
-    let consumed = menu_action(&mut m, &presets, "Save appearance");
-    assert!(
-        m.appearance_save_requested,
-        "Save appearance action remains reachable"
-    );
+    m.appearance.theme = 2;
+    let consumed = menu_action(&mut m, &presets, "Restore appearance defaults");
+    assert_eq!(m.appearance.theme, 0);
     assert_ne!(consumed & MENU_STICK_CLICK, 0);
 }
 

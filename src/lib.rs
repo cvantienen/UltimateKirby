@@ -13,7 +13,8 @@ macro_rules! owned_recorder_tests { () => {}; }
 extern "C" {}
 
 /// Declares the narrow native ABI boundary used by the live integration.
-pub mod game_reader;
+use kirby_assist_core::bridge::api;
+#[path="reader_client.rs"] mod game_reader;
 /// Declares the Switch runtime integration and hook orchestration.
 mod live;
 

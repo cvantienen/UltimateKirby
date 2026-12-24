@@ -1,4 +1,4 @@
-//! Typed TOML startup settings shared by the loader and host validator.
+//! Compiled startup defaults. Legacy settings parsing is only for desktop fixtures.
 use super::settings::AssistSettings;
 use crate::manual_controls::TurboSettings;
 
@@ -13,13 +13,13 @@ const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 5.0;
 /// own switch. `takeover` permits releases of relevant physical inputs, not
 /// native status changes. `tech_cooldown` is a request limit distinct from the
 /// game's lockout and the scheduler's native contact/readiness checks.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct LiveSettings {
     pub enabled: bool,
     /// Enables analog stick cycling only in supported native clatter states.
     /// False by Rust fallback; independent of the runtime master switch.
     pub auto_mash: bool,
     /// Enables eligible collision-prediction tech scheduling, not forced techs.
-    /// False by Rust fallback; the supplied master file enables it explicitly.
     pub auto_tech: bool,
     /// Permit temporary releases of the active tool's owned physical buttons.
     pub takeover: bool,
@@ -27,41 +27,24 @@ pub struct LiveSettings {
     pub tech_cooldown: u16,
 }
 
-// Defaults are used when the SD config is absent. The supplied deployment file
-// intentionally enables takeover.
 impl Default for LiveSettings {
     fn default() -> Self {
         Self {
             enabled: true,
             auto_mash: false,
-            auto_tech: false,
-            takeover: false,
+            auto_tech: true,
+            takeover: true,
             tech_cooldown: DEFAULT_TECH_COOLDOWN_FRAMES,
         }
     }
 }
 
-/// Shared startup settings parsed before native hooks are installed.
-///
-/// Each field is a preference or input/prediction limit, not a native move or
-/// physics modification. The native loader reads `[settings]` from `configs.toml`
-/// and uses Rust defaults for omitted keys. Fighter tuning and per-match menu
-/// switches form separate configuration layers.
-///
-/// See `docs/SETTINGS_REFERENCE.md` for keys, units, bounds and examples. Unknown
-/// keys and invalid values reject parsing rather than installing partial state.
-#[derive(Clone, Copy, Debug)]
+/// Compiled controller and prediction settings. Per-fighter tuning and
+/// session menu choices are applied separately; no global file is read.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LiveConfig {
-    /// Startup switch for bounded battle capture.
-    pub battle_log_enabled: bool,
-    /// New configurations stream sealed chunks to SD on a background worker.
-    pub battle_log_stream_enabled: bool,
-    /// Opt-in fixed-capacity decision diagnostics and callback timing.
+    /// Fixed-capacity decision diagnostics and callback timing.
     pub decision_trace_enabled: bool,
-    /// Preallocated capture-size limit in MiB (1..=24), including the header.
-    /// Shared by two buffers; streaming rotates sealed chunks, otherwise stops
-    /// and marks truncation when full. Never overwrites retained observations.
-    pub battle_log_max_mib: u32,
     /// Explicit sequence queue compensation; zero offline, opt in for online play.
     pub sequence_input_delay_frames: u8,
     /// Explicit confirmation that the physical C-stick is mapped to Tilt Attack.
@@ -85,27 +68,26 @@ pub struct LiveConfig {
 impl Default for LiveConfig {
     fn default() -> Self {
         Self {
-            battle_log_enabled: true,
-            battle_log_stream_enabled: true,
-            decision_trace_enabled: false,
-            battle_log_max_mib: 18,
+            decision_trace_enabled: true,
             sequence_input_delay_frames: 0,
             auto_turn_tilts_c_stick_tilt_mapping: true,
-            auto_sdi: false,
-            auto_di: crate::assistance::survival::auto_di::Settings { enabled: false, ..Default::default() },
+            auto_sdi: true,
+            auto_di: Default::default(),
             auto_spot_dodge: true,
             controls: LiveSettings::default(),
             control_layout: crate::shared::native_input::ControlLayout::Default,
-            turbo: TurboSettings::default(),
-            assist: AssistSettings::default(),
+            turbo: TurboSettings { walk_strength: 0.35 },
+            assist: AssistSettings { enabled: true, ..Default::default() },
             player_index: 0,
             lookahead: DEFAULT_COLLISION_LOOKAHEAD_FRAMES,
         }
     }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 struct Setting<'a>(&'a toml::Value);
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl<'a> Setting<'a> {
     fn invalid(&self) -> String {
         "incorrect TOML value type or value".into()
@@ -147,6 +129,7 @@ impl<'a> Setting<'a> {
     }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 macro_rules! universal_settings {
     ($($key:literal => $($field:ident).+ : $read:ident,)+) => {
         pub const KEYS: &'static [&'static str] = &[$($key,)+];
@@ -162,6 +145,7 @@ macro_rules! universal_settings {
     };
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl LiveConfig {
     pub fn from_toml_table(table: &toml::Table) -> Result<Self, String> {
         let mut config = Self::default();
@@ -195,11 +179,8 @@ impl LiveConfig {
         "turbo_walk_strength" => turbo.walk_strength: number,
         "auto_turn_tilts_c_stick_tilt_mapping" => auto_turn_tilts_c_stick_tilt_mapping: boolean,
 
-        // Recording and diagnostics
-        "battle_log_enabled" => battle_log_enabled: boolean,
-        "battle_log_stream_enabled" => battle_log_stream_enabled: boolean,
+        // Diagnostics
         "decision_trace_enabled" => decision_trace_enabled: boolean,
-        "battle_log_max_mib" => battle_log_max_mib: integer,
 
         // Enumerated settings
         "auto_di_mode" => auto_di.mode: di_mode,
@@ -207,9 +188,6 @@ impl LiveConfig {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if !(1..=24).contains(&self.battle_log_max_mib) {
-            return Err("battle_log_max_mib must be 1..24".into());
-        }
         if self.sequence_input_delay_frames > 120 {
             return Err("sequence_input_delay_frames must be 0..120".into());
         }

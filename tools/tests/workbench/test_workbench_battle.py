@@ -9,31 +9,27 @@ import pytest
 from workbench_battle import BattleLogs, MAX_BYTES, decode
 
 
-def recording(samples=3, gap=False, inputs=True, version=9):
+def recording(samples=3, gap=False, inputs=True):
     rows = []
     for index in range(samples):
         elapsed = index * (300_000 if gap else 16_667)
-        body = struct.pack('<QQQIBHHI', 7, index + 10, elapsed, 42, (3 if inputs else 1) | (4 if True else 0), 1, 1, 0)
+        body = struct.pack('<QQQIBHHI', 7, index + 10, elapsed, 42, (3 if inputs else 1) | 4, 1, 1, 0)
         body += struct.pack('<iI', 2, 42)
         body += struct.pack('<IiQiiiQ8fBBHH', 42, 6, 0, index, max(0, index - 1), 0,
                             0x123456789abcdef0, index, 1, index * 3, 4, 1, 0, 0, index * 10,
                             0, 1, 5, 511)
         body += struct.pack('<Qfi2f2iiQ', 2, 1.5, 4, 40, 50, 1, 2, 0, max(0, 3 - index))
-        if True:
-            body += struct.pack('<i3fBHBIi', 2, -1, 1.25, 45, 5, 0x8001, 2, 99, 4)
-        if True:
-            body += struct.pack('<B4fQ', 4, 12, 30, -1, 0, 77)
+        body += struct.pack('<i3fBHBIi', 2, -1, 1.25, 45, 5, 0x8001, 2, 99, 4)
+        body += struct.pack('<B4fQ', 4, 12, 30, -1, 0, 77)
         if inputs:
             body += struct.pack('<IBQ6f', 1, 1, 0xffffffffffffffff, .2, .3, .4, .5, .6, .7)
-        if True:
-            body += struct.pack('<IIiQi5fH', 1, 0x10000001, 19, 42, 4, 1, 2, 3, -4, 5, 3)
+        body += struct.pack('<IIiQi5fH', 1, 0x10000001, 19, 42, 4, 1, 2, 3, -4, 5, 3)
         rows.append(struct.pack('<I', len(body) + 4) + body)
     length = 256 + sum(map(len, rows))
     header = bytearray(256)
     header[:8] = b'KBRYREC\0'
-    struct.pack_into('<HHBBB', header, 8, 9, 256, 1, int(inputs) | (2 if gap else 0) | (16 if True else 0), 1)
-    if True:
-        header[120] = 0b10000100
+    struct.pack_into('<HHBBB', header, 8, 9, 256, 1, int(inputs) | (2 if gap else 0) | 16, 1)
+    header[120] = 0b10000100
     struct.pack_into('<13Q', header, 16, MAX_BYTES, 100_000, 7, samples, length, 0, int(gap),
                      300_000 if gap else 0, 10 if samples else 0, samples + 9 if samples else 0,
                      (samples - 1) * (300_000 if gap else 16_667) if samples else 0, 0, 0)
@@ -72,7 +68,7 @@ def test_captured_state_checksums_ignore_labels_but_preserve_values_and_availabi
     import copy
     import hashlib
     from workbench_battle import captured_state_checksum
-    data = recording(version=9)
+    data = recording()
     result = decode(data)
     renamed = decode(data, {'fighters': {6: 'Renamed'}, 'statuses': {0: 'Other'}})
     assert result['summary']['recording_sha256'] == hashlib.sha256(data).hexdigest()
@@ -267,24 +263,6 @@ def test_streamed_match_rejects_bad_boundaries_before_archive(tmp_path):
     assert logs.library()['total'] == 0
 
 
-def test_streamed_ftp_download(tmp_path):
-    raw = match_bytes(match_chunk(1, True), match_chunk(2))
-
-    class FTP:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def cwd(self, path): pass
-        def retrbinary(self, command, receive):
-            for offset in range(0, len(raw), 5):
-                receive(raw[offset:offset + 5])
-
-    logs = BattleLogs(app(tmp_path, False))
-    with patch('sequence_transfer.connect', return_value=FTP()):
-        result = logs.perform(dict(operation='download', target='switch1', name='match.bin'))
-    assert result['parts'] == logs.library()['total'] == 2
-    assert logs.get(result['id'])['summary']['sources'][0]['part'] == 1
-
-
 def test_gap_prevents_false_damage_and_stock_attribution():
     result = decode(recording(gap=True, inputs=False))
     assert [event['type'] for event in result['events']] == ['gap', 'gap']
@@ -302,28 +280,25 @@ def test_corrupt_or_unsupported_recordings_rejected(offset, fmt, value):
         decode(bytes(data))
 
 
-@pytest.mark.parametrize('version', [9])
-def test_current_formats_results_context_and_coverage(version):
-    result = decode(recording(version=9))
+def test_current_format_results_context_and_coverage():
+    result = decode(recording())
     assert result['summary']['winner_entries'] == [2, 7]
     assert result['records'][0]['fighters'][0]['battle']['capture_targets'] == [None, 99]
     assert result['records'][0]['fighters'][0]['battle']['active_attacks'] == 0x8001
     coverage = result['summary']['coverage']
     assert coverage['max_interval_us'] == 16_667
     assert coverage['update_holes'] == '0'
-    if version == 9:
-        assert result['records'][0]['fighters'][0]['surfaces'][0]['material'] == '77'
-        assert result['records'][0]['objects'][0]['position'] == [1, 2, 3]
-        assert coverage['unique_objects'] == 1
-        assert coverage['surface_samples'] == 3
-    else:
-        assert result['records'][0]['objects'] == []
+    assert result['records'][0]['fighters'][0]['surfaces'][0]['material'] == '77'
+    assert result['records'][0]['objects'][0]['position'] == [1, 2, 3]
+    assert coverage['unique_objects'] == 1
+    assert coverage['surface_samples'] == 3
+    assert result['records'][0]['objects'][0]['id'] == 0x10000001
     assert 'simulation-frame' in coverage['timing']
 
 
 @pytest.mark.parametrize('field', ['result', 'context', 'surface', 'object_count', 'object_id'])
 def test_current_format_corrupt_extensions_are_rejected(field):
-    data = bytearray(recording(samples=1, version=9, inputs=False))
+    data = bytearray(recording(samples=1, inputs=False))
     fighter_start = 256 + 49
     context_start = fighter_start + 118
     surface_start = context_start + 28
@@ -352,26 +327,14 @@ def test_update_holes_suppress_change_attribution():
     assert result['summary']['coverage']['update_holes'] == '2'
 
 
-def test_valid_recording_above_old_eight_mib_limit():
-    result = decode(recording(samples=30_000, version=9))
-    assert 8 * 1024 * 1024 < result['summary']['byte_length'] <= MAX_BYTES
-    assert result['summary']['count'] == 30_000
-
-
-def test_valid_recording_above_eighteen_mib_budget():
-    result = decode(recording(samples=70_000, version=9))
-    assert 18 * 1024 * 1024 < result['summary']['byte_length'] <= 24 * 1024 * 1024
-    assert result['summary']['count'] == 70_000
-
-
 @pytest.mark.parametrize('mib', [1, 18, 24])
-def test_v8_configured_payload_budgets_are_accepted(mib):
+def test_v9_payload_limits_are_accepted(mib):
     data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=9))
     struct.pack_into('<Q', data, 16, mib * 1024 * 1024)
     assert decode(bytes(data))['summary']['version'] == 9
 
 
-def test_v8_payload_budget_above_twenty_four_mib_is_rejected():
+def test_v9_payload_limit_above_twenty_four_mib_is_rejected():
     data = bytearray(recording_v4(extension=coverage_tlv() + tlv(6, bytes(12)), version=9))
     struct.pack_into('<Q', data, 16, 24 * 1024 * 1024 + 1)
     with pytest.raises(ValueError, match='payload limit mismatch'):
@@ -380,7 +343,7 @@ def test_v8_payload_budget_above_twenty_four_mib_is_rejected():
 
 def test_twenty_four_mib_import_limit(tmp_path):
     logs = BattleLogs(app(tmp_path))
-    first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording(version=9)).decode()})
+    first = logs.perform({'operation': 'import', 'content': base64.b64encode(recording()).decode()})
     assert logs.get(first['id'])['summary']['version'] == 9
     with pytest.raises(ValueError, match='24 MiB'):
         decode(b'KBRYREC\\0' + bytes(MAX_BYTES))
@@ -414,7 +377,7 @@ def test_durable_import_deduplicates_and_pages(tmp_path):
         logs.path('../anything')
     with pytest.raises(ValueError):
         logs.perform({'operation': 'import', 'content': 'invalid!'})
-    with pytest.raises(RuntimeError, match='Offline smoke'):
+    with pytest.raises(ValueError, match='Unknown game log operation'):
         logs.perform({'operation': 'list', 'target': 'switch1'})
 
 
@@ -426,16 +389,15 @@ def test_loss_event_filter_survives_archive_reload(tmp_path):
     assert page['event_total'] > 0
     assert all(event['type'] == 'loss' for event in page['events'])
     assert reopened.get(archived['id'], event_type='damage')['event_total'] == 0
-    with pytest.raises(ValueError, match='Invalid battle log page'):
+    with pytest.raises(ValueError, match='Invalid game log page'):
         reopened.get(archived['id'], event_type='invented')
 
 
-def test_ftp_failure_reported_without_archiving(tmp_path):
-    import ftplib
+@pytest.mark.parametrize('operation', ['list', 'download'])
+def test_device_fetch_removed(tmp_path, operation):
     logs = BattleLogs(app(tmp_path, False))
-    with patch('sequence_transfer.connect', side_effect=ftplib.error_perm('550 unavailable')):
-        with pytest.raises(RuntimeError, match='Battle log FTP failed'):
-            logs.perform({'operation': 'list', 'target': 'switch1'})
+    with pytest.raises(ValueError, match='Unknown game log operation'):
+        logs.perform(dict(operation=operation, target='switch1', name='test.bin'))
     assert logs.library()['logs'] == []
 
 
@@ -492,7 +454,7 @@ def recording_v4(extension=None, extension_length=None, options=8, version=9, ge
     if options & 8:
         body += struct.pack('<I', len(extension) if extension_length is None else extension_length) + extension
     row = struct.pack('<I', len(body) + 4) + body
-    header = bytearray(recording(samples=0, inputs=False, version=9)[:256])
+    header = bytearray(recording(samples=0, inputs=False)[:256])
     struct.pack_into('<H', header, 8, version)
     struct.pack_into('<Q', header, 40, 1)
     struct.pack_into('<Q', header, 48, 256 + len(row))
@@ -686,15 +648,9 @@ def test_v4_unknown_header_bits_and_reserved_byte_are_rejected():
             decode(bytes(data))
 
 
-def test_v4_no_extension_and_v3_prefix_remain_supported():
+def test_record_without_extension_has_no_capture_details():
     row = decode(recording_v4(options=0))['records'][0]
     assert row['queries'] == [] and row['controllers'] == [] and row['capture_coverage'] is None
-    data = bytearray(recording(version=9))
-    struct.pack_into('<H', data, 8, 9)
-    result = decode(bytes(data))
-    assert result['records'][0]['fighters'][0]['surfaces'][0]['material'] == '77'
-    assert result['records'][0]['objects'][0]['id'] == 0x10000001
-    assert result['summary']['winner_entries'] == [2, 7]
 
 
 @pytest.mark.parametrize('query,kind,value,name', [
@@ -732,9 +688,9 @@ def test_v5_query_bounds_and_noncanonical_values_rejected(query, kind, value):
         decode(recording_v4(query_tlv(query, kind, value) + coverage_tlv(), version=9))
 
 
-@pytest.mark.parametrize('version', [1, 2, 3, 4, 5])
-def test_absent_query_and_loss_evidence_remains_absent(version):
-    data = recording_v4(coverage_tlv(), version=9) if version >= 4 else recording(version=9)
+@pytest.mark.parametrize('with_coverage', [False, True], ids=['base', 'coverage'])
+def test_absent_query_and_loss_evidence_remains_absent(with_coverage):
+    data = recording_v4(coverage_tlv()) if with_coverage else recording()
     result = decode(data)
     assert all(row['queries'] == [] and row['losses'] == [] for row in result['records'])
     assert not any(event['type'] == 'loss' for event in result['events'])
@@ -800,7 +756,7 @@ def test_v5_rejects_unknown_header_loss_bits(offset, value):
 @pytest.mark.parametrize('mode', ['known', 'unknown', 'header', 'header_reason', 'scope'])
 def test_v5_sampled_damage_is_not_attributed_across_loss(mode):
     known_range = mode == 'known'
-    data = bytearray(recording(samples=3, version=9))
+    data = bytearray(recording(samples=3))
     struct.pack_into('<H', data, 8, 9)
     lengths = []
     offset = 256
@@ -828,28 +784,6 @@ def test_v5_sampled_damage_is_not_attributed_across_loss(mode):
     result = decode(bytes(data))
     assert any(event['type'] == 'damage' for event in result['events']) == (mode == 'scope')
     assert any(event['type'] == 'loss' for event in result['events']) == (mode not in ('header', 'header_reason'))
-
-
-def test_ftp_reads_fixed_directory_and_archives_without_writes(tmp_path):
-    class FTP:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def cwd(self, path): assert path == '/ultimate/kirby_assist/battle_logs'
-        def retrlines(self, command, receive):
-            assert command == 'NLST'
-            for name in ('match_1_0.bin', '/ultimate/kirby_assist/battle_logs/match_2_0.bin', '../escape.bin', 'unfinished.bin.tmp'):
-                receive(name)
-        def retrbinary(self, command, receive):
-            assert command == 'RETR match_1_0.bin'
-            receive(recording())
-    logs = BattleLogs(app(tmp_path, False))
-    with patch('sequence_transfer.connect', return_value=FTP()):
-        assert logs.perform({'operation': 'list', 'target': 'switch1'})['files'] == ['match_2_0.bin', 'match_1_0.bin']
-        result = logs.perform({'operation': 'download', 'target': 'switch1', 'name': 'match_1_0.bin'})
-        assert logs.path(result['id']).read_bytes() == recording()
-        for name in ('../escape.bin', 'name\r\nDELE file.bin', '/root.bin'):
-            with pytest.raises(ValueError):
-                logs.perform({'operation': 'download', 'target': 'switch1', 'name': name})
 
 
 @pytest.mark.parametrize('query,kind,value,args,name', [
@@ -1150,11 +1084,9 @@ def test_v8_indexed_combat_details_are_not_presented_as_volumes(kind, status, no
         decode(recording_v4(extension, version=8))
 
 
-def test_v6_geometry_coverage_required_and_old_versions_reject_new_details():
+def test_geometry_requires_coverage():
     with pytest.raises(ValueError):
-        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=9, geometry_coverage=False))
-    with pytest.raises(ValueError):
-        decode(recording_v4(coverage_tlv() + geometry_tlv(), version=9, geometry_coverage=False))
+        decode(recording_v4(coverage_tlv() + geometry_tlv(), geometry_coverage=False))
 
 
 def test_records_and_events_can_be_paged_independently(tmp_path):
@@ -1167,7 +1099,7 @@ def test_records_and_events_can_be_paged_independently(tmp_path):
     records = logs.get(identity, part='records', time_us=16_667 * 142)
     assert records['records'][0]['index'] == 142
     assert 'events' not in records and 'summary' not in records
-    with pytest.raises(ValueError, match='Invalid battle log page'):
+    with pytest.raises(ValueError, match='Invalid game log page'):
         logs.get(identity, part='invalid')
 
 
@@ -1185,25 +1117,9 @@ def test_library_skips_invalid_entries_and_checks_archive_identity(tmp_path):
 
 def test_switch_report_and_match_catalog_survive_restart_and_duplicate_import(tmp_path):
     name = 'battle_2026-12-16_08-30-40_UTC_match-7_stage-2_0m00s_ended.bin'
-    report = (b'generation=7\nretained_observations=3\nomitted_observations=0\ncapture_gaps=0\n'
-              b'gap_microseconds=0\nbuffer_full_drops=0\nincomplete_fighter_states=2\n')
-
-    class FTP:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def cwd(self, path): assert path == '/ultimate/kirby_assist/battle_logs'
-        def retrlines(self, command, receive):
-            for suffix in ('', '.quality.txt', '.tmp', '.quality.txt.tmp'):
-                receive(name + suffix)
-        def retrbinary(self, command, receive):
-            receive({'RETR ' + name: recording(), 'RETR ' + name + '.quality.txt': report}[command])
-
     logs = BattleLogs(app(tmp_path, False))
     logs.words = {'fighters': {6: 'Kirby'}}
-    with patch('sequence_transfer.connect', return_value=FTP()):
-        listing = logs.perform({'operation': 'list', 'target': 'switch2'})
-        assert listing['files'] == [name] and listing['reports'] == []
-        result = logs.perform({'operation': 'download', 'target': 'switch2', 'name': name, 'include_report': True})
+    result = logs.archive(recording(), name, 'switch2')
     logs.perform({'operation': 'import', 'name': 'Local match 7.bin', 'content': base64.b64encode(recording()).decode()})
     reopened = BattleLogs(app(tmp_path))
     entry, = reopened.library()['logs']
@@ -1248,7 +1164,7 @@ def test_local_report_import_and_missing_quality_fields(tmp_path):
     assert logs.perform({**request, 'report': 'x' * 8193})['summary']['quality'] == result['summary']['quality']
 
 
-def test_counter_report_round_trip_across_large_catalog_and_ftp(tmp_path):
+def test_counter_report_round_trip_across_large_catalog(tmp_path):
     count = 6500
     raw = recording(samples=count, inputs=False)
     counters = ','.join(['4294967295', '1', '-'] + [str(1000000000 + i) for i in range(count - 3)])
@@ -1258,19 +1174,6 @@ def test_counter_report_round_trip_across_large_catalog_and_ftp(tmp_path):
               f'global_counter_by_record={counters}\nfallback_records=1\n')
     assert len(report) > 65536
 
-    class FTP:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def cwd(self, path): pass
-        def retrbinary(self, command, receive):
-            data = report.encode() if command.endswith('.quality.txt') else raw
-            for offset in range(0, len(data), 8192):
-                receive(data[offset:offset + 8192])
-
-    with patch('sequence_transfer.connect', return_value=FTP()):
-        remote = BattleLogs(app(tmp_path / 'remote', False)).perform(
-            dict(operation='download', target='switch2', name='test.bin', include_report=True))
-    assert remote['summary']['quality']['global_counter_by_record'] == counters
     logs = BattleLogs(app(tmp_path))
     result = logs.perform(dict(operation='import', content=base64.b64encode(raw).decode(), report=report))
     identity = result['id']
@@ -1806,3 +1709,215 @@ def test_guard_or_capacity_failure_is_reported_without_an_active_slot():
     caps = {entry['id']: entry for entry in report['capabilities']}
     assert caps['absorber_volumes']['status'] == 'unavailable'
     assert caps['absorber_volumes']['observations'] == 0
+
+
+def envelope(kind, seq=0, data=b'', gen=0, session=19):
+    return struct.pack('<4sBBHIQQQQQQ', b'KBTM', 1, kind, 0, len(data), session, seq,
+                       gen, seq * 16667, 2, 3) + data
+
+
+def live_frame():
+    data = bytearray(with_ticks(recording(samples=1), [0]))
+    data[13] &= ~16
+    data[14] = 6
+    data[120] = 0
+    return bytes(data)
+
+
+def test_tcp_archive_and_replay(capsys):
+    import io
+    from receive_telemetry import receive
+    raw = (envelope(1) + envelope(4, 1) + envelope(2, 2, live_frame(), 7)
+           + envelope(3, 3, b'\x04', 7) + envelope(3, 4, gen=8))
+    archive = io.BytesIO()
+    receive(io.BytesIO(raw), archive, full=True)
+    assert archive.getvalue() == raw
+    output = capsys.readouterr().out
+    assert 'winner_mask=04' in output and 'winner_mask=unknown' in output
+    assert 'dropped=2 native_failures=3' in output
+    archive.seek(0)
+    assert receive(archive, extract=2) == live_frame()
+
+
+def test_tcp_rejects_invalid_envelopes_before_archiving():
+    import io
+    from receive_telemetry import receive
+    frame = live_frame()
+    for invalid in (envelope(1, 1), envelope(4, 2), envelope(4, 1, session=20),
+                    envelope(4, 1, gen=1), envelope(3, 1, b'xx'), envelope(5, 1),
+                    envelope(2, 1, frame, 8), envelope(2, 1, frame, 7)[:-1],
+                    envelope(4, 1)[:20], envelope(2, 1, recording(), 7),
+                    envelope(2, 1, with_ticks(frame, [None]), 7),
+                    envelope(2, 1, gen=7)[:8] + struct.pack('<I', 524289) + bytes(48)):
+        archive = io.BytesIO()
+        with pytest.raises(ValueError):
+            receive(io.BytesIO(envelope(1) + invalid), archive)
+        assert archive.getvalue() == envelope(1)
+
+
+def test_receiver_cli_reads_socket_and_extracts_local_frame(tmp_path, monkeypatch):
+    import socket
+    import sys
+    import receive_telemetry as client
+    raw = envelope(1) + envelope(2, 1, live_frame(), 7)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(client, 'require_direct_lan_route', lambda host: host)
+    peer, receiver = socket.socketpair()
+    with peer, receiver, patch.object(socket, 'create_connection', return_value=receiver) as connect:
+        peer.sendall(raw[:13])
+        peer.sendall(raw[13:])
+        peer.shutdown(socket.SHUT_WR)
+        monkeypatch.setattr(sys, 'argv', ['receiver', '192.168.1.10', '--archive', 'capture.kbtm'])
+        client.main()
+        connect.assert_called_once_with(('192.168.1.10', 42420), timeout=10)
+        assert peer.recv(1) == b''
+    assert (tmp_path / 'capture.kbtm').read_bytes() == raw
+    monkeypatch.setattr(sys, 'argv', ['receiver', '--replay', 'capture.kbtm', '--validate', '--extract', '1'])
+    client.main()
+    assert (tmp_path / 'frame-1.bin').read_bytes() == live_frame()
+
+
+def test_viewer_archive_seeks_across_blocks_and_rejects_stale_sessions(tmp_path):
+    import base64
+    from types import SimpleNamespace
+    from workbench_telemetry import Telemetry
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=True)
+    raw = (envelope(1) + envelope(2, 1, live_frame(), 7) + envelope(4, 2)
+           + envelope(2, 3, live_frame(), 7) + envelope(3, 4, b'\x04', 7))
+
+    def block(content, offset=0, token=None, final=True):
+        return viewer.perform(dict(operation='archive', offset=offset, token=token, final=final,
+                                   content=base64.b64encode(content).decode()))
+
+    try:
+        with pytest.raises(RuntimeError):
+            viewer.perform(dict(operation='connect', host='192.168.1.10'))
+        token = block(raw[:63], final=False)['token']
+        first = block(raw[63:], 63, token)
+        assert first['frames'] == 2 and first['winner'] is None
+        assert first['row']['time_us'] == 16667 and first['next_us'] == 50001
+        assert viewer.perform(dict(operation='seek', token=token, time_us=50000)) == first
+        last = viewer.perform(dict(operation='seek', token=token, index=1))
+        assert last['row']['index'] == 1 and last['winner'] == 4 and last['sequence'] == '3'
+        assert last['row']['captured_state_sha256'] == first['row']['captured_state_sha256']
+        with pytest.raises(ValueError, match='Truncated'):
+            block(raw[:-1])
+        assert viewer.archive is None
+        with pytest.raises(ValueError, match='expired'):
+            viewer.perform(dict(operation='seek', token=token))
+    finally:
+        viewer.close()
+
+
+def test_viewer_live_latest_only_and_disconnect_interrupts_partial_read(tmp_path):
+    import socket
+    import time
+    from types import SimpleNamespace
+    from workbench_telemetry import Telemetry
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=False)
+    with pytest.raises(ValueError):
+        viewer.perform(dict(operation='connect', host='127.0.0.1'))
+    peer, receiver = socket.socketpair()
+    with peer, receiver, patch('workbench_telemetry.require_direct_lan_route') as route, \
+            patch.object(socket, 'create_connection', return_value=receiver):
+        try:
+            session = viewer.perform(dict(operation='connect', host='192.168.1.10'))
+            worker = viewer.worker
+            peer.sendall(envelope(1) + envelope(2, 1, live_frame(), 7) + envelope(2, 2, live_frame(), 7)
+                         + envelope(3, 3, b'\x02', 7) + envelope(4, 4)[:5])
+            for _ in range(100):
+                state = viewer.perform(dict(operation='poll', **session))
+                if state.get('winner') or state.get('error'):
+                    break
+                time.sleep(.01)
+            route.assert_called_once_with('192.168.1.10')
+            assert state['status'] == 'Live', state
+            assert state['frames'] == 2 and state['row']['index'] == 1 and state['winner'] == 2
+            assert 'row' not in viewer.perform(dict(operation='poll', after=2, **session))
+            viewer.perform(dict(operation='disconnect', **session))
+            assert not worker.is_alive() and peer.recv(1) == b''
+        finally:
+            viewer.close()
+
+
+def test_game_logger_partial_events_seek_and_validate(tmp_path):
+    import base64
+    import io
+    from types import SimpleNamespace
+    from receive_telemetry import envelopes
+    from workbench_telemetry import Telemetry
+    menu = struct.pack('<BBHi', 1, 5, 0, -1)
+    scene = struct.pack('<BBBBIII', 1, 255, 255, 9, 123, 6, 0x80000000)
+    raw = envelope(1) + envelope(6, 1, menu) + envelope(5, 2, scene) + envelope(5, 3, bytes(16))
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=True)
+    try:
+        first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(raw).decode()))
+        assert first['frames'] == 0 and first['samples'] == 3 and first['scene'] is None
+        assert first['menu'] == dict(visible=True, page='TCP', fighter_kind=None)
+        token = first['token']
+        assert viewer.perform(dict(operation='seek', token=token, index=2))['menu'] is None
+        middle = viewer.perform(dict(operation='seek', token=token, time_us=33334))
+        assert middle['menu'] == first['menu'] and middle['row'] is None
+        assert middle['scene'] == dict(phase='Idle (nonbattle)', training=None, initialized=None,
+                                       mode=None, melee=None, valid=6, buttons=0x80000000)
+        events = viewer.perform(dict(operation='events', token=token))['events']
+        assert 'Kirby Assist' in events[0]['text'] and 'Idle' in events[1]['text']
+    finally:
+        viewer.close()
+    for kind, payload in ((5, scene[:-1]), (5, scene + b'x'), (5, b'\x04' + scene[1:]),
+                          (5, b'\x01\x02' + scene[2:]), (6, menu[:-1]), (6, menu + b'x'),
+                          (6, b'\x02' + menu[1:]), (6, b'\x01\x06' + menu[2:]),
+                          (6, menu[:2] + b'\x01' + menu[3:])):
+        with pytest.raises(ValueError):
+            list(envelopes(io.BytesIO(envelope(1) + envelope(kind, 1, payload))))
+    for kind, payload in ((5, scene), (6, menu)):
+        with pytest.raises(ValueError):
+            list(envelopes(io.BytesIO(envelope(1) + envelope(kind, 1, payload, 7))))
+
+
+def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tmp_path):
+    import base64
+    import io
+    import socket
+    import time
+    from types import SimpleNamespace
+    from receive_telemetry import envelopes
+    from workbench_telemetry import Telemetry
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=False)
+    peer, receiver = socket.socketpair()
+    with peer, receiver, patch('workbench_telemetry.require_direct_lan_route'), \
+            patch.object(socket, 'create_connection', return_value=receiver):
+        try:
+            session = viewer.perform(dict(operation='connect', host='192.168.1.10'))
+
+            def poll(seq, after=None):
+                for _ in range(100):
+                    data = viewer.perform(dict(operation='poll', after=after, **session))
+                    if data.get('sequence') == str(seq):
+                        return data
+                    time.sleep(.01)
+                pytest.fail(str(data))
+
+            peer.sendall(envelope(1) + envelope(4, 1) + envelope(6, 2, struct.pack('<BBHi', 1, 0, 0, 6)))
+            assert poll(2)['menu']['page'] == 'Ledge'
+            viewer.perform(dict(operation='record_start', **session))
+            peer.sendall(envelope(5, 3, struct.pack('<BBBBIII', 2, 0, 1, 9, 123, 5, 4))
+                         + envelope(2, 4, live_frame(), 7) + envelope(4, 5))
+            live = poll(5)
+            assert live['row']['fighters'] and live['scene']['mode'] == 123
+            peer.sendall(envelope(3, 6, b'\x02', 7) + envelope(5, 7, bytes([3]) + bytes(15)))
+            results = poll(7, after=1)
+            assert results['row'] is None and results['menu'] is None
+            assert results['events'][-1]['text'].startswith('Scene: Results')
+            saved = viewer.perform(dict(operation='record_stop', **session))
+            with viewer.perform(dict(operation='download', **session)) as file:
+                clip = file.read()
+            assert clip == (tmp_path / saved['filename']).read_bytes()
+            assert [p.kind for p in envelopes(io.BytesIO(clip), full=True)] == [1, 6, 5, 2, 4, 3, 5]
+            first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(clip).decode()))
+            frame = viewer.perform(dict(operation='seek', index=2, token=first['token']))
+            assert frame['row']['fighters'] and frame['menu']['page'] == 'Ledge'
+            result = viewer.perform(dict(operation='seek', index=4, token=first['token']))
+            assert result['winner'] == 2 and result['row'] is None
+        finally:
+            viewer.close()

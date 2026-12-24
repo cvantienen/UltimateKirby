@@ -394,7 +394,7 @@ impl Catalog {
         let mut parser = Parser::new(count_sections(headers)?)?;
         for (index, (header, table)) in sections.into_iter().enumerate() {
             if header == "universal.settings" {
-                return Err("Use [settings] in configs.toml, not [universal.settings]".into());
+                return Err("Global settings are not supported in sequence files".into());
             }
             parser.open_section(&header, index + 1)?;
             let mut activation = None;

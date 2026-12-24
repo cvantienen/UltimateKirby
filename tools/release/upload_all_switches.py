@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Upload selected plugins to both saved routes; plugin-only by default.
+"""Upload the Standard plugin pair to both saved routes; plugin-only by default.
 Each target is attempted independently. Optional explicit TOML configuration
-sync occurs only after that target's plugin has been uploaded and verified.
+sync occurs only after that target's pair has been uploaded and verified.
 """
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ def deployment_plan(version: str):
 
 def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    tool_paths.add_release_mode_options(parser)
     parser.add_argument("-v", "--version", required=True, type=upload_switch.release_version)
     parser.add_argument("--config-direction", choices=("repo-to-switch", "switch-to-repo"))
     parser.add_argument("--confirm-config", action="store_true")
@@ -54,9 +53,8 @@ def main() -> None:
     failures: list[str] = []
     uploader = tool_paths.helper_path(tool_paths.TOOLS_ROOT, "upload_switch.py")
     bundled = getattr(sys, "frozen", False) and not uploader.is_file()
-    label, feature = tool_paths.release_mode(diagnostic=options.diagnostic)
     for host, port, target in routes:
-        print(f"\n=== {host}:{port}: {target.upper()} {options.version} {label} ===", flush=True)
+        print(f"\n=== {host}:{port}: {target.upper()} {options.version} Standard ===", flush=True)
         command = [
             sys.executable,
             *( ["--workbench-helper", "upload_switch"] if bundled else [str(uploader)] ),
@@ -64,8 +62,6 @@ def main() -> None:
             "-v",
             options.version, "--port", str(port), "--target", target,
         ]
-        if feature:
-            command.append("--" + feature)
         if options.config_direction:
             command += ['--config-direction', options.config_direction]
         if options.confirm_config:

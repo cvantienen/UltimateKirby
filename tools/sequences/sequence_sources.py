@@ -11,9 +11,9 @@ import secrets
 import tomllib
 
 ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).expanduser().resolve()
-SOURCE = ROOT / 'deployment/ultimate/kirby_assist/configs.toml'
+SOURCE = ROOT / 'deployment/ultimate/kirby_assist/templates.toml'
 MAX_BYTES = 512 * 1024
-RESERVED_FIGHTER_IDS = ('universal', 'settings', 'menu', 'template', 'config', 'configs')
+RESERVED_FIGHTER_IDS = ('universal', 'settings', 'menu', 'template', 'config', 'configs', 'templates')
 ID = re.compile(r'[a-z][a-z0-9_]*\Z')
 
 
@@ -42,7 +42,7 @@ def validate_toml(data: bytes, owner: str | None = None) -> dict:
     parsed = tomllib.loads(data.decode('utf-8'))
     if owner in RESERVED_FIGHTER_IDS:
         raise ValueError('Invalid fighter owner')
-    allowed = {'settings', 'menu', 'template'} if owner is None else {owner}
+    allowed = {'template'} if owner is None else {owner}
     if not parsed or not set(parsed) <= allowed or any(not isinstance(value, dict) for value in parsed.values()):
         raise ValueError('Tables must belong only to ' + ', '.join(sorted(allowed)))
     def fields(value):
@@ -78,8 +78,8 @@ def sections(data: bytes):
         header = line.split(b'#', 1)[0].strip()
         if header.startswith(b'[') and header.endswith(b']'):
             owner = header[1:-1].split(b'.', 1)[0].decode().strip()
-            if owner in ('settings', 'menu', 'template'):
-                owner = 'configs'
+            if owner == 'template':
+                owner = 'templates'
             else:
                 owner = fighter_id(owner)
             starts.append((owner, offset))
@@ -92,7 +92,7 @@ def assemble(path: Path | None = None) -> bytes:
     """Read ONE TOML file; never discovers or combines fighters."""
     path = Path(path or SOURCE)
     data = read_config(path)
-    validate_toml(data, None if path.name == 'configs.toml' else path.stem)
+    validate_toml(data, None if path.name == 'templates.toml' else path.stem)
     return data
 
 
@@ -114,8 +114,10 @@ def write_generated(data: bytes, output: Path | None = None) -> None:
 
 def config_files(source: Path) -> dict[str, bytes]:
     source = Path(source)
-    if source.name != 'configs.toml':
-        raise ValueError('Configuration folder root must be configs.toml')
+    if source.is_dir():
+        source = source / 'templates.toml'
+    if source.name != 'templates.toml':
+        raise ValueError('Configuration folder root must be templates.toml')
     if source.parent.is_symlink() or (source.parent / 'fighters').is_symlink():
         raise ValueError('Symlink configuration folders are unsupported')
     paths = [source, *sorted((source.parent / 'fighters').glob('*.toml'))]
@@ -126,7 +128,7 @@ def config_files(source: Path) -> dict[str, bytes]:
         if not path.exists():
             continue
         name = path.relative_to(source.parent).as_posix()
-        owner = None if name == 'configs.toml' else path.stem
+        owner = None if name == 'templates.toml' else path.stem
         if owner is not None and not valid_fighter_id(owner):
             raise ValueError('Invalid fighter filename')
         result[name] = assemble(path)

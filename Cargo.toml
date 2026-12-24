@@ -22,13 +22,6 @@ nnsdk = "0.6.2"
 imgui-api = { git = "https://github.com/Coolsonickirby/imgui-api", rev = "f0692019d0affdca9521c0eca586486a59432481" }
 kirby_assist_core = { path = "crates/kirby_assist_core" }
 
-[features]
-default = []
-diagnostic = []
-
-# Standard builds include the battle menu and identical runtime-controlled logging.
-# Network streams start disabled. Training permissions still protect remote edits.
-
 [profile.dev]
 panic = "abort"
 

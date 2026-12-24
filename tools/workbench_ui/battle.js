@@ -374,6 +374,7 @@ function renderEvents(result) {
     node("span", seconds(event.time_us), button).className = "event-time";
     button.append(document.createTextNode(event.text));
     button.dataset.index = event.index;
+    button.disabled = Boolean(tcp?.live);
     button.onclick = () => {
       pause();
       seek(null, event.index);
@@ -382,7 +383,7 @@ function renderEvents(result) {
   });
   if (!result.events.length)
     node("p", "No matching observed events.", $("events"));
-  $("events-current").disabled = eventTotal === 0;
+  $("events-current").disabled = tcp?.live || eventTotal === 0;
   $("events-back").disabled = eventStart === 0;
   $("events-next").disabled = eventStart + result.events.length >= eventTotal;
   $("event-page").textContent = eventTotal
@@ -508,6 +509,15 @@ function fighterTrail(row, fighter, sampleOffset) {
 function renderArena(row, time = row.time_us, next = null) {
   visualTime = time; visualNext = next;
   const ctx = clearArena();
+  if (row.noFrame) {
+    ctx.fillStyle = "#dfe9fa";
+    ctx.textAlign = "center";
+    ctx.font = "22px system-ui";
+    ctx.fillText(row.scene?.phase ?? "Scene unknown", 400, 200);
+    ctx.font = "16px system-ui";
+    ctx.fillText("No fighter observations", 400, 235);
+    return;
+  }
   const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
   const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
@@ -781,11 +791,13 @@ function renderSample(row) {
   ]) metric($("sample-stats"), label, value);
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
+    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update ?? "—"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
   $("sample-checksum").textContent = row.captured_state_sha256
     ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
   $("raw").textContent = JSON.stringify(row, null, 2);
   renderControllers(row);
+  if (row.scene?.buttons != null)
+    node("p", `Last native mapper buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
   renderQueries(row);
   renderCaptureCoverage(row);
   renderLosses(row);
@@ -811,11 +823,11 @@ function renderSample(row) {
   );
   $("sample-quality").textContent =
     `${row.fighters.length} fighters observed · ${(row.objects || []).length} attack-observed objects · ${missing.length ? "Unobserved roster IDs: " + missing.map((item) => item.id).join(", ") : "No missing roster fighters in this sample"}${Number(row.update_gap) > 0 ? " · Gap before this sample; do not infer intervening actions" : ""}`;
-  const counter = globalCounters[row.index];
+  const counter = globalCounters[row.index] ?? row.global_counter;
   if (counter != null) {
     $("sample-quality").textContent += counter === "-" ? " · Time-based capture" : " · Global counter " + counter;
   }
-  $("previous").disabled = $("first").disabled = selected === 0;
+  $("previous").disabled = $("first").disabled = tcp?.live || selected === 0;
   $("next").disabled = $("last").disabled = selected >= summary.count - 1;
   $("jump-time").max = summary.duration_us / 1e6;
   highlightEvent();
@@ -870,12 +882,170 @@ function renderSample(row) {
   if (!row.fighters.length)
     node("p", "No fighters observed in this sample.", $("fighters"));
 }
+let tcp = null;
+const telemetry = data => api("/api/battle/telemetry", data);
+function releaseTCP() {
+  const source = tcp;
+  tcp = null;
+  if (!source) return;
+  clearTimeout(source.timer);
+  $("scene-status").textContent = "";
+  $("record-status").textContent = "Recordings stay in the Workbench state folder under battle-logs.";
+  $("event-type").nextElementSibling.hidden = false;
+  for (const id of ["record-start", "record-stop", "record-download"]) $(id).disabled = true;
+  $("tcp-status").textContent = "Disconnected";
+  $("tcp-stop").disabled = true;
+  telemetry({ operation: "disconnect", token: source.token }).catch(() => {});
+}
+function recordingControls(data) {
+  $("record-start").disabled = data.recording || ["Closed", "Error"].includes(data.status);
+  $("record-stop").disabled = !data.recording;
+  $("record-download").disabled = data.recording || !data.filename;
+  $("record-status").textContent = data.record_error || (data.filename
+    ? `${data.recording ? "Recording" : "Saved"} · battle-logs/${data.filename}`
+    : "Not recording · files stay in the Workbench state folder under battle-logs.");
+}
+for (const operation of ["record_start", "record_stop", "download"]) {
+  $(operation === "download" ? "record-download" : operation.replace("_", "-")).onclick = () => action(async () => {
+    const source = tcp;
+    if (!source?.live) return;
+    const data = {operation, token: source.token};
+    if (operation === "download") {
+      const response = await fetch("/api/battle/telemetry", {
+        method: "POST", headers: {"X-Workbench-Token": BATTLE_TOKEN, "Content-Type": "application/json"},
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw Error((await response.json()).error);
+      save(await response.blob(), "game.kbtm");
+    } else {
+      const result = await telemetry(data);
+      if (source === tcp) recordingControls(result);
+    }
+  });
+}
+function showTCP(data) {
+  const live = tcp.live;
+  $("event-type").nextElementSibling.hidden = true;
+  if (live) recordingControls(data);
+  const label = live ? data.status : "KBTM playback";
+  $("tcp-status").textContent = data.error || `${label} · ${data.frames} frames${data.fps == null ? "" : ` · ${data.fps} fps · ${data.bytes} bytes`}`;
+  status(data.error || label, Boolean(data.error));
+  if (data.session == null) return;
+  $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Dropped ${data.dropped} · Native failures ${data.native_failures}`;
+  const entries = Array.from({length: 8}, (_, i) => i).filter(i => data.winner & (1 << i));
+  $("match-result").textContent = data.end_generation != null
+    ? `Match ${data.end_generation} ended · ${entries.length ? "Top-ranked entries (0-based): " + entries.join(", ") : "Winner unavailable"}`
+    : "Waiting for match outcome";
+  const scene = data.scene, menu = data.menu;
+  $("scene-status").textContent = [
+    `Scene: ${scene?.phase ?? "Unknown"}`, `Training: ${scene?.training ?? "unknown"}`,
+    `Initialized: ${scene?.initialized ?? "unknown"}`, `Raw mode: ${scene?.mode ?? "unknown"}`,
+    `Melee: ${scene?.melee ?? "unknown"}`, `Kirby Assist overlay: ${!menu ? "unknown" :
+      menu.visible ? `visible · ${menu.page ?? "unknown page"} · fighter ${menu.fighter_kind ?? "unknown"}` : "hidden"}`,
+  ].join(" · ");
+  if (live && data.events && data.events.at(-1)?.index !== tcp.lastEvent) {
+    tcp.lastEvent = data.events.at(-1)?.index;
+    renderEvents({events: data.events, event_start: 0, event_total: data.events.length});
+  }
+  if (!data.row && (!data.samples || (live && data.samples === tcp.samples))) return;
+  const index = data.index ?? (data.samples != null ? data.samples - 1 : data.row.index);
+  const frame = live && data.row === undefined && data.frames === tcp.after ? currentRow : data.row;
+  const row = {...(frame ?? {noFrame: true, fighters: []}), index,
+    time_us: data.sample_us ?? data.elapsed_us, scene, menu};
+  tcp.samples = data.samples;
+  if (tcp.generation !== data.generation || fighterChoices.size > 64) {
+    hiddenFighters.clear();
+    fighterChoices.clear();
+    $("fighter-filters").replaceChildren();
+  }
+  tcp.generation = data.generation;
+  tcp.after = data.frames;
+  tcp.next = data.next_us;
+  summary = { count: data.samples ?? data.frames, duration_us: data.duration_us ?? data.elapsed_us };
+  records = [row];
+  pageStart = index;
+  $("seek").max = summary.duration_us;
+  for (const id of ["seek", "play", "jump", "jump-time"]) $(id).disabled = live || summary.count < 2;
+  renderSample(row);
+  if (playing) renderArena(row);
+  if (!live && data.samples && !eventLoading && (!eventButtons.length ||
+      ($("events-follow").checked && (index < eventStart || index >= eventStart + eventButtons.length))))
+    events(0, true);
+}
+async function pollTCP(source) {
+  try {
+    const data = await telemetry({operation: "poll", token: source.token, after: source.after});
+    if (source !== tcp) return;
+    showTCP(data);
+    if (!["Closed", "Error"].includes(data.status))
+      source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : 50);
+  } catch (error) {
+    if (source === tcp) {
+      releaseTCP();
+      status(error.message, true);
+    }
+  }
+}
+async function startTCP(file) {
+  await openLog("");
+  renderArchive("");
+  let token;
+  try {
+    if (!file) {
+      const result = await telemetry({operation: "connect", host: $("tcp-host").value.trim()});
+      tcp = {token: result.token, live: true};
+      pollTCP(tcp);
+    } else {
+      if (!file.name.toLowerCase().endsWith(".kbtm") || !file.size || file.size > 4 * 1024 ** 3)
+        throw Error("Choose a nonempty .kbtm up to 4 GiB");
+      const block = 4 * 1024 * 1024;
+      for (let offset = 0; offset < file.size; offset += block) {
+        status(`Indexing KBTM… ${Math.floor(100 * offset / file.size)}%`);
+        const content = await readBlock(file.slice(offset, offset + block));
+        const final = offset + block >= file.size;
+        const result = await telemetry({operation: "archive", token, offset, final, content});
+        token = result.token;
+        if (final) {
+          tcp = {token, live: false};
+          showTCP(result);
+        }
+      }
+    }
+    $("tcp-stop").disabled = false;
+  } catch (error) {
+    if (token && !tcp) telemetry({operation: "disconnect", token}).catch(() => {});
+    releaseTCP();
+    throw error;
+  }
+}
+$("tcp-connect").disabled = $("tcp-host").disabled = BATTLE_OFFLINE;
+if (BATTLE_OFFLINE) $("tcp-status").textContent = "Offline mode · local playback only";
+$("tcp-connect").onclick = () => action(() => startTCP());
+$("tcp-stop").onclick = () => openLog("");
+$("tcp-file").onchange = () => {
+  const file = $("tcp-file").files[0];
+  $("tcp-file").value = "";
+  if (file) action(() => startTCP(file));
+};
+window.addEventListener("pagehide", () => {
+  if (tcp) fetch("/api/battle/telemetry", {
+    method: "POST", keepalive: true,
+    headers: {"X-Workbench-Token": BATTLE_TOKEN, "Content-Type": "application/json"},
+    body: JSON.stringify({operation: "disconnect", token: tcp.token}),
+  }).catch(() => {});
+});
 async function seek(time = null, start = 0, resume = false) {
-  if (!identity) return;
+  if (!identity && (!tcp || tcp.live)) return;
   loading = true;
   const request = ++seekGeneration;
   const current = generation;
   try {
+    if (tcp) {
+      const data = await telemetry({operation: "seek", token: tcp.token,
+        ...(time == null ? {index: start} : {time_us: Math.round(time)})});
+      if (current === generation && request === seekGeneration) showTCP(data);
+      return;
+    }
     const result = await api(query(start, time, "records"));
     if (current !== generation || request !== seekGeneration) return;
     records = result.records;
@@ -896,6 +1066,7 @@ async function seek(time = null, start = 0, resume = false) {
 }
 async function openLog(id) {
   pause();
+  releaseTCP();
   generation++;
   eventGeneration++;
   eventLoading = false;
@@ -979,8 +1150,7 @@ async function openLog(id) {
     }
   }
 }
-let archiveRows = [], remoteRows = [];
-let stopDownloads = false, archiveKey = "";
+let archiveRows = [], archiveKey = "";
 function matchInfo(name) {
   const date = /^battle_(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)(\.\d+)?_UTC/.exec(name);
   const match = /_match-(\d+)_stage-(unknown|\d+)_(\d+)m(\d+)s_(buffer-full|ended|interrupted|shutdown|gap|unfinished)/.exec(name);
@@ -1073,77 +1243,21 @@ async function library(chosen = null) {
   archiveKey = key;
   archiveRows = result.logs.map(archiveRow);
   renderArchive(chosen ?? identity);
-  if (remoteRows.length) renderRemote();
 }
-function selectedFiles() {
-  return Array.from($("remote-file").selectedOptions, o => o.value).filter(Boolean);
-}
-function renderRemote() {
-  const select = $("remote-file"), selected = new Set(selectedFiles());
-  const saved = new Map();
-  for (const row of archiveRows) for (const source of row.sources || [])
-    if (source.target === $("target").value && !saved.has(source.name)) saved.set(source.name, row);
-  const filter = $("remote-filter").value;
-  const candidates = remoteRows.filter(row => {
-    row.saved = saved.get(row.name);
-    row.roster = row.saved?.roster;
-    if (filter === "new") return !row.saved;
-    if (filter === "saved") return !!row.saved;
-    if (filter === "ended") return row.finish === "ended";
-    if (filter === "partial") return row.finish && row.finish !== "ended";
-    return true;
-  });
-  const rows = filterLogs(candidates, "remote");
-  const options = document.createDocumentFragment();
-  const prompt = new Option(rows.length ? "Choose one or more matches" : "No matching recordings", "");
-  prompt.disabled = true;
-  options.append(prompt);
-  for (const row of rows) {
-    const option = new Option((row.saved ? "✓ " : "") + logLabel(row), row.name);
-    option.dataset.saved = row.saved ? "yes" : "no";
-    option.selected = selected.has(row.name);
-    options.append(option);
-  }
-  select.replaceChildren(options);
-  if (rows.length === 1 && !selected.size) select.value = rows[0].name;
-  $("remote-count").textContent = rows.length + " of " + remoteRows.length + " · UTC · ✓ archived";
-  updateDownload();
-}
-function updateDownload() {
-  const files = selectedFiles();
-  const disabled = busy || BATTLE_OFFLINE || $("remote-file").dataset.target !== $("target").value;
-  $("download").disabled = disabled || !files.length;
-  $("download").textContent = files.length > 1 ? "Download " + files.length + " matches" : "Download & open";
-  $("select-new").disabled = disabled || !$("remote-file").querySelector('[data-saved="no"]');
-  const detail = $("remote-detail");
-  const row = remoteRows.find(r => r.name === files[0]);
-  describeLog(detail, files.length === 1 && row);
-  if (files.length > 1) node("strong", files.length + " matches selected", detail);
-  if (files.length === 1 && row?.saved) node("span", "Archived by filename", detail);
-}
-$("select-new").onclick = () => {
-  for (const option of $("remote-file").options) option.selected = option.dataset.saved === "no";
-  updateDownload();
-};
 $("archive-search").oninput = $("archive-sort").onchange = $("archive-source").onchange = () => renderArchive();
-$("remote-search").oninput = $("remote-sort").onchange = $("remote-filter").onchange = renderRemote;
 async function action(callback) {
   if (busy) return;
   busy = true;
   pause();
   const controls = [
-    "archive-source", "archive-search", "archive-sort",
-    "remote-list", "remote-file", "remote-filter", "remote-sort", "remote-search", "select-new",
-    "download",
+    "archive-source", "archive-search", "archive-sort", "tcp-file", "tcp-connect",
     "import",
     "refresh",
     "library",
-    "target",
     "export-raw",
     "export-json",
   ];
   controls.forEach((id) => ($(id).disabled = true));
-  $("target").dispatchEvent(new Event("choices-state"));
   try {
     await callback();
   } catch (error) {
@@ -1151,83 +1265,19 @@ async function action(callback) {
   } finally {
     busy = false;
     controls.forEach((id) => ($(id).disabled = false));
+    $("tcp-connect").disabled = BATTLE_OFFLINE;
     $("export-raw").disabled = $("export-json").disabled =
       !identity || !summary;
-    $("remote-list").disabled = BATTLE_OFFLINE;
-    updateDownload();
-    $("target").dispatchEvent(new Event("choices-state"));
   }
 }
-function clearRemote() {
-  remoteRows = [];
-  delete $("remote-file").dataset.target;
-  $("remote-file").replaceChildren(new Option("List logs first", ""));
-  $("remote-count").textContent = "Saved game logs";
-  $("transfer-results").replaceChildren();
-  updateDownload();
+function readBlock(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Unable to read file"));
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.readAsDataURL(blob);
+  });
 }
-$("remote-list").onclick = () =>
-  action(async () => {
-    clearRemote();
-    status("Listing saved game logs over FTP…");
-    const target = $("target").value;
-    const result = await api("/api/battle", { operation: "list", target });
-    remoteRows = result.files.map(matchInfo);
-    $("remote-file").dataset.target = target;
-    renderRemote();
-    status(result.files.length + " recordings on " + sourceLabel(target));
-  });
-$("remote-file").onchange = updateDownload;
-$("target").onchange = () => {
-  clearRemote();
-  if (!BATTLE_OFFLINE) status("List game logs for the selected Switch.");
-};
-$("stop-download").onclick = () => {
-  stopDownloads = true;
-  $("stop-download").disabled = true;
-};
-$("download").onclick = () =>
-  action(async () => {
-    const files = selectedFiles(), target = $("target").value;
-    if (!files.length || $("remote-file").dataset.target !== target)
-      throw new Error("List and choose a log for the selected Switch first");
-    const stop = $("stop-download"), progress = $("transfer-results");
-    stopDownloads = stop.disabled = false;
-    stop.hidden = files.length === 1;
-    progress.replaceChildren();
-    const label = node("strong", "", progress);
-    let completed = 0, failed = 0, lastId;
-    const remaining = new Set(files);
-    try {
-      for (const name of files) {
-        if (stopDownloads) break;
-        label.textContent = "Downloading " + (completed + failed + 1) + " of " + files.length + " · " + name;
-        try {
-          const result = await api("/api/battle", {
-            operation: "download", target, name,
-          });
-          lastId = result.id;
-          completed++;
-          remaining.delete(name);
-        } catch (error) {
-          failed++;
-          node("p", name + " · " + error.message, progress);
-        }
-      }
-    } finally {
-      stop.hidden = true;
-      label.textContent = completed + " saved · " + failed + " failed · " + (files.length - completed - failed) + " remaining";
-    }
-    if (completed) {
-      if (files.length === 1) await openLog(lastId);
-      await library(files.length === 1 ? lastId : null);
-      if (files.length > 1) {
-        for (const option of $("remote-file").options)
-          option.selected = remaining.has(option.value);
-      }
-    }
-    if (files.length > 1 || failed) status(label.textContent, failed > 0);
-  });
 $("import").onchange = () =>
   action(async () => {
     const files = Array.from($("import").files);
@@ -1243,13 +1293,8 @@ $("import").onchange = () =>
     let result;
     for (let offset = 0; offset < file.size; offset += blockSize) {
       const final = offset + blockSize >= file.size;
-      status(final ? "Validating local battle log…" : `Importing match… ${Math.floor(100 * offset / file.size)}%`);
-      const content = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error("Unable to read file"));
-        reader.onload = () => resolve(String(reader.result).split(",")[1]);
-        reader.readAsDataURL(file.slice(offset, offset + blockSize));
-      });
+      status(final ? "Validating local game log…" : `Importing match… ${Math.floor(100 * offset / file.size)}%`);
+      const content = await readBlock(file.slice(offset, offset + blockSize));
       result = await api("/api/battle", { operation, name: file.name, content, offset, final, upload: result?.upload });
     }
     await openLog(result.id);
@@ -1362,7 +1407,10 @@ function tick(now) {
       summary.duration_us,
       playTime + (now - playOrigin) * 1000 * Number($("speed").value),
     );
-    if (
+    if (tcp) {
+      if (tcp.next != null && time >= tcp.next) seek(time);
+      else if (selected === summary.count - 1) pause();
+    } else if (
       time > records[records.length - 1].time_us &&
       records[records.length - 1].index < summary.count - 1
     )
@@ -1389,6 +1437,13 @@ async function events(offset, around = false) {
   eventLoading = true;
   const log = identity;
   try {
+    if (tcp) {
+      if (tcp.live) return;
+      const start = around ? Math.floor(selected / 25) * 25 : offset;
+      const result = await telemetry({operation: "events", token: tcp.token, start});
+      if (current === eventGeneration) renderEvents(result);
+      return;
+    }
     const params = new URLSearchParams(query(selected, null, "events").split("?")[1]);
     params.set("event_start", String(offset));
     if (around) params.set("event_index", String(selected));
@@ -1418,11 +1473,11 @@ function pageEvents(offset) {
   events(offset);
 }
 $("events-follow").onchange = () => {
-  if (identity && $("events-follow").checked) events(0, true);
+  if ((identity || (tcp && !tcp.live)) && $("events-follow").checked) events(0, true);
   else highlightEvent();
 };
-$("events-back").onclick = () => pageEvents(Math.max(0, eventStart - 100));
-$("events-next").onclick = () => pageEvents(eventStart + 100);
+$("events-back").onclick = () => pageEvents(Math.max(0, eventStart - (tcp ? 25 : 100)));
+$("events-next").onclick = () => pageEvents(eventStart + (tcp ? 25 : 100));
 function save(blob, name) {
   const url = URL.createObjectURL(blob),
     link = document.createElement("a");
@@ -1472,10 +1527,6 @@ $("export-json").onclick = () =>
     save(new Blob(parts, { type: "application/json" }), exportName(log, "json"));
     status("Complete analysis JSON exported.");
   });
-if (BATTLE_OFFLINE) {
-  $("remote-list").disabled = $("download").disabled = true;
-  status("Offline smoke: local imports and playback only; FTP disabled.");
-}
 loadAssets();
 library().catch((error) => status(error.message, true));
 setInterval(() => {

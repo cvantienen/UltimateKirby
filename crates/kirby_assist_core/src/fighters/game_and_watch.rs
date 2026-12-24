@@ -33,7 +33,7 @@ pub fn supports(kind: i32) -> bool {
 }
 
 /// Mr. Game & Watch reflector timing and estimated body envelope.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     /// Native Oil Panic startup before reflection or absorption can begin.
     pub startup: f32,
@@ -138,7 +138,7 @@ pub fn bucket(status: i32) -> bool {
 }
 
 /// Predicted incoming projectile contact used to time Oil Panic.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Threat {
     /// Native battle-object ID of the threatening projectile.
     pub id: u32,
@@ -219,7 +219,7 @@ pub fn predict_with_air(
 }
 
 /// Copied Mr. Game & Watch state used to decide whether Oil Panic can be requested.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     /// Observed fighter's native kind ID.
     pub kind: i32,
@@ -237,7 +237,7 @@ pub struct Context {
     pub animation: AnimationSample,
 }
 /// Filter before spending the hitbox budget or ranking competing projectiles.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct ReflectionTargets {
     pub tracked: Option<ProjectileKey>,
     attempted: [Option<ProjectileKey>; ATTEMPT_MEMORY],

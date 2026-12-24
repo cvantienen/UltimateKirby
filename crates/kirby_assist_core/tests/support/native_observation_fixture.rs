@@ -6,23 +6,23 @@ use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
-#[path = "../../../../src/game_reader/reads/frame.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/reads/frame.rs"]
 mod frame;
 #[path = "native_observation.rs"]
 mod game_reader;
-#[path = "../../../../src/game_reader/grabs.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/grabs.rs"]
 mod grabs;
-#[path = "../../../../src/game_reader/adapters/hitboxes.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/adapters/hitboxes.rs"]
 mod hitboxes;
-#[path = "../../../../src/game_reader/memory.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/memory.rs"]
 mod memory;
-#[path = "../../../../src/game_reader/native.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/native.rs"]
 mod native_abi;
-#[path = "../../../../src/game_reader/reads/mod.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/reads/mod.rs"]
 mod observations;
-#[path = "../../../../src/game_reader/recording.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/recording.rs"]
 mod recording;
-#[path = "../../../../src/game_reader/sampling.rs"]
+#[path = "../../../../crates/game_reader/src/game_reader/sampling.rs"]
 mod sampling;
 use game_reader as game;
 use kirby_assist_core::fighters::native_states::{situation, status};

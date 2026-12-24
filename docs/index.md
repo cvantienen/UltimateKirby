@@ -8,6 +8,6 @@ Kirby Assist sends controller inputs for the selected local player in Super Smas
 
 [Fighter profiles and downloads](FIGHTERS.md) cover roster identity, supplied recipes, and reference frame data. A [searchable syntax sheet](SEQUENCE_SYNTAX_CHEATSHEET.html) is available for offline use.
 
-For live debugging, start [Skyline Listen](DIAGNOSTICS.md) before launching Smash.
+[Troubleshoot](DIAGNOSTICS.md) the plugin pair in offline Training. The reader starts on; streaming is optional.
 
 Use [Workbench](WORKBENCH.md) to edit or transfer files and inspect recordings. [Build and release](BUILD.md), [Development](DEVELOPMENT.md), and [Telemetry](TELEMETRY.md) cover maintenance.

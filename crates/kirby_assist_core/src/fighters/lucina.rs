@@ -60,7 +60,7 @@ pub fn ready(status: i32, situation: i32) -> bool {
         && status != status::SPECIAL_LW
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     pub startup: f32,
     pub input_delay: f32,
@@ -99,7 +99,7 @@ impl Config {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub kind: i32,
     pub situation: i32,
