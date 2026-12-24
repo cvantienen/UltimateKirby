@@ -168,16 +168,15 @@ unsafe fn capture_battle_context(
             }
         }
         record(Query::RemainingMatchFrames, u64::from(context.remaining_frames));
-        let (decisions, dropped) = crate::game_reader::controller_capture::take_decisions(sample.generation);
+        let dropped = crate::game_reader::controller_capture::drain_decisions(sample.generation, |decision| {
+            observe_query(Key { id: recording::NO_LOCAL_FIGHTER, query: Query::MapperDecision, args: decision.args },
+                          decision.flags, sample.update);
+        });
         if dropped != 0 {
             OBSERVATIONS.with(|slot| {
                 let mut observations = slot.borrow_mut();
                 observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(dropped);
             });
-        }
-        for decision in decisions {
-            observe_query(Key { id: recording::NO_LOCAL_FIGHTER, query: Query::MapperDecision, args: decision.args },
-                          decision.flags, sample.update);
         }
         if sample.update == 1 {
             if let Some((value, args)) = crate::game_reader::controller_capture::opening_facts() {

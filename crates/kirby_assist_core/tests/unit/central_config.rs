@@ -86,8 +86,17 @@ fn appearance_replacement_does_not_recover_malformed_templates_for_save() {
 #[test]
 fn central_configuration_loads_settings_appearance_and_templates_together() {
     let source = "[settings]\nauto_tech=true\n[menu]\ntheme=2\n[template.defend]\nstart_delay=0\nactions='shield:4'\n";
-    parse(source).unwrap();
-    appearance(source).unwrap();
+    let shared = startup(source).unwrap();
+    assert_eq!(shared.appearance.theme, 2);
+    assert!(shared.appearance_status.is_none());
+    assert!(shared.config.controls.auto_tech);
+    assert_eq!(shared.catalog.templates.len(), 1);
+
+    let repaired = startup(&source.replace("theme=2", "theme='invalid'")).unwrap();
+    assert_eq!(repaired.appearance, Appearance::default());
+    assert!(repaired.appearance_status.is_some());
+    assert!(repaired.config.controls.auto_tech);
+    assert_eq!(repaired.catalog, shared.catalog);
 }
 
 #[test]

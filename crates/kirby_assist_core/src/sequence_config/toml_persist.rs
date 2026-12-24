@@ -223,8 +223,7 @@ pub fn update_tuning(
 fn apply_tuning(
     document: &mut Value, kind: i32, tuning: crate::config::fighter::Tuning,
 ) -> Result<(), String> {
-    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    let fighter = profiles.profile(kind).ok_or("Unknown fighter")?.name;
+    let fighter = crate::fighters::fighter_profiles::profile_name(kind).ok_or("Unknown fighter")?;
     let mut path = [fighter.into(), "settings".into()];
     let fighters = document.as_table().ok_or("Expected TOML document")?;
     for (name, slots) in fighter_tables(fighters, fighter) {

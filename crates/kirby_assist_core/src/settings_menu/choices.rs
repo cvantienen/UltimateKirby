@@ -118,13 +118,10 @@ impl MenuSelection {
         let mut records = catalog::Catalog::default();
         for slot in PresetSlot::ALL {
             let options = presets.list(slot).options;
-            let entries: Vec<_> = saved
-                .entries()
-                .iter()
-                .filter(|e| e.fighter_kind == kind && e.slot == slot && e.sequence.mode.is_none())
-                .collect();
+            let entries = saved.entries().iter()
+                .filter(|e| e.fighter_kind == kind && e.slot == slot && e.sequence.mode.is_none());
             for (index, old) in options.iter().enumerate() {
-                if !entries.iter().any(|e| e.choice == old.id) {
+                if !entries.clone().any(|e| e.choice == old.id) {
                     records.drafts.insert(
                         (slot as usize, index),
                         catalog::Draft {

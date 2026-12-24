@@ -325,8 +325,9 @@ impl SettingsMenu {
     pub(super) fn test_view_revision(&self) -> Option<(u64, u64)> {
         self.current().map(|s| (s.revision, s.content_revision))
     }
-    pub(super) fn load_appearance(&mut self) {
-        (self.appearance, self.appearance_status) = preferences::load();
+    pub(super) fn load_appearance(&mut self, appearance: kirby_assist_core::settings_menu::Appearance, status: Option<String>) {
+        self.appearance = appearance;
+        self.appearance_status = status;
     }
 
     /// Returns the selection for the currently selected fighter.
@@ -834,8 +835,9 @@ fn new_selection_from_library(
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
         let catalog = library.for_fighter(kind);
+        drop(library);
         selection.load_saved_recipes(&profile.menu_options, &catalog, kind);
-        selection.tuning = library.tuning.get(&kind).copied().unwrap_or_default();
+        selection.tuning = catalog.tuning.get(&kind).copied().unwrap_or_default();
     } else {
         selection.apply_fighter_bindings(&profile.menu_options, kind);
     }

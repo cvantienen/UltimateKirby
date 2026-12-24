@@ -72,6 +72,15 @@ fn startup_recovery_excludes_whole_invalid_action_recipes_and_keeps_valid_entrie
 }
 
 #[test]
+fn empty_shared_and_foreign_sections_cannot_hide_in_fighter_files() {
+    for header in ["settings", "menu", "template", "mario", "mario.neutral"] {
+        let source = format!("[{header}]\n[kirby.settings]\ntrip_followup=true\n");
+        assert!(Catalog::load_fighter_toml(&source, "kirby").is_err());
+        assert!(validate_owner(&source, Some("kirby")).is_err());
+    }
+}
+
+#[test]
 fn startup_rejects_foreign_recipes_before_attempting_recovery() {
     let source = "[kirby.neutral.valid]\nstart_delay=0\nactions='wait:1'\n\
                   [mario.jump.invalid]\nstart_delay=0\nactions='bogus'\n";

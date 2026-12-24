@@ -52,24 +52,6 @@ pub(super) fn recover(path: &str) -> Result<(), String> {
     })
 }
 
-pub(super) fn load() -> (Appearance, Option<String>) {
-    match read_bounded(PATH) {
-        Ok(source) => match kirby_assist_core::config::document::appearance(&source).ok() {
-            Some(value) => (value, None),
-            None => (
-                Appearance::default(),
-                Some("Invalid configuration menu section; using safe defaults".into()),
-            ),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::InvalidData => (
-            Appearance::default(),
-            Some("Invalid or oversized configuration menu section; using safe defaults".into()),
-        ),
-        Err(error) if super::save::is_not_found(&error) => (Appearance::default(), None),
-        Err(error) => (Appearance::default(), Some(format!("Cannot load appearance: {error}"))),
-    }
-}
-
 pub(super) fn request(value: Appearance) -> String {
     request_to(value, PATH.to_owned())
 }

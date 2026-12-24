@@ -413,13 +413,15 @@ impl MenuSelection {
     }
 
     pub fn set_damage_defaults(&mut self, defaults: [bool; 2]) {
-        let before = self.damage_sticks();
+        let mut changed = false;
         for (index, enabled) in crate::config::fighter::DAMAGE_STICKS.into_iter().zip(defaults) {
-            self.tuning_values[index] = f32::from(enabled);
+            let value = f32::from(enabled);
+            if self.tuning_values[index] != value {
+                self.tuning_values[index] = value;
+                changed |= self.tuning.0[index].is_none();
+            }
         }
-        if before != self.damage_sticks() {
-            self.content_changed();
-        }
+        if changed { self.content_changed(); }
     }
 
     pub fn tuning_toggle(&self, row: MenuRow) -> Option<bool> {

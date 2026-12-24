@@ -7,7 +7,9 @@
 | `configs.toml` | `[settings]` for shared startup, `[menu]` for appearance, and `[template.id]` for editor starters |
 | `fighters/<profile>.toml` | `[profile.settings]` for overrides and `[profile.slot.id]` for recipes |
 
-The repository copies live under `deployment/ultimate/kirby_assist/`. Rust defaults fill missing settings. Available fighter overrides apply to inherited values, and local menu choices can change the current session. Look up [exact profile IDs](FIGHTERS.md#roster). Restart Smash after external changes. An explicit menu save writes the applicable file without replacing unrelated files.
+The shipped configuration has one `configs.toml` and one file per registered fighter under `deployment/ultimate/kirby_assist/fighters/`. The Switch reads shared gameplay settings and menu appearance together at startup. Missing shared values use Rust defaults. A fighter file only needs `[profile.settings]` for overrides; omit it to inherit defaults. Never copy `[settings]` or `[menu]` into a fighter file.
+
+Look up [exact profile IDs](FIGHTERS.md#roster). Local menu choices can change the current session. Save appearance updates `[menu]` in `configs.toml`; fighter settings and recipe saves update only the selected fighter’s TOML. Restart Smash after external changes.
 
 ## Shared startup settings
 

@@ -254,13 +254,17 @@ unsafe fn map_controls(
         original!()(mappings, index, output, wrapper, arg);
         return;
     }
-    let timing = (cfg!(feature = "diagnostic") || CONFIG.get().is_some_and(|c| c.decision_trace_enabled))
-        .then(Instant::now);
-    let mut reader = game::Reader::new();
-    game::recording_pulse(true, &mut reader);
+    let config = CONFIG.get();
+    let trace_enabled = config.is_some_and(|c| c.decision_trace_enabled);
+    let timing = (cfg!(feature = "diagnostic") || trace_enabled).then(Instant::now);
+    let recording = game::recording_enabled();
+    let mut reader = recording.then(game::Reader::new);
+    if let Some(reader) = reader.as_mut() {
+        game::recording_pulse(true, reader);
+    }
     #[cfg(feature = "diagnostic")]
     let mut stages = diagnostic::Stages::after_capture(timing);
-    let capture = game::controller_capture::begin(wrapper, index, output);
+    let capture = recording.then(|| game::controller_capture::begin(wrapper, index, output));
     if passive_execution() {
         let restore = mapper::prepare_standalone_menu(wrapper, index);
         #[cfg(feature = "diagnostic")]
@@ -278,9 +282,9 @@ unsafe fn map_controls(
     let native_elapsed;
     {
         let sample = if RUNTIME_ENABLED.load(Ordering::Acquire)
-            && CONFIG.get().is_some_and(|config| config.controls.enabled)
+            && config.is_some_and(|config| config.controls.enabled)
         {
-            game::sample_mapper(wrapper, index, &mut reader)
+            game::sample_mapper(wrapper, index, reader.get_or_insert_with(game::Reader::new))
         } else {
             None
         };
@@ -290,8 +294,8 @@ unsafe fn map_controls(
         #[cfg(feature = "diagnostic")]
         stages.after_sample(timing);
         let poll = mapper::prepare_poll(wrapper, index, output, sampled);
-        if CONFIG.get().is_some_and(|c| c.decision_trace_enabled) {
-            poll.record_decision(&capture, local);
+        if let Some(capture) = capture.as_ref().filter(|_| trace_enabled) {
+            poll.record_decision(capture, local);
         }
         #[cfg(feature = "diagnostic")]
         { route = diagnostic::Route::from(&poll); }

@@ -1,5 +1,5 @@
 //! Explicit menu saves only. No SD work on the input/render/observation thread.
-use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, FighterProfiles};
+use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, profile_name, FighterProfiles, PROFILE_NAMES};
 use kirby_assist_core::sequence_config::toml_format::{self, persist};
 use kirby_assist_core::config::document::{read_bounded_bytes, FIGHTERS_PATH};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
@@ -15,12 +15,16 @@ use std::{
 
 
 fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
-    let profiles = FighterProfiles::default();
-    let profile = profiles.profile(kind).ok_or("Unknown fighter profile")?;
-    let path = PathBuf::from(format!("{FIGHTERS_PATH}/{}.toml", profile.name));
-    let temp = path.with_extension("toml.menu.tmp");
+    let name = profile_name(kind).ok_or("Unknown fighter profile")?;
+    let (path, temp) = recovery_paths(name);
     let backup = path.with_extension("toml.menu.bak");
     Ok((path, temp, backup))
+}
+
+fn recovery_paths(name: &str) -> (PathBuf, PathBuf) {
+    let path = PathBuf::from(format!("{FIGHTERS_PATH}/{name}.toml"));
+    let temp = path.with_extension("toml.menu.tmp");
+    (path, temp)
 }
 /// Stack allocation reserved for the save worker thread.
 const WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
@@ -383,12 +387,12 @@ fn write_updated(
         }
         update(source)
     })?;
+    let candidate = validated_catalog(&updated)?;
     if let Some(saved) = super::super::SEQUENCES.get() {
-        let count = Catalog::parse_toml(&updated)?.entries().len();
         let library = saved.lock().map_err(|_| "Fighter catalog unavailable")?;
-        check_entry_limit(library.len(), library.fighter_entries(kind), count)?;
+        check_entry_limit(library.len(), library.fighter_entries(kind), candidate.len())?;
     }
-    commit_source_paths(path, temp, backup, original.as_deref(), &updated)
+    commit_candidate(path, temp, backup, original.as_deref(), &updated, candidate)
 }
 
 fn validated_catalog(source: &str) -> Result<Catalog, String> {
@@ -538,14 +542,21 @@ fn ensure_source_unchanged(path: &Path, original: Option<&str>) -> Result<(), St
     }
 }
 
+#[cfg(test)]
 fn commit_source_paths(
+    path: &Path, temp: &Path, backup_path: &Path, original: Option<&str>, updated: &str,
+) -> Result<(Catalog, bool), String> {
+    commit_candidate(path, temp, backup_path, original, updated, validated_catalog(updated)?)
+}
+
+fn commit_candidate(
     path: &Path,
     temp: &Path,
     backup_path: &Path,
     original: Option<&str>,
     updated: &str,
+    candidate: Catalog,
 ) -> Result<(Catalog, bool), String> {
-    let candidate = validated_catalog(updated)?;
     // Compare the complete TOML, including extension fields outside the catalog.
     if let Some(source) = original {
         if source == updated || toml_format::same_document(source, updated).unwrap_or(false) {
@@ -578,8 +589,7 @@ fn check_size_limit(path: &Path, old: usize, new: usize) -> Result<(), String> {
 }
 
 fn check_projected_bytes(path: &Path, new: usize, shared: &Path, fighters: &Path, limit: u64) -> Result<(), String> {
-    let profiles = FighterProfiles::default();
-    let paths = profiles.all_profiles().map(|p| fighters.join(format!("{}.toml", p.name)));
+    let paths = PROFILE_NAMES.iter().map(|name| fighters.join(format!("{name}.toml")));
     let mut bytes = new as u64;
     for other in std::iter::once(shared.to_owned()).chain(paths) {
         if other == path { continue; }
@@ -674,15 +684,13 @@ fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
 }
 /// Restores or cleans an interrupted replacement before normal use.
 pub(super) fn recover() {
-    let profiles = FighterProfiles::default();
-    for profile in profiles.all_profiles() {
-        let result = fighter_paths(profile.fighter_kind)
-            .and_then(|(path, temp, _)| recover_paths(&path, &temp));
-        if let Err(error) = result {
+    for name in PROFILE_NAMES {
+        let (path, temp) = recovery_paths(name);
+        if let Err(error) = recover_paths(&path, &temp) {
             #[cfg(test)]
             let _ = error;
             #[cfg(not(test))]
-            skyline_log!("[kirby_assist] startup: save recovery for {} deferred ({error})", profile.name);
+            skyline_log!("[kirby_assist] startup: save recovery for {name} deferred ({error})");
         }
     }
 }

@@ -113,8 +113,6 @@ struct Parser {
     seen: u16,
     body: Body,
     tuning: BTreeMap<i32, Tuning>,
-    /// Built on first use: most fighters resolve through `fighter_data`.
-    identities: Option<FighterProfiles>,
 }
 
 impl Parser {
@@ -133,7 +131,6 @@ impl Parser {
             seen: 0,
             body: Body::Recipe,
             tuning: BTreeMap::new(),
-            identities: None,
         })
     }
 
@@ -182,8 +179,10 @@ impl Parser {
         {
             return Err(format!("line {line_number}: section must be [fighter.situation.choice_id]"));
         }
-        let fighter_kind = self
-            .fighter_kind(&fighter)
+        let fighter_kind = crate::fighters::fighter_profiles::profile_kind(&fighter)
+            .or_else(|| crate::fighters::fighter_data::all().iter()
+                .find(|entry| entry.name.eq_ignore_ascii_case(&fighter))
+                .map(|entry| entry.kind))
             .ok_or_else(|| format!("line {line_number}: unknown fighter {fighter}"))?;
         if slot == "settings" && choice.is_empty() {
             if self.tuning.insert(fighter_kind, Tuning::default()).is_some() {
@@ -203,19 +202,6 @@ impl Parser {
         }
         self.current = Some((new_entry(fighter_kind, fighter, slot, choice), line_number));
         Ok(Body::Recipe)
-    }
-
-    fn fighter_kind(&mut self, fighter: &str) -> Option<i32> {
-        crate::fighters::fighter_data::all()
-            .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(fighter))
-            .map(|entry| entry.kind)
-            .or_else(|| {
-                let identities = self.identities.get_or_insert_with(FighterProfiles::default);
-                (0..crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT).find(|kind| {
-                    identities.profile(*kind).is_some_and(|p| p.fighter_kind == *kind && p.name == fighter)
-                })
-            })
     }
 
     fn property_value(
@@ -252,7 +238,6 @@ impl Parser {
 
     fn finish(mut self) -> Result<Catalog, String> {
         self.finish_section()?;
-        self.identities = None;
         let mut templates = Vec::new();
         self.entries.retain_mut(|entry| {
             if entry.fighter_kind != -1 {

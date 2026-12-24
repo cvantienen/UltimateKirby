@@ -74,11 +74,18 @@ impl DecisionQueue {
     }
 }
 
-pub(super) fn take_decisions(generation: u64) -> (impl Iterator<Item = MapperDecision>, u32) {
-    let queue = DECISIONS.with(|slot| slot.replace(DecisionQueue::new()));
-    let current = queue.generation == generation;
-    (queue.entries.into_iter().take(if current { queue.len } else { 0 }).flatten(),
-        if current { queue.dropped } else { 0 })
+/// Drain only occupied entries, without moving the entire queue onto the game stack.
+pub(super) fn drain_decisions(generation: u64, mut record: impl FnMut(MapperDecision)) -> u32 {
+    DECISIONS.with(|slot| {
+        let mut queue = slot.borrow_mut();
+        let len = std::mem::take(&mut queue.len);
+        let dropped = std::mem::take(&mut queue.dropped);
+        if queue.generation != generation { return 0; }
+        for decision in queue.entries[..len].iter().flatten() {
+            record(*decision);
+        }
+        dropped
+    })
 }
 
 pub(super) fn opening_facts() -> Option<(u64, [u64; 5])> {
@@ -208,10 +215,11 @@ fn repeated_mapper_decisions_keep_order_and_account_for_overflow() {
     lease.decision(None, 99, 0);
     lease.fence = Some((2, 0));
     for flags in 0..35 { lease.decision(None, flags, 1); }
-    let (records, dropped) = take_decisions(2);
-    assert!(records.map(|d| d.flags).eq(0..32));
+    let mut flags = Vec::new();
+    let dropped = drain_decisions(2, |decision| flags.push(decision.flags));
+    assert!(flags.into_iter().eq(0..32));
     assert_eq!(dropped, 3);
-    assert_eq!(take_decisions(2).0.count(), 0);
+    assert_eq!(drain_decisions(2, |_| panic!("replayed decision")), 0);
 }
 
 #[cfg(test)]

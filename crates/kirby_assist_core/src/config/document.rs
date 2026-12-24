@@ -63,15 +63,32 @@ fn menu_appearance(value: &Value) -> Result<Appearance, String> {
     }
 }
 
-/// Recover invalid recipes and appearance without weakening gameplay settings validation.
-pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
+pub struct StartupConfig {
+    pub config: LiveConfig,
+    pub catalog: Catalog,
+    pub appearance: Appearance,
+    pub appearance_status: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Resolve gameplay and appearance from the same read of configs.toml.
+pub fn startup(source: &str) -> Result<StartupConfig, String> {
     let value = document(source)?;
     let config = settings(&value)?;
     let (catalog, mut warnings) = Catalog::recover_sections(template_sections(&value)?)?;
-    if let Err(error) = menu_appearance(&value) {
-        warnings.push(format!("{error}; using safe appearance defaults"));
-    }
-    Ok((config, catalog, warnings))
+    let (appearance, appearance_status) = match menu_appearance(&value) {
+        Ok(appearance) => (appearance, None),
+        Err(error) => {
+            warnings.push(format!("{error}; using safe appearance defaults"));
+            (Appearance::default(), Some("Invalid configuration menu section; using safe defaults".into()))
+        }
+    };
+    Ok(StartupConfig { config, catalog, appearance, appearance_status, warnings })
+}
+
+pub fn parse_for_startup(source: &str) -> Result<(LiveConfig, Catalog, Vec<String>), String> {
+    let shared = startup(source)?;
+    Ok((shared.config, shared.catalog, shared.warnings))
 }
 
 pub fn parse(source: &str) -> Result<(LiveConfig, Catalog), String> {

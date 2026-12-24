@@ -1076,13 +1076,10 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
         .split("unsafe fn observe_commands(")
         .next()
         .unwrap();
-    assert!(
-        mapper.find("game::sample_mapper(wrapper, index, &mut reader)").unwrap()
-            < mapper
-                .find("mapper::prepare_poll(wrapper, index")
-                .unwrap()
-    );
-    assert!(mapper.contains("game::SampleLease::install(sample)"));
+    let sample = mapper.find("game::sample_mapper(").expect("missing mapper sample");
+    let lease = mapper.find("game::SampleLease::install(sample)").expect("missing sample lease");
+    let poll = mapper.find("mapper::prepare_poll(").expect("missing input preparation");
+    assert!(sample < lease && lease < poll, "input preparation requires the current sample lease");
     let commands = source
         .split("unsafe fn observe_commands(")
         .nth(1)

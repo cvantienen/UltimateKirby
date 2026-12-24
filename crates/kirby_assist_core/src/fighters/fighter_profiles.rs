@@ -165,8 +165,20 @@ macro_rules! fighter_profiles {
                 }
             }
         )*
-        fn registered_kind(kind: i32) -> bool {
-            matches!(kind, $(crate::fighters::fighter_kinds::$kind)|*)
+        /// Save paths only need the registered key, not a fully built roster.
+        pub const fn profile_name(kind: i32) -> Option<&'static str> {
+            match kind {
+                $(crate::fighters::fighter_kinds::$kind => Some($name),)*
+                _ => None,
+            }
+        }
+        pub const PROFILE_NAMES: &[&str] = &[$($name),*];
+
+        pub(crate) fn profile_kind(name: &str) -> Option<i32> {
+            match name {
+                $($name => Some(crate::fighters::fighter_kinds::$kind),)*
+                _ => None,
+            }
         }
         /// Roster profile builders indexed by native fighter identity.
         const BUILDERS: &[fn() -> FighterProfile] = &[$($module::profile),*];
@@ -248,7 +260,7 @@ impl FighterProfile {
         // A startup-empty list may acquire a live menu recipe later. Keep the
         // tool available for known fighters; missing selected timelines still
         // produce no response and never fall back to compiled moves.
-        settings.enabled &= registered_kind(self.fighter_kind);
+        settings.enabled &= profile_name(self.fighter_kind).is_some();
         settings.fighter = self.grab;
         // A fighter profile never enables a globally disabled ledge tool.
         settings

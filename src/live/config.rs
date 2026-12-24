@@ -13,7 +13,7 @@ use std::io::{self, Read};
 #[cfg(test)]
 use kirby_assist_core::sequence_config::MAX_FILE_BYTES;
 
-use kirby_assist_core::config::document::{read_bounded_text, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
+use kirby_assist_core::config::document::{read_bounded_text, startup, StartupConfig, CONFIG_PATH, FIGHTERS_PATH, MAX_AGGREGATE_BYTES};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
@@ -33,10 +33,7 @@ pub(super) fn load_config() -> Result<LoadedConfig, String> {
         .map_err(|_| "Config loader failed; no hooks installed".to_owned())?
 }
 
-/// Returning the large Copy config inline would retain config-sized slots on
-/// the caller's small loader stack. This box is freed after publication.
-/// Performs file recovery, catalog parsing, configuration parsing,
-/// and runtime-profile preparation on the loader worker.
+/// Keep parsing, recovery and the large configuration off the native loader stack.
 #[inline(never)]
 fn load_on_worker() -> Result<LoadedConfig, String> {
     kirby_assist_core::fighters::fighter_data::initialize()
@@ -44,45 +41,48 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     kirby_assist_core::fighters::fighter_data::prepare_grab_references()
         .map_err(|error| format!("grab references: {error}"))?;
     let source = super::settings_menu::recover_saved_file().and_then(|()| read_optional_text(CONFIG_PATH));
-    let (config, sequences) = load_catalog(source)?;
+    let bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
+    let mut shared = load_shared(source);
+    let profiles = FighterProfiles::default();
+    load_fighters(&mut shared.catalog, &profiles, bytes);
     if let Ok(mut state) = super::STATE.lock() {
         state.combat.reactions.prepare();
         state
             .presentation
             .settings_menu
             .get_or_insert_with(Default::default)
-            .load_appearance();
+            .load_appearance(shared.appearance, shared.appearance_status);
     }
-    prepare_runtime(config, sequences)
+    prepare_runtime(shared.config, shared.catalog, profiles)
 }
 
-fn load_shared(source: Result<Option<String>, String>) -> Result<(LiveConfig, Catalog), String> {
+fn load_shared(source: Result<Option<String>, String>) -> StartupConfig {
     #[cfg(feature = "diagnostic")]
     if matches!(&source, Ok(None)) {
         skyline_log!("[kirby_assist] WARN missing {CONFIG_PATH}, using shared defaults");
     }
-    let parsed = source.and_then(|source| {
-        kirby_assist_core::config::document::parse_for_startup(source.as_deref().unwrap_or_default())
-    });
-    Ok(match parsed {
-        Ok((config, catalog, warnings)) => {
-            log_config_warnings(CONFIG_PATH, warnings);
-            (config, catalog)
+    match source.and_then(|text| startup(text.as_deref().unwrap_or_default())) {
+        Ok(mut shared) => {
+            log_config_warnings(CONFIG_PATH, std::mem::take(&mut shared.warnings));
+            shared
         }
         Err(error) => {
             skyline_log!("[kirby_assist] startup: {CONFIG_PATH} unavailable ({error}); assistance and recording disabled");
             let mut config = LiveConfig::default();
             config.controls.enabled = false;
             config.battle_log_enabled = false;
-            (config, Catalog::parse_toml("")?)
+            StartupConfig {
+                config,
+                catalog: Catalog::default(),
+                appearance: Default::default(),
+                appearance_status: Some(format!("Cannot load shared configuration: {error}")),
+                warnings: Vec::new(),
+            }
         }
-    })
+    }
 }
 
-fn load_catalog(source: Result<Option<String>, String>) -> Result<(LiveConfig, Catalog), String> {
-    let mut bytes = source.as_ref().ok().and_then(Option::as_ref).map_or(0, |s| s.len() as u64);
-    let (config, mut catalog) = load_shared(source)?;
-    let profiles = FighterProfiles::default();
+fn load_fighters(catalog: &mut Catalog, profiles: &FighterProfiles, mut bytes: u64) {
     for profile in profiles.all_profiles() {
         let path = format!("{FIGHTERS_PATH}/{}.toml", profile.name);
         match read_optional_text(&path) {
@@ -94,14 +94,13 @@ fn load_catalog(source: Result<Option<String>, String>) -> Result<(LiveConfig, C
                     skyline_log!("[kirby_assist] startup: aggregate config limit reached at {path}; remaining fighter files skipped");
                     break;
                 }
-                match merge_fighter_file(&mut catalog, &profiles, profile.name, &source) {
+                match merge_fighter_file(catalog, profiles, profile.name, &source) {
                     Ok(warnings) => log_config_warnings(&path, warnings),
                     Err(error) => skyline_log!("[kirby_assist] startup: fighter file {path} skipped ({error})"),
                 }
             }
         }
     }
-    Ok((config, catalog))
 }
 
 fn merge_fighter_file(
@@ -131,8 +130,7 @@ fn read_optional_text(path: &str) -> Result<Option<String>, String> {
     read_bounded_text(file).map(Some).map_err(|error| format!("{path}: {error}"))
 }
 
-fn prepare_runtime(config: LiveConfig, sequences: Catalog) -> Result<LoadedConfig, String> {
-    let mut profiles = FighterProfiles::default();
+fn prepare_runtime(config: LiveConfig, sequences: Catalog, mut profiles: FighterProfiles) -> Result<LoadedConfig, String> {
     profiles.validate()?;
     sequences.validate(&profiles)?;
     profiles.add_sequence_templates(&sequences.templates);

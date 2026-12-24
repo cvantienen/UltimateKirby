@@ -232,7 +232,7 @@ pub(super) const CUSTOM_NAME: &str = "Custom (saved)";
 pub(super) fn fighter_header(kind: i32, entry: Option<&Entry>) -> Result<String, String> {
     entry
         .map(|entry| entry.fighter.clone())
-        .or_else(|| FighterProfiles::default().profile(kind).map(|profile| words_id(profile.name)))
+        .or_else(|| crate::fighters::fighter_profiles::profile_name(kind).map(words_id))
         .ok_or_else(|| "Unknown fighter; cannot safely choose a header".into())
 }
 

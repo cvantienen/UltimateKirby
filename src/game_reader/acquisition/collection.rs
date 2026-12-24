@@ -164,7 +164,7 @@ pub(super) unsafe fn collect_spacing(
     let recovering = airborne_damage_input(pose.status, pose.situation, recovery_remaining);
     let available = !pose.stopped
         && !capture.tech_obs.clatter
-        && !capture.reads.capture_link(capture.object)
+        && !capture.flags.capture_link
         && auto_spacing::input_available(
             capture.fighter_kind,
             pose.status,
@@ -173,11 +173,11 @@ pub(super) unsafe fn collect_spacing(
         );
     let airborne = pose.situation == situation::AIR;
     let air_movement = airborne && (recovering || jump_or_fall(pose.status));
+    let can_move = available && turbo_movement_allowed(pose.status, pose.situation, pose.stopped);
     let ground_ready = available
         && pose.situation == situation::GROUND
         && !matches!(pose.status, status::JUMP_SQUAT | status::GUARD_ON..=status::GUARD_DAMAGE)
-        && (turbo_movement_allowed(pose.status, pose.situation, pose.stopped)
-            || game::cancel_enabled(capture.object));
+        && (can_move || game::cancel_enabled(capture.object));
     let air_ready = available && airborne && (air_movement || game::cancel_enabled(capture.object));
     let ground_transition = |term| ground_ready && game::transition_enabled(capture.object, term);
     let mut context = GameplayContext {
@@ -190,7 +190,7 @@ pub(super) unsafe fn collect_spacing(
             None
         },
         can_control: available
-            && (turbo_movement_allowed(pose.status, pose.situation, pose.stopped)
+            && (can_move
                 || air_movement
                 || airborne && pose.status == status::ATTACK_AIR),
         can_forward_tilt: Some(ground_transition(transition_terms::CONT_ATTACK_S3)),
@@ -266,7 +266,7 @@ pub(super) unsafe fn collect_rule_observation(capture: &CaptureContext) -> Optio
         && available
         && assessment.situation == situation::AIR
         && (recovering || native_states::jump_or_fall(assessment.status))
-        && !reads.capture_link(object);
+        && !capture.flags.capture_link;
     let action_status = capture.shield_action_status();
     let shield_recovered = policy.self_shielded && ground_action && action_status != assessment.status;
     let watch_reactions = policy.rules_on && (scope.acquire || airborne_reaction || shield_recovered);
@@ -484,7 +484,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                             && game::transition_enabled(capture.object, transition_terms::CONT_GUARD_ON)));
                 guard_ready &= !kirby_assist_core::shared::controller::action_owner::native_grab_active(
                     assessment.status,
-                ) && !capture.reads.capture_link(capture.object);
+                ) && !capture.flags.capture_link;
                 guard_assessment = observations::incoming_fighter_assessment(
                     capture.reads,
                     capture.object,
@@ -667,7 +667,8 @@ pub(super) unsafe fn collect_spot_dodge(
             capture.object_id,
             capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
         );
-        let mut position = capture.reads.position(capture.object);
+        let spatial = capture.spatial_context();
+        let mut position = spatial.position;
         let body = spot_dodge::startup_geometry(
             &mut targets,
             &mut position,
@@ -691,7 +692,7 @@ pub(super) unsafe fn collect_spot_dodge(
                     spot_dodge::native_ready(action_status, escape)
                 },
                 position,
-                velocity: [capture.reads.speed_x(capture.object), capture.reads.speed_y(capture.object)],
+                velocity: spatial.velocity,
             },
             targets,
         ))
