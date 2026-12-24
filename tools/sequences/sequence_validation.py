@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tool_paths
 import os
+import json
 import tomllib
 import subprocess
 from sequence_sources import MAX_BYTES, config_files, read_config, validate_toml
@@ -24,15 +25,17 @@ def validate_semantics(data: bytes, owner: str | None, *, editor=False):
         raise ValueError((detail or 'Runtime TOML semantic validation failed') + '\nNo configuration was overwritten.')
 
     if editor:
-        presets, steps = [], {}
+        presets, steps, settings = [], {}, []
         for line in result.stdout.decode().splitlines():
             kind, *fields = line.split('\t')
             if kind == 'preset':
                 group, name, token, ledge = fields
                 presets.append(dict(group=group, name=name, token=token, ledge=ledge == 'true'))
+            elif kind == 'setting':
+                settings.append(json.loads(fields[0]))
             elif kind == 'steps':
                 steps[fields[0]] = fields[1]
-        return {'presets': presets, 'steps': steps}
+        return {'presets': presets, 'steps': steps, 'settings': settings}
 
 
 def validate_document(data: bytes, owner: str | None) -> None:

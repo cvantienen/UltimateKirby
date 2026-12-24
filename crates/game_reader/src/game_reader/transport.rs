@@ -11,15 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(not(test))]
-mod switch;
 #[cfg(test)]
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
 };
 #[cfg(not(test))]
-use switch::Socket as TcpStream;
+use switch_socket::Socket as TcpStream;
 
 const PORT: u16 = 42420;
 const HEADER: usize = 60;
@@ -247,7 +245,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
 
 fn listen(epoch: u64) -> io::Result<()> {
     #[cfg(not(test))]
-    let listener = switch::Socket::bind()?;
+    let listener = TcpStream::bind(PORT)?;
     #[cfg(test)]
     let listener = TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, PORT))?;
     #[cfg(test)]

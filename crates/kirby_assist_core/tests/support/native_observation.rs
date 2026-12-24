@@ -30,9 +30,6 @@ pub mod queries {
     ) -> Option<kirby_assist_core::shared::observations::projectile_geometry::GuardBubble> {
         super::actor(object).shield_bubble
     }
-    pub unsafe fn bucket_inactive(_: *mut super::Object) -> bool {
-        true
-    }
 }
 pub unsafe fn search_active_part_count(object: *mut Object) -> u64 {
     actor(object).searches
@@ -69,9 +66,6 @@ pub unsafe fn copy_attack_geometry(data: *const AttackGeometry) -> AttackGeometr
 }
 
 pub use super::native_abi::*;
-pub fn auto_reflect_available() -> bool {
-    true
-}
 use super::{Actor, SOURCES};
 pub(super) unsafe fn actor<'a>(o: *mut Object) -> &'a Actor {
     &*o.cast::<Actor>()

@@ -59,7 +59,7 @@ static SEQUENCES: OnceLock<Mutex<SequenceLibrary>> = OnceLock::new();
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 mod attack_sources {
     use super::SOURCES;
-    use kirby_assist_core::fighters::game_and_watch::ProjectileKey;
+    use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
     pub fn projectiles(result: &mut Vec<ProjectileKey>) {
         SOURCES.with(|sources| {
             result.extend(
@@ -252,6 +252,5 @@ fn observation_test() -> ObservationTestGuard {
 fn spacing_target(reads: &frame::FrameReads, own: &mut Actor)
     -> Option<kirby_assist_core::shared::observations::gameplay::Opponent>
 {
-    unsafe { observations::spacing_opponent_ranked(reads, own.object(), 1, 4., 20., 12., None) }
-        .map(|(opponent, _)| opponent)
+    unsafe { observations::spacing_opponent_ranked(reads, own.object(), 1, None) }
 }

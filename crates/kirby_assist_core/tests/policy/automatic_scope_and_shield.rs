@@ -6,8 +6,9 @@ use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, M
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 
 use crate::support;
+use support::{fixture_settings as settings, FIXTURE_NAME};
 use support::{
-    actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
+    actionable_context as own, dodge_followup as recipe,
     stationary_targets as targets, vulnerable_opponent as enemy,
 };
 
@@ -249,7 +250,7 @@ fn manual_grab_preempts_up_b_before_native_catch() {
 #[test]
 fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release() {
     for actions in ["up_special:4,drift:opponent:1:69", "up_special:4"] {
-        let seq=Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions={actions}\n")).unwrap().entries()[0].sequence;
+        let seq=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions={actions}\n")).unwrap().entries()[0].sequence;
         let target = Opponent {
             position: [0., 0.],
             ..enemy(0., kirby_assist_core::fighters::native_states::ESCAPE)
@@ -398,7 +399,7 @@ fn captured_or_throwing_targets_cancel_punishes_but_grab_attempts_remain_defenda
 }
 #[test]
 fn suspension_keeps_only_a_bounded_inert_grab_receipt() {
-    let seq=Catalog::parse("[bowser.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_shield_grab:35:24\nactions=input:r:0:0:4,up_special:4\n").unwrap().entries()[0].sequence;
+    let seq=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_shield_grab:35:24\nactions=input:r:0:0:4,up_special:4\n")).unwrap().entries()[0].sequence;
     let mut response = Response::new();
     let target = enemy(0., kirby_assist_core::fighters::native_states::GUARD);
     assert!(response.start_sequence(seq, own(0., 0), target));
@@ -427,7 +428,7 @@ fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_
     for caught in [false, true] {
         let mut tool = OutOfShield::new();
         let mut context = support::shield_context(
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            support::FIXTURE_KIND,
             kirby_assist_core::fighters::native_states::GUARD,
             0.,
         );

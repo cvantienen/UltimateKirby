@@ -20,11 +20,7 @@ use kirby_assist_core::bridge::api;
 /// Tracks bounded copied IDs for attacks that may be projectiles.
 #[path = "game_reader/adapters/attack_sources.rs"]
 mod attack_sources;
-/// Cohesive read-only counter and reflection adapters over shared attack geometry.
-#[path = "game_reader/adapters/defense.rs"]
-mod defense;
 use kirby_assist_core::bridge::tech_types;
-use defense::{counter, reflect};
 /// Builds cached blast-zone and trajectory observations during damage stop.
 #[path = "game_reader/adapters/damage.rs"]
 mod damage;
@@ -62,6 +58,7 @@ static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
+pub(crate) static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static INTRO: AtomicBool = AtomicBool::new(false);
 static ASSIST: OnceLock<api::Mapper> = OnceLock::new();
@@ -94,7 +91,7 @@ unsafe extern "C" fn exchange(
                 &api::Status {
                     reader: ENABLED.load(Ordering::Acquire),
                     body: game::hurtboxes::verified(),
-                    reflect: game::auto_reflect_available(),
+                    reflect: false,
                     enabled: t.enabled,
                     connected: t.connected,
                     error: t.error,
@@ -132,6 +129,15 @@ unsafe extern "C" fn exchange(
                     }
                 }
             }
+        }
+        api::CONTROLLERS => {
+            let pads: [Option<u64>; 8] = std::array::from_fn(|i| game::hid::selected_hid_buttons(i as u32));
+            return bridge::encode(&pads, output).unwrap_or(0);
+        }
+        api::SELECT_PLAYER => {
+            let Some(player) = bridge::decode::<u32>(input).filter(|p| *p < 8) else { return 0 };
+            if game::hid::selected_hid_buttons(player).is_none() { return 0; }
+            PLAYER.store(player, Ordering::Release);
         }
         api::HID => {
             let Some(player)=bridge::decode::<u32>(input).filter(|p|*p<8) else{return 0};
@@ -204,9 +210,15 @@ struct Mapping {
 unsafe extern "C" fn invoke(ctx: *mut c_void) {
     let m = &mut *ctx.cast::<Mapping>();
     if let Some(call) = m.call.take() {
-        if !m.pad.is_null(){(*m.pad).apply_report(*m.proposed);}
+        // Restoring an unchanged report would undo the native mapper's own updates.
+        let overlay = !m.pad.is_null() && controller::overlay_changed(&m.physical, &*m.proposed);
+        if overlay {
+            (*m.pad).apply_report(*m.proposed);
+        }
         call(m.mappings, m.index, m.output, m.wrapper, m.arg);
-        if !m.pad.is_null(){(*m.pad).apply_report(m.physical);}
+        if overlay {
+            (*m.pad).apply_report(m.physical);
+        }
         if !m.mapped.is_null(){
             let mapped=controller::mapped_inputs(m.output);
             *m.mapped=api::MappedInputs{buttons:mapped.buttons,left_x:mapped.left_x,left_y:mapped.left_y,right_x:mapped.right_x,right_y:mapped.right_y};

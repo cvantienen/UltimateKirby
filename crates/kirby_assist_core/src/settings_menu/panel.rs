@@ -115,18 +115,7 @@ impl MenuSelection {
     pub fn tuning_row_label(i: usize) -> &'static str {
         use crate::config::fighter::*;
         match i {
-            CROUCH_RANGE => "Crouch horizontal gap",
-            CROUCH_HEIGHT => "Crouch vertical gap",
-            AUTO_GRAB_CLOSE => "Shield grab range",
-            GRAB_DODGE_HEIGHT => "Dodge height tolerance",
             GRAB_DODGE_LOOKAHEAD => "Grab dodge forecast",
-            AUTO_SPACING_ENGAGEMENT_RANGE => "Estimated attack reach",
-            AUTO_SPACING_ENGAGEMENT_HEIGHT => "Est. cross-axis coverage",
-            TECH_FLOOR_ORIGIN => "Floor probe origin Y",
-            TECH_CEILING_ORIGIN => "Ceiling probe origin Y",
-            TECH_FLOOR_PADDING => "Floor extra reach",
-            TECH_CEILING_PADDING => "Ceiling extra reach",
-            TECH_WALL_MID => "Middle wall probe Y",
             _ => LABELS[i]
                 .trim_end_matches(" (units)").trim_end_matches(" (frames)"),
         }

@@ -1,4 +1,5 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
+use crate::support::FIXTURE_NAME;
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
@@ -26,14 +27,14 @@ fn enemy(x: f32) -> Opponent {
 }
 fn timeline(actions: &str, e: Opponent) -> InputTimeline {
     let catalog = Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nactions={actions}\n"
+        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
     ))
     .unwrap();
     InputTimeline::new(catalog.entries()[0].sequence, e)
 }
 fn rules(event: &str, actions: &str) -> Resolved {
     let catalog = Catalog::parse(&format!(
-        "[bowser.auto_react.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
+        "[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
     ))
     .unwrap();
     support::auto_react_rules(catalog.entries()[0].sequence)
@@ -67,10 +68,7 @@ fn react(
     Engine::default().sample_simple(
         true,
         rules,
-        AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        },
+        crate::support::fixture_settings(),
         GameplayContext {
             status: own_status,
             ..context()

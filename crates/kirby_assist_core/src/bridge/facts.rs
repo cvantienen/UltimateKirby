@@ -1,8 +1,9 @@
 use crate::assistance::survival::auto_di;
 use crate::assistance::{
-    auto_spacing, autopilot_guard, counter as counter_policy, out_of_shield, spot_dodge,
+    auto_spacing, autopilot_guard, attack_forecast, out_of_shield, spot_dodge,
 };
-use crate::fighters::{game_and_watch, kirby};
+use crate::fighters::kirby;
+use super::reflection;
 use crate::shared::observations::gameplay::{ObservedOpponent, Opponent};
 
 use crate::bridge::tech_types::TechAssessment;
@@ -64,9 +65,8 @@ pub struct CapturedFacts {
     pub damage: DamageFacts,
     /// Optional out-of-shield response context.
     pub oos_context: Option<out_of_shield::Context>,
-    /// Optional projectile-reflection mode, context, and threat.
+    /// Reserved for bridge compatibility. Specialist observations remain empty.
     pub reflect_observation: Option<ReflectObservation>,
-    /// Optional configured melee counter.
     pub counter_observation: Option<CounterObservation>,
     pub counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
     pub spacing_observation:
@@ -79,16 +79,16 @@ pub type RuleObservation = (
     [Option<ObservedOpponent>; 8],
     Option<Opponent>,
 );
-/// The configured reflector mode, its context and the best incoming projectile threat.
+/// Reserved fields retain the paired v2 wire layout.
 pub type ReflectObservation = (
-    game_and_watch::Config,
-    game_and_watch::Context,
-    Option<game_and_watch::Threat>,
+    reflection::Config,
+    reflection::Context,
+    Option<reflection::Threat>,
 );
 pub type CounterObservation = (
-    counter_policy::Config,
-    counter_policy::Context,
-    Option<counter_policy::Threat>,
+    attack_forecast::Config,
+    attack_forecast::Context,
+    Option<attack_forecast::Threat>,
 );
 
 /// Own-fighter and opponent facts for the ledge, trump and defensive-guard policies.
@@ -175,8 +175,8 @@ pub struct ObservationNeeds {
 pub struct ObservationPolicySnapshot {
     /// Whether automatic policy actions are currently suspended.
     pub automatic_suspended: bool,
-    /// Counter settings captured once for this observation.
-    pub counter_config: Option<crate::assistance::counter::Config>,
+    /// Reserved for bridge compatibility; never used to request a counter.
+    pub counter_config: Option<attack_forecast::Config>,
     /// Physical spacing hold captured before native queries.
     pub spacing_held: bool,
     pub spacing_allowed: bool,
@@ -225,9 +225,10 @@ pub struct ObservationPolicySnapshot {
     /// Whether native policy inputs indicate shielding.
     pub self_shielded: bool,
     pub damage_geometry: Option<(u32, u64, Option<auto_di::BlastZone>)>,
-    pub reflect_config: Option<crate::fighters::game_and_watch::Config>,
+    /// Legacy specialist fields remain empty or false on the wire.
+    pub reflect_config: Option<reflection::Config>,
     pub reflect_targets:
-        Option<crate::fighters::game_and_watch::ReflectionTargets>,
+        Option<reflection::ReflectionTargets>,
     pub reflect_allowed: bool,
     pub counter_allowed: bool,
     pub counter_aim_target: Option<u32>,

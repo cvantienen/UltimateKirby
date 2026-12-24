@@ -14,11 +14,29 @@ fn read_source(reader: impl Read) -> Result<String, String> {
 fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {
     let source = read_source(io::stdin())?;
     let catalog = parse_document(&source, toml_owner)?;
+    if editor {
+        kirby_assist_core::fighters::fighter_data::initialize()?;
+        kirby_assist_core::fighters::fighter_data::prepare_grab_references()?;
+    }
     let profiles = FighterProfiles::default();
     profiles.validate()?;
     catalog.validate(&profiles)?;
     if editor {
         use kirby_assist_core::sequence_config::persist::action;
+        use kirby_assist_core::config::fighter::{Tuning, HINTS, KEYS, LABELS, SECTIONS};
+        if let Some(profile) = profiles.all_profiles().find(|p| p.name == toml_owner) {
+            let defaults = Tuning::values(profile.apply(Default::default()));
+            for (index, key) in KEYS.iter().enumerate() {
+                if !Tuning::editor_visible(profile.fighter_kind, index) { continue; }
+                let (min, max, step) = Tuning::bounds(index);
+                let field = serde_json::json!({
+                    "key": key, "label": LABELS[index], "hint": HINTS[index],
+                    "group": SECTIONS[Tuning::section(index)], "toggle": Tuning::is_bool(index),
+                    "min": min, "max": max, "step": step, "base": defaults[index],
+                });
+                println!("setting\t{field}");
+            }
+        }
         for (group, name, preset) in kirby_assist_core::settings_menu::action_presets() {
             println!(
                 "preset\t{group}\t{name}\t{}\t{}",

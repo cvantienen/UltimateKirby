@@ -272,55 +272,12 @@ static FIGHTERS: OnceLock<Result<Vec<FighterData>, String>> = OnceLock::new();
 static GRAB_FACTS: OnceLock<Vec<GrabFacts>> = OnceLock::new();
 
 // Publish only the validated range, so a settings save cannot stall or erase a threat.
-#[cfg(not(feature = "reader"))]
-use std::sync::atomic::{AtomicU32, Ordering};
 const KIND_COUNT: usize = crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT as usize;
-#[cfg(not(feature = "reader"))]
-static POKE_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
-#[cfg(not(feature = "reader"))]
-static GRAB_REACH: [AtomicU32; KIND_COUNT] = [const { AtomicU32::new(0) }; KIND_COUNT];
 
-#[cfg(not(feature = "reader"))]
-pub fn publish_reach(kind: i32, tuning: Option<&crate::config::fighter::Tuning>) {
-    if let Some(slot) = GRAB_REACH.get(kind as usize) {
-        let reach = tuning.and_then(|t| t.0[crate::config::fighter::GRAB_RANGE])
-            .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
-        slot.store(reach.to_bits(), Ordering::Relaxed);
-        let poke = tuning.and_then(|t| t.0[crate::config::fighter::AUTO_SPACING_ENGAGEMENT_RANGE])
-            .filter(|v| v.is_finite() && *v > 0.).unwrap_or(0.);
-        POKE_REACH[kind as usize].store(poke.to_bits(), Ordering::Relaxed);
-    }
+pub fn standing_reach(kind: i32, scale: f32) -> Option<f32> {
+    if !(0.01..=10.).contains(&scale) { return None; }
+    Some(ordinary_grab(kind, CATCH)?.reach? * scale)
 }
-
-/// A normal-size estimate, never a claim about an unobserved hitbox.
-/// Disabling a fighter's own spacing attacks does not remove them as a threat.
-pub fn spacing_reach(kind: i32, status: i32, facing_us: bool) -> f32 {
-    let (poke, tuned_grab) = reach(kind);
-    let poke = poke
-        .filter(|v| *v > 0.)
-        .unwrap_or(crate::assistance::auto_spacing::Config::BASE.engagement_range);
-    let grab_status = if GRAB_STATUSES.contains(&status) { status } else { CATCH };
-    if facing_us || grab_status != CATCH {
-        let grab = tuned_grab.or_else(|| ordinary_grab(kind, grab_status).and_then(|data| data.reach));
-        poke.max(grab.unwrap_or(0.))
-    } else {
-        poke
-    }
-}
-
-pub fn incoming_grab_reach(kind: i32, fallback: Option<f32>) -> Option<f32> {
-    reach(kind).1.or(fallback)
-}
-
-#[cfg(not(feature = "reader"))]
-fn reach(kind: i32) -> (Option<f32>, Option<f32>) {
-    let read = |slots: &[AtomicU32]| slots.get(kind as usize)
-        .map(|v| f32::from_bits(v.load(Ordering::Relaxed))).filter(|v| *v > 0.);
-    (read(&POKE_REACH), read(&GRAB_REACH))
-}
-
-#[cfg(feature = "reader")]
-use provider::reach;
 
 // The shared configuration parser can resolve aliases only on the assist side.
 #[cfg(feature = "reader")]
@@ -487,8 +444,7 @@ fn ordinary_grab_uncached(kind: i32, status: i32) -> Option<GrabReference> {
     if first == 0 || last < first || last > MAX_VALID_MOVE_FRAME {
         return None;
     }
-    let reach = fighter
-        .numeric_stat("grabs.grabrange")
+    let reach = (status == CATCH).then(|| fighter.numeric_stat("grabs.grabrange")).flatten()
         .filter(|reach| reach.is_finite() && (1.0..=60.0).contains(reach));
     Some(GrabReference { first: first as u8, last: last as u8, reach })
 }

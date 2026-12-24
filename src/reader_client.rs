@@ -55,9 +55,6 @@ pub(crate) mod hurtboxes {
         super::transport::status().body
     }
 }
-pub(crate) fn auto_reflect_available() -> bool {
-    transport::status().reflect
-}
 pub(crate) mod attack_sources {
     use super::*;
     pub fn tracking(on: bool) {

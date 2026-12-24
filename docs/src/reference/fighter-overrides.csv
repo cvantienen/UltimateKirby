@@ -1,0 +1,43 @@
+fighter,profile,native_kind,key,value
+Bowser,bowser,15,grab_range,22
+Bowser,bowser,15,grab_dodge_default,true
+Bowser,bowser,15,out_of_shield_default,true
+Bowser,bowser,15,grab_dodge_lookahead,8
+Bowser,bowser,15,shield_body_half_width,10
+Bowser,bowser,15,shield_body_height,20
+Bowser,bowser,15,shield_body_half_depth,10
+Bowser,bowser,15,shield_forecast,10
+Bowser,bowser,15,shield_hold,2
+Bowser,bowser,15,grab_dodge_padding,15
+Bowser,bowser,15,grab_dodge_height,10
+Bowser,bowser,15,tech_ceiling_origin,5
+Bowser,bowser,15,tech_floor_padding,2
+Kirby,kirby,6,trip_followup,true
+Kirby,kirby,6,fair_followup,true
+Kirby,kirby,6,tilt_turn_down,true
+Lucina,lucina,22,shield_body_half_width,10
+Lucina,lucina,22,shield_body_height,17
+Lucina,lucina,22,shield_body_half_depth,6
+Lucina,lucina,22,shield_forecast,6
+Lucina,lucina,22,shield_hold,3
+Lucina,lucina,22,grab_dodge_padding,10
+Lucina,lucina,22,tech_half_width,5
+Lucina,lucina,22,tech_floor_origin,1
+Lucina,lucina,22,tech_wall_low,4
+Lucina,lucina,22,tech_wall_mid,8
+Lucina,lucina,22,tech_wall_high,10
+Lucina,lucina,22,tech_ceiling_origin,10
+Lucina,lucina,22,tech_floor_padding,1.5
+Lucina,lucina,22,tech_ceiling_padding,10
+Lucina,lucina,22,tilt_turn_down,true
+Lucina,lucina,22,tilt_turn_forward,false
+Lucina,lucina,22,tilt_turn_up,true
+Lucina,lucina,22,auto_spacing_poke,2
+Lucina,lucina,22,auto_spacing_aerial,1
+Lucina,lucina,22,auto_di_default,false
+Lucina,lucina,22,auto_sdi_default,false
+Lucina,lucina,22,auto_spacing_engagement_range,35.5
+Lucina,lucina,22,auto_spacing_engagement_height,30
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_half_width,15
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_height,16
+Mr. Game & Watch,mr_game_and_watch,28,shield_body_half_depth,15

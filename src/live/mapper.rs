@@ -89,10 +89,10 @@ pub(super) unsafe fn prepare_poll(
     // The sampler rejects a disconnected pad or absent local fighter before
     // normal admission. Other controllers must never revoke the selected route.
     if !sampled {
-        if let Some(config) = CONFIG.get().filter(|config| {
+        if CONFIG.get().is_some_and(|config| {
             config.controls.enabled && RUNTIME_ENABLED.load(Ordering::Acquire)
         }) {
-            runtime::suspend_unsampled_controller(wrapper, index, config.player_index);
+            runtime::suspend_unsampled_controller(wrapper, index, master_switch::player());
         }
         return menu();
     }
@@ -329,7 +329,7 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     // Keep the read-only battle gate and bounded menu maintenance active in
     // vanilla passthrough, before any mapper state lock. Only the selected
     // controller refreshes the master match lock.
-    let selected = selected_controller(wrapper, index, config.player_index).map(|controller| {
+    let selected = selected_controller(wrapper, index, master_switch::player()).map(|controller| {
         let ready = observations::battle_menu_ready_go();
         let training_mode = game::with_current(|sample, _| sample.training!=0)
             .unwrap_or_else(|| game::is_training_mode());

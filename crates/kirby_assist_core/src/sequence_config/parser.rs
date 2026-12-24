@@ -405,6 +405,17 @@ impl Catalog {
                     Body::Tuning(_) => crate::config::fighter::KEYS.contains(&key.as_str()),
                 };
                 if !known {
+                    if matches!(parser.body, Body::Tuning(_)) && matches!(key.as_str(),
+                        "reflect_default" | "reflect_margin" | "counter_margin" | "counter_aim_after_activation" |
+                        "grab_range" | "shield_body_half_width" | "shield_body_height" |
+                        "shield_body_half_depth" | "grab_dodge_padding" | "grab_dodge_height" |
+                        "tech_half_width" | "tech_floor_origin" | "tech_wall_low" |
+                        "tech_wall_mid" | "tech_wall_high" | "tech_ceiling_origin" |
+                        "tech_floor_padding" | "tech_ceiling_padding" | "crouch_range" |
+                        "crouch_height" | "auto_grab_close_range" | "reflect_startup" |
+                        "counter_startup" | "auto_spacing_engagement_range" | "auto_spacing_engagement_height") {
+                        return Err(format!("{header}.{key}: removed fighter setting; delete this key. Missing measurements skip the prediction."));
+                    }
                     if matches!(parser.body, Body::Tuning(_)) && !value.is_table() && !value.is_array()
                         || matches!(key.as_str(), "label" | "auto_tilt" | "auto_tilts" | "tilt_turn")
                     {

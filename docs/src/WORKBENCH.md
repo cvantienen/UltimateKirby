@@ -1,0 +1,57 @@
+# Workbench
+
+Run `python3 tools/workbench.py` from the repository root. Python 3.11+ supplies TOML support. Workbench manages named Switch MCP servers over stdio and serves MkDocs at a dynamic localhost URL. Choose **Docs** to open the current URL. If MkDocs is missing, follow [documentation setup](DEVELOPMENT.md#documentation-maintenance). Starting Workbench does not build or deploy plugins.
+
+| Task | Where to go |
+| --- | --- |
+| Edit a fighter | **Edit & transfer** → choose the individual TOML file, review the diff, and save |
+| Package or install | **Build & releases** → build the Standard pair or deploy to the selected MCP server |
+| Transfer configuration | **Edit & transfer** → choose direction and scope, preview, then confirm |
+| Analyze a recording | **Game Logger** → connect live, replay `.kbtm` or import `.bin` |
+
+Run `python3 tools/workbench.py --web --offline-smoke` for the local UI smoke test. Offline playback does not require a console.
+
+## Switch servers
+
+In **Build & upload**, choose **FTP · enter IP address** for anonymous FTP (port `5000` by default), or select a named FTP or Switch MCP server. **All MCP servers** excludes FTP. Both methods use the same Standard build. If `templates.toml` is absent from the package, uploads preserve existing Switch templates and continue with any selected fighter files.
+
+Workbench reads stdio entries under `mcpServers` in `~/.copilot/mcp-config.json`. It recognizes `switch`, `switch1`, `switch2`, and names beginning with `switch-` or `switch_`. Choose a distinct name for each console and check the selected name before deploying.
+
+To use another file, set `KIRBY_SWITCH_MCP_CONFIG` to the path of a trusted JSON file outside the checkout before starting Workbench. The entries specify local commands to launch, so use only configurations you trust.
+
+## Live Editor
+
+1. In the mod, press **Minus**, navigate to **TCP**, then choose **L + R3 → Toggle Live Editor**. This listener is off at startup and independent of the Game Logger.
+2. In Workbench open **Live Editor**, enter the Switch’s private IPv4 address and the 12-character code displayed on the TCP page. Pair on a trusted network only. Port `42421` authenticates requests and replies with HMAC-SHA256 but does **not** encrypt the TOML. Never expose the port publicly.
+3. Choose **Edit live fighter**, select a fighter and load its SD file. Inspect sequences, existing settings and inherited values. Use **Override** to write a default into the draft. The raw TOML remains editable. Named presets live under `presets/<fighter>/` in Workbench state. Saving, renaming or switching a preset does not change the Switch.
+4. Preview the diff and confirm **Save fighter**. The assist plugin checks the loaded revision and fighter ownership, rejects conflicting in-game edits, writes and verifies just the canonical `fighters/<id>.toml`, then refreshes the runtime selection. The client waits for an acknowledgement. If it is lost, reconnect and reload before trying again. An accepted save may finish even if the connection closes.
+5. Disconnect and toggle Live Editor off when done. A new connection needs the current code. Sessions expire after 15 minutes without requests. Only one client can edit at a time. The code rotates on disconnect or after five failed attempts.
+
+The worker does not depend on a Training or battle callback to receive requests. Network availability and timing in lobbies, Arenas and active play still require hardware verification. No operation changes native fighter mechanics. Use offline Training for initial checks.
+
+## Configuration transfers
+
+For non-live deployments, MCP checks the foreground application and refuses writes while a game is running. [Optional FTP](BUILD.md#optional-ftp-fallback) requires explicit device selection and confirmation that Smash is closed; it is never included in All MCP servers. Confirming deployment includes cleanup of that transaction’s temporary SD files. The release action uses packaged TOMLs from `deployment/Standard/`; use the transfer page for unbuilt source edits. A console marked unavailable is retried automatically. Check that the console is awake and reachable and that another client is not occupying the device connection. Close Smash before writing device files. Select the named MCP server for the intended Switch, check the transfer direction, and review which files will be replaced. Importing from the Switch updates local files; sending files to the Switch can overwrite saved recipes. Keep a backup before confirming.
+
+The local configuration lives in `deployment/ultimate/kirby_assist/`, not the generated [Standard package](BUILD.md#install-or-transfer). Transfer fighter files (`fighters/*.toml`) and optional `templates.toml`, not settings or appearance. [Migrate older recipes](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) before transferring. Validate local files without writing:
+
+```sh
+python3 tools/sequences/sequence_sources.py --check
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
+```
+
+## Game Logger
+
+- **Live TCP telemetry**: On a trusted private LAN, leave the reader on and enable TCP in [Telemetry](TELEMETRY.md). Enter the Switch’s private IPv4 address and choose **Connect**. The live view draws the latest fighter positions and shows scene and overlay changes. Connect automatically archives validated packets in the Mac Workbench state folder under `battle-logs/`. Disconnect or peer closure finalizes the `.kbtm`; download before reconnecting. Inspect drops and failures: replay covers received observations, not every stock menu or lost frame. Recording stops at 4 GiB or one million samples. Choose **Disconnect** before starting another receiver.
+- **Replay .kbtm**: Choose a local [stream archive](TELEMETRY.md) (up to 4 GiB and one million frames). After indexing, play or seek by time. No console or frame extraction is needed.
+- **Import .bin**: Open an existing recording for local playback and raw or JSON export.
+
+Local `.bin` imports are deduplicated by SHA-256 in `battle-logs/` under Workbench state. Import one v9, packed v10 or streamed match `.bin` at a time (24 MiB per part; 4 GiB and 4,096 parts per streamed match). Quality is embedded. Playback shows observed samples; incomplete captures retain warnings. Damage and stock events do not establish attacker attribution.
+
+## Local files and backups
+
+Workbench state defaults to a sibling folder named `<checkout>-workbench-state/`. Build history points to the output files. It does not keep an extra NRO per run. Backups go directly in the checkout’s parent directory, not in Workbench state or the generated SD layout. See [Build and release](BUILD.md) for the backup location and how to skip a source backup.
+
+## Network boundaries
+
+Workbench and MkDocs use local HTTP. Plugin and TOML transfers use the selected Switch MCP server over stdio. Live Editor (TCP 42421) and Game Logger (read-only TCP 42420) use separate connections. Neither uses the retired UDP broker.

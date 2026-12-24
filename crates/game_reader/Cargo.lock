@@ -24,6 +24,7 @@ dependencies = [
  "kirby_assist_core",
  "nnsdk",
  "skyline",
+ "switch_socket",
 ]
 
 [[package]]
@@ -186,6 +187,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.109",
+]
+
+[[package]]
+name = "switch_socket"
+version = "0.1.0"
+dependencies = [
+ "nnsdk",
 ]
 
 [[package]]

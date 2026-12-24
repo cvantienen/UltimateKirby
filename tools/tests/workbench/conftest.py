@@ -15,5 +15,5 @@ def isolate_repository_sequence_sources(tmp_path, monkeypatch):
     monkeypatch.setattr(workbench, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(workbench, "DEFAULT_FILE", sequences.parent)
     monkeypatch.setattr(workbench.workbench_history, "ROOT", tmp_path)
-    monkeypatch.setattr(workbench.upload_switch, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(workbench.upload_switch, "DEFAULT_RELEASE_ROOT", tmp_path.parent)
+    monkeypatch.setattr(workbench.tool_paths, 'backup_root', lambda: tmp_path / 'external')
+    monkeypatch.setenv('KIRBY_ASSIST_PROJECT_ROOT', str(tmp_path))

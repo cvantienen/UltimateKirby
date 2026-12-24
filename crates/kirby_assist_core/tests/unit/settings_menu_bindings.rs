@@ -21,27 +21,6 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
             .unwrap_err(),
         "line 2: unknown built-in button action"
     );
-    let (p, mut m) = setup(
-        "[lucina.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
-        crate::fighters::fighter_kinds::LUCINA,
-    );
-    m.menu_hidden = true;
-    m.input(0, &p);
-    m.input(MAPPER_Y, &p);
-    assert!(
-        !m.auto_spacing_held(),
-        "unassigned Y must not reactivate spacing"
-    );
-    m.input(0, &p);
-    let button = PresetSlot::X.button();
-    m.input(button, &p);
-    assert!(m.counter_held());
-    m.input(0, &p);
-    assert!(m.counter_held());
-    m.input(button, &p);
-    assert!(!m.counter_held());
-    m.input(0, &p);
-
     let (p, mut m) = setup("", 6);
     m.menu_hidden = true;
     let slot = PresetSlot::Y;
@@ -57,77 +36,26 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 }
 
 #[test]
-fn unsupported_saved_and_template_counters_leave_kirbys_jump_alone() {
+fn retired_counter_bindings_preserve_physical_buttons_for_every_fighter() {
     use crate::config::button_bindings::Builtin;
-    use crate::fighters::fighter_kinds::KIRBY;
-    for helper in [Builtin::Counter, Builtin::CounterToggle] {
-        let text = format!("[kirby.x.counter]\nbuiltin={}\ndefault=true\n", helper.token());
-        let (p, mut m) = setup(&text, KIRBY);
-        let slot = PresetSlot::X;
-        let saved = m.choices[slot as usize];
-        assert_eq!(m.choice_builtin(&p, slot, saved), Some(helper));
-        m.load_saved_recipes(&p, &Catalog::parse(&text).unwrap(), KIRBY);
-        let normal = m.choices[slot as usize];
-        assert_eq!(m.choice_builtin(&p, slot, normal), Some(Builtin::Normal));
-        assert_eq!(m.choice_builtin(&p, slot, saved), Some(helper));
-        for quick in [true, false] {
-            m.quick_menu = quick;
-            assert!(m.visible_choice_labels(&p, slot).iter().all(|&(i, _)|
-                !matches!(m.choice_builtin(&p, slot, i), Some(Builtin::Counter | Builtin::CounterToggle))));
-        }
-        for index in [normal, saved, p.list(slot).options.len() + Builtin::Counter.visible_template_offset().unwrap()] {
-            m.choices[slot as usize] = index;
-            m.input(0, &p);
-            assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
-            assert_ne!(m.native_buttons(MAPPER_X) & MAPPER_X, 0);
-            assert!(!m.counter_held());
+    for profile in FighterProfiles::default().all_profiles() {
+        let presets = &profile.menu_options;
+        for helper in [Builtin::Counter, Builtin::CounterToggle] {
+            let text = format!("[{}.y.old]\nbuiltin='{}'\ndefault=true\n", profile.name, helper.token());
+            let saved = Catalog::parse_fighter_toml(&text, profile.name).unwrap();
+            let mut menu = MenuSelection::new(presets);
+            menu.load_saved_recipes(presets, &saved, profile.fighter_kind);
+            let slot = PresetSlot::Y;
+            let selected = menu.choices[slot as usize];
+            assert_eq!(menu.choice_builtin(presets, slot, selected), Some(Builtin::Normal), "{}", profile.name);
+            assert!(menu.visible_choice_labels(presets, slot).iter().all(|&(i, _)|
+                menu.choice_builtin(presets, slot, i).is_none_or(Builtin::active)));
+            menu.input(0, presets);
+            assert_eq!(menu.input(MAPPER_Y, presets) & MAPPER_Y, 0, "{}", profile.name);
+            assert_ne!(menu.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
+            assert!(menu.preview_slot.is_none());
         }
     }
-}
-
-#[test]
-fn counter_toggle_does_not_restart_when_its_binding_returns() {
-    let (p, mut m) = setup("[lucina.x.counter]\nbuiltin=counter_toggle\ndefault=true\n",
-        crate::fighters::fighter_kinds::LUCINA);
-    m.menu_hidden = true;
-    let x = PresetSlot::X as usize;
-    let counter = m.choices[x];
-    tap(&mut m, &p, MAPPER_X);
-    m.input(0, &p);
-    assert!(m.counter_held());
-    m.bump_recipes();
-    m.input(0, &p);
-    assert!(m.counter_held(), "an unrelated refresh preserves the toggle");
-
-    m.choices[x] = p.list(PresetSlot::X).options.len();
-    m.input(0, &p);
-    assert!(!m.counter_held());
-    m.choices[x] = counter;
-    m.input(0, &p);
-    assert!(!m.counter_held(), "reassigning X is not a physical press");
-    m.input(MAPPER_X, &p);
-    assert!(m.counter_held());
-}
-
-#[test]
-fn idle_counter_hold_preserves_spacing_until_runtime_acquisition() {
-    let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
-    m.load_saved_recipes(
-        &p,
-        &Catalog::parse("[lucina.y.counter]\nbuiltin=counter_hold\ndefault=true\n").unwrap(),
-        crate::fighters::fighter_kinds::LUCINA,
-    );
-    m.menu_hidden = true;
-    m.l_spacing_selected = true;
-    m.input(0, &p);
-    m.input(MAPPER_L, &p);
-    assert!(m.auto_spacing_held());
-    m.input(MAPPER_L | MAPPER_Y, &p);
-    assert!(m.counter_held());
-    assert!(m.auto_spacing_held());
-    m.input(MAPPER_L, &p);
-    assert!(!m.counter_held());
-    assert!(m.auto_spacing_held());
 }
 
 #[test]
@@ -215,7 +143,6 @@ fn supported_button_templates_resolve_uniquely_and_trump_runs_its_native_helper(
                     "universal_b_reverse",
                     Builtin::LedgeTrump.choice_id(),
                     Builtin::LModeSwap.choice_id(),
-                    Builtin::Counter.choice_id(),
                 ]
             );
             assert!(m.choice(&p, slot, base + slot.templates()).is_none());
@@ -258,23 +185,6 @@ fn idle_gameplay_reuses_button_roles_and_configuration_changes_refresh_them() {
     }
 }
 #[test]
-fn dtilt_facing_is_available_for_yoshi_and_kirby_without_yoshi_idle_crouch() {
-    for kind in [5, 6, 0] {
-        let (_, mut m) = setup("", kind);
-        m.modes_menu = true;
-        assert!(m.row_visible(MenuRow::TiltTurn));
-        assert!(Mode::TiltTurn.supports(kind));
-        assert_eq!(
-            m.row_visible(MenuRow::IdleCrouch),
-            kind == crate::fighters::fighter_kinds::KIRBY
-        );
-        assert_eq!(
-            Mode::IdleCrouch.supports(kind),
-            kind == crate::fighters::fighter_kinds::KIRBY
-        );
-    }
-}
-#[test]
 fn dpad_sequences_use_each_authored_slot_and_do_not_repeat_when_held() {
     for (name, slot) in [
         ("dpad_up", PresetSlot::DpadUp),
@@ -302,16 +212,12 @@ fn dpad_sequences_use_each_authored_slot_and_do_not_repeat_when_held() {
 #[test]
 fn all_legacy_mode_bindings_load_as_normal_buttons_without_changing_modes() {
     for mode in Mode::ALL {
-        let kind = if mode == Mode::IdleCrouch { 6 } else { 5 };
+        let kind = crate::fighters::fighter_kinds::MARIO;
         for activation in ["hold", "toggle"] {
             for slot in PresetSlot::BUTTONS {
                 let text = format!(
                     "[{}.{name}.old]\ndefault=true\nmode={}\nactivation={activation}\n",
-                    if kind == crate::fighters::fighter_kinds::KIRBY {
-                        "kirby"
-                    } else {
-                        "yoshi"
-                    },
+                    crate::fighters::fighter_profiles::profile_name(kind).unwrap(),
                     mode.token(),
                     name = [
                         "x",
@@ -404,7 +310,6 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
     }
     for bad in [
         "[kirby.neutral.bad]\nmode=ledge_trump",
-        "[yoshi.x.bad]\nmode=idle_crouch",
         "[kirby.x.bad]\nmode=safe_spacing",
         "[kirby.x.bad]\nmode=ledge_trump\nstart_delay=1",
         "[kirby.x.bad]\nmode=ledge_trump\nstart_delay=0\nactions=grab",
@@ -492,24 +397,6 @@ fn ledge_trump_runs_only_when_selected_for_a_button() {
 }
 
 #[test]
-fn yoshi_oos_is_only_an_on_off_mode() {
-    let (p, mut m) = setup(
-        "[yoshi.dpad_up.oos]\ndefault=true\nmode=out_of_shield\nactivation=toggle\n",
-        5,
-    );
-    m.modes_menu = true;
-    assert!(m.row_visible(MenuRow::OutOfShield));
-    m.modes_menu = false;
-    m.menu_hidden = true;
-    tap(&mut m, &p, DPAD_UP);
-    assert!(m.tuning_toggle(MenuRow::OutOfShield).unwrap());
-    assert_eq!(
-        p.list(PresetSlot::DpadUp).selected,
-        PresetSlot::DpadUp.default_index(p.list(PresetSlot::DpadUp).options.len())
-    );
-}
-
-#[test]
 fn obsolete_defense_builtins_are_rejected_before_reload() {
     for token in [
         "auto_defense_hold",
@@ -523,29 +410,4 @@ fn obsolete_defense_builtins_are_rejected_before_reload() {
             "line 2: unknown built-in button action"
         );
     }
-}
-
-#[test]
-fn held_y_counter_consumes_normal_y_and_releases() {
-    use crate::shared::native_input::ControlLayout;
-    let layout = ControlLayout::Default;
-    let (p, mut m) = setup("", crate::fighters::fighter_kinds::LUCINA);
-    m.load_saved_recipes(
-        &p,
-        &Catalog::parse("[lucina.y.counter]\nbuiltin=counter_hold\ndefault=true\n").unwrap(),
-        crate::fighters::fighter_kinds::LUCINA,
-    );
-    m.binding_input = Some((0, layout));
-    m.input(0, &p);
-    m.binding_input = Some((MAPPER_Y, layout));
-    let consumed = m.input(layout.policy_buttons(MAPPER_Y), &p);
-    assert_eq!(
-        consumed & MAPPER_Y,
-        MAPPER_Y
-    );
-    assert!(m.counter_held());
-    assert_eq!(m.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
-    assert!(m.preview_slot.is_none());
-    m.input(0, &p);
-    assert!(!m.counter_held());
 }

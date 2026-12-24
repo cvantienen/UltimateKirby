@@ -1,5 +1,5 @@
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::fighters::{fighter_profiles::FighterProfiles, game_and_watch as projectile_reflect};
+use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::sequence_config::{Action, Catalog, SequenceLibrary};
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::fighters::fighter_data::{self, RecoveryObservation};
@@ -98,7 +98,7 @@ fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
         Some(fighter_data::GrabReference {
             first: 8,
             last: 9,
-            reach: Some(12.3),
+            reach: None,
         }),
         "Joker must not inherit Kirby's dash-grab timing"
     );
@@ -189,10 +189,13 @@ fn registered_profiles_preserve_availability_without_a_second_identity_table() {
 fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherited_attacks() {
     let profiles = FighterProfiles::default();
     profiles.validate().unwrap();
-    let file = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
+    let mut source = String::new();
+    for name in ["pyra", "mythra"] {
+        for slot in ["neutral", "jump", "roll", "attack", "drop"] {
+            source.push_str(&format!("[{name}.{slot}.editable]\nstart_delay=0\ndefault=true\nactions=wait:0\n"));
+        }
+    }
+    let file = Catalog::parse(&source).unwrap();
     file.validate(&profiles).unwrap();
     let library = SequenceLibrary::from_catalog(file);
     for (kind, name, startup) in [
@@ -229,9 +232,6 @@ fn both_native_aegis_identities_enable_their_own_editable_menus_without_inherite
             .resolve_reactions(&profile.menu_options)
             .unwrap()
             .has_simple_events());
-        assert!(
-            !projectile_reflect::supports(kind),
-            "swap/foresight must not be treated as a reflector"
-        );
+
     }
 }

@@ -2,15 +2,18 @@
 //! Execute copied-ID snapshots and native adapters against local read-only stubs.
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 include!("support/native_observation_fixture.rs");
-#[path = "../../../crates/game_reader/src/game_reader/adapters/defense.rs"]
-mod defense;
-use defense::{counter, reflect};
 use kirby_assist_core::bridge::tech_types;
 #[path = "../../../crates/game_reader/src/game_reader/adapters/tech.rs"]
 mod tech;
 use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+
+fn measured_defender() -> Actor {
+    let mut own = Actor::new(1);
+    own.body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [6., 16., 3.] });
+    own
+}
 
 fn guard_attack(reads: &frame::FrameReads, own: &mut Actor) -> bool {
     guard_assessment(reads, own).requires_guard()
@@ -25,7 +28,7 @@ fn guard_assessment(reads: &frame::FrameReads, own: &mut Actor) -> IncomingAsses
 }
 
 fn grab_targets(reads: &frame::FrameReads, own: &mut Actor) -> kirby_assist_core::assistance::spot_dodge::GrabTargets {
-    unsafe { observations::grab_targets(reads, own.object(), 1, Default::default()) }
+    unsafe { observations::grab_targets(reads, own.object(), 1) }
 }
 
 mod scenario {
@@ -58,36 +61,38 @@ mod scenario {
 }
 
 #[test]
-fn spacing_skips_invalid_opponent_scale_without_discarding_valid_targets() {
+fn spacing_ranks_by_position_independently_of_opponent_scale() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
-    for invalid_scale in [0., f32::NAN, 20.] {
-        for invalid_first in [false, true] {
-            let mut invalid = Actor::new(2);
-            invalid.scale = invalid_scale;
-            invalid.position[0] = 3.;
-            invalid.active = false;
-            let mut valid = Actor::at(3, 10.);
-            valid.active = false;
-            set_sources(if invalid_first { [invalid, valid] } else { [valid, invalid] });
+    for scale in [0., f32::NAN, 20., 1.] {
+        for near_first in [false, true] {
+            let mut near = Actor::at(2, 3.);
+            near.scale = scale;
+            near.active = false;
+            let mut far = Actor::at(3, 10.);
+            far.active = false;
+            set_sources(if near_first { [near, far] } else { [far, near] });
             let reads = source_reads();
-            let target = unsafe {
-                observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 20., 12., None)
-            }.expect("a bad opponent must not erase the valid spacing target");
-            assert_eq!(target.0.id, 3);
+            let target = spacing_target(&reads, &mut own).unwrap();
+            assert_eq!(target.id, 2, "scale={scale}");
         }
     }
 }
 
 #[test]
-fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact() {
+fn ordinary_grab_collector_retains_stopped_identity_and_measured_contact() {
     let _fixture = observation_test();
     use kirby_assist_core::assistance::spot_dodge::{contact, Context, SpotDodge};
     let mut own = Actor::new(1);
     let mut enemy = Actor::new(2);
     enemy.status = kirby_assist_core::fighters::native_states::CATCH;
-    enemy.frame = 5.;
+    own.body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [2., 6., 1.] });
+    enemy.frame = 8.;
     enemy.position[0] = -5.;
+    enemy.grab = Ok(Some(grabs::Grab {
+        slot: 0, active: true, suppressed: false, bone: 1, target_status: 0,
+        situation_mask: 1, geometry: Some(([1., 3., 0.], [1., 3., 0.], 1.)), source_collision: 0,
+    }));
     set_sources([enemy]);
     let context = Context {
         object: 1, status: own.status, situation: own.situation, motion: 1, frame: 0.,
@@ -101,9 +106,9 @@ fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact
     let editing = catalog.lock().unwrap();
     let deferred = grab_targets(&reads, &mut own);
     drop(editing);
-    assert_eq!(deferred[0].unwrap().reach, observed.reach);
+    assert_eq!(deferred[0].unwrap().forecast, observed.forecast);
     assert!(grab_targets(&reads, &mut own)[0].is_some());
-    assert!(contact(context, observed).is_some(), "first={} last={} frame={} rate={} reach={} motion={} pos={:?}", observed.first, observed.last, observed.frame, observed.rate, observed.reach, observed.motion, observed.position);
+    assert!(contact(context, observed).is_some());
     assert_ne!(policy.sample(true, context, targets).requested, 0);
     policy.mapped_dodge(0, 2);
     SOURCES.with_borrow_mut(|sources| sources[0].stopped = true);
@@ -111,7 +116,8 @@ fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact
     let frozen = grab_targets(&reads, &mut own);
     let target = frozen[0].expect("stopped grabs retain identity");
     assert_eq!(target.rate, 0.);
-    assert!(contact(context, target).is_none());
+    assert_eq!(target.forecast, observed.forecast);
+    assert!(contact(context, target).is_some());
     assert_ne!(policy.sample(true, context, frozen).owned, 0);
     SOURCES.with(|sources| {
         let mut sources = sources.borrow_mut();
@@ -212,395 +218,21 @@ fn posture_targets_the_side_after_an_imminent_cross_up() {
     let mut enemy = Actor::at(2, 2.);
     enemy.velocity = [-2., 0.];
     set_sources([enemy]);
-    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([-4., 0.]));
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3., false) }.0, Some([-4., 0.]));
     SOURCES.with_borrow_mut(|sources| sources[0].stopped = true);
-    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([2., 0.]));
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3., false) }.0, Some([2., 0.]));
     SOURCES.with_borrow_mut(|sources| sources[0].body = Body::Measured(
         BodyBounds { origin: [-1., 4., 0.], dimensions: [1., 8., 1.] },
     ));
-    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }, Some([-1., 0.]));
+    assert_eq!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3., false) }.0, Some([-1., 0.]));
     SOURCES.with_borrow_mut(|sources| sources[0].body = Body::Unknown);
-    assert!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3.) }.is_none());
-}
-
-fn counter_defender() -> Actor {
-    Actor { special_enabled: true, ..Actor::new(1) }
-}
-
-fn counter_config() -> kirby_assist_core::assistance::counter::Config {
-    kirby_assist_core::assistance::counter::Config {
-        startup: 5., input_delay: 0., margin: 0.,
-        half_width: 6., height: 16., half_depth: 4.,
-    }
-}
-
-fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::assistance::counter::Threat> {
-    counter_scan_with(&source_reads(), own)
-}
-
-fn counter_scan_with(reads: &frame::FrameReads, own: &mut Actor) -> Option<kirby_assist_core::assistance::counter::Threat> {
-    unsafe {
-        counter::observe(
-            reads,
-            own.object(),
-            1,
-            kirby_assist_core::fighters::fighter_kinds::LUCINA,
-            Some(counter_config()),
-            true,
-        )
-        .unwrap()
-        .2
-    }
-}
-
-fn airborne_counter_scenario() -> Actor {
-    let mut own = Actor::new(1);
-    own.situation = situation::AIR;
-    own.special_enabled = false;
-    let mut enemy = Actor::down_tilt(2);
-    enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
-    enemy.position[0] = 11.;
-    enemy.velocity[0] = -1.;
-    enemy.id = 0x1000_0002;
-    enemy.motion = 0;
-    enemy.frame = 0.;
-    set_sources([enemy]);
-    own
-}
-
-#[test]
-fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
-    let _fixture = observation_test();
-    let mut own = airborne_counter_scenario();
-    for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
-        own.status = state;
-        for remaining in [9., 1., 0., -1.] {
-            own.reaction = remaining;
-            assert!(
-                counter_scan(&mut own).is_some(),
-                "status {state}, remaining {remaining}"
-            );
-        }
-        for remaining in [10., -20., f32::NAN, f32::INFINITY] {
-            own.reaction = remaining;
-            let reads = source_reads();
-            assert!(unsafe {
-                counter::observe(
-                    &reads,
-                    own.object(),
-                    1,
-                    kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                    Some(
-                        kirby_assist_core::assistance::counter::Config::for_fighter(
-                            kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                            kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
-                        )
-                        .unwrap(),
-                    ),
-                    true,
-                )
-            }
-            .is_none());
-        }
-        own.reaction = 0.;
-        own.stopped = true;
-        assert!(counter_scan(&mut own).is_none());
-        own.stopped = false;
-    }
-}
-
-#[test]
-fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_press() {
-    let _fixture = observation_test();
-    use kirby_assist_core::assistance::counter::{Config, Counter};
-    use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::status};
-    use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
-    let mut own = airborne_counter_scenario();
-    let config = Config::for_fighter(LUCINA, Default::default()).unwrap();
-    for state in [status::DAMAGE_AIR, status::DAMAGE_FLY, status::DAMAGE_FALL] {
-        for releasing in [false, true] {
-            own.status = state;
-            own.reaction = 9.;
-            own.stopped = false;
-            let observe = |own: &mut Actor| unsafe {
-                counter::observe(&source_reads(), own.object(), 1, LUCINA, Some(config), true)
-            };
-            let (config, context, threat) = observe(&mut own).unwrap();
-            assert!(context.recovery_input && context.can_special);
-            let mut policy = Counter::new();
-            assert_eq!(policy.sample(true, Some(config), context, threat).requested, MAPPER_B);
-            policy.mapped();
-            if releasing {
-                for tick in 0..64 {
-                    policy.poll_receipt(tick);
-                    if !policy.awaiting_receipt() { break; }
-                }
-                assert!(!policy.awaiting_receipt());
-                assert!(policy.active(), "test hitstop before the release watchdog expires");
-            }
-            own.stopped = true;
-            for _ in 0..3 {
-                let (config, context, threat) = observe(&mut own).unwrap();
-                assert!(context.recovery_input);
-                assert!(!context.can_special);
-                assert!(threat.is_none());
-                assert_eq!(policy.sample(true, Some(config), context, threat), ControllerOutput::NONE);
-                assert!(policy.active());
-                assert_eq!(policy.awaiting_receipt(), !releasing);
-                let mut fresh = Counter::new();
-                assert_eq!(fresh.sample(true, Some(config), context, threat), ControllerOutput::NONE);
-                assert!(!fresh.active());
-            }
-            own.stopped = false;
-            let (config, context, threat) = observe(&mut own).unwrap();
-            let resumed = policy.sample(true, Some(config), context, threat);
-            assert_eq!(resumed.requested, 0);
-            assert!(policy.active());
-            if releasing {
-                assert_ne!(resumed.owned, 0);
-                policy.mapped_release();
-                assert!(!policy.active());
-            } else {
-                own.status = status::SPECIAL_LW;
-                own.frame = 0.;
-                own.stopped = true;
-                let (config, context, threat) = observe(&mut own).unwrap();
-                assert_eq!(policy.sample(true, Some(config), context, threat), ControllerOutput::NONE);
-                assert_eq!(policy.confirmed_target(), Some(0x1000_0002));
-            }
-            own.status = state;
-            own.stopped = true;
-            for remaining in [10., f32::NAN, f32::INFINITY] {
-                own.reaction = remaining;
-                assert!(observe(&mut own).is_none());
-            }
-            own.reaction = 0.;
-            LINKS.with(|links| links.set(1));
-            assert!(observe(&mut own).is_none());
-            LINKS.with(|links| links.set(0));
-            own.status = status::CAPTURE_WAIT;
-            assert!(observe(&mut own).is_none());
-        }
-    }
-}
-
-#[test]
-fn counter_observer_does_not_turn_close_root_startup_into_contact() {
-    let _fixture = observation_test();
-    let mut own = counter_defender();
-    let mut enemy = Actor::down_tilt(2);
-    enemy.active = false;
-    set_sources([enemy]);
-    assert!(counter_scan(&mut own).is_none());
-    SOURCES.with_borrow_mut(|sources| sources[0].stopped = true);
-    assert!(counter_scan(&mut own).is_none());
-}
-
-#[test]
-fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
-    let _fixture = observation_test();
-    let mut own = counter_defender();
-    let mut enemy = Actor::down_tilt(2);
-    enemy.active = false;
-    let active = kirby_assist_core::fighters::fighter_data::fighter(enemy.kind)
-        .unwrap().move_for_motion(enemy.motion).unwrap().active[0];
-    enemy.frame = f32::from(active.first) - 1.;
-    set_sources([enemy]);
-    assert!(counter_scan(&mut own).is_none());
-
-    let mut shot = Actor::at(0x1000_0003, 12.);
-    shot.velocity[0] = -1.;
-    SOURCES.with(|sources| sources.borrow_mut().push(Box::new(shot)));
-    let measured = counter_scan(&mut own).unwrap();
-    assert_eq!(measured.id, 0x1000_0003);
-    assert!(measured.in_frames > 0.);
-}
-
-#[test]
-fn counter_observer_waits_for_native_geometry_even_inside_startup_horizon() {
-    let _fixture = observation_test();
-    use kirby_assist_core::assistance::counter::Counter;
-    use kirby_assist_core::shared::native_input::MAPPER_B;
-    let mut own = counter_defender();
-    let mut enemy = Actor::at(2, 12.);
-    enemy.kind = kirby_assist_core::fighters::fighter_kinds::YOSHI;
-    enemy.status = status::ATTACK_AIR;
-    enemy.motion = motion_hash("attack_air_f");
-    enemy.frame = 0.;
-    enemy.active = false;
-    let first_active = kirby_assist_core::fighters::fighter_data::fighter(enemy.kind)
-        .unwrap().move_for_motion(enemy.motion).unwrap().active[0].first;
-    set_sources([enemy]);
-    let config = counter_config();
-    let mut policy = Counter::new();
-    for (frame, expected) in [
-        (0., false),
-        (f32::from(first_active) - config.horizon() - 1., false),
-        (f32::from(first_active) - config.horizon(), false),
-    ] {
-        SOURCES.with_borrow_mut(|sources| sources[0].frame = frame);
-        let reads = source_reads();
-        let (_, context, threat) = unsafe {
-            counter::observe(
-                &reads,
-                own.object(),
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                Some(config),
-                true,
-            )
-            .unwrap()
-        };
-        assert_eq!(threat.is_some(), expected, "enemy frame {frame}");
-        assert_eq!(
-            policy.sample(true, Some(config), context, threat).requested,
-            if expected { MAPPER_B } else { 0 }
-        );
-    }
-    SOURCES.with_borrow_mut(|sources| sources[0].position[0] = 60.);
-    assert!(counter_scan(&mut own).is_none());
-}
-
-fn last_active_frame(enemy: &Actor) -> f32 {
-    let fighter = kirby_assist_core::fighters::fighter_data::fighter(enemy.kind).unwrap();
-    f32::from(fighter.move_for_motion(enemy.motion).unwrap().active[0].last)
-}
-
-#[test]
-fn counter_observer_does_not_expire_frozen_active_geometry() {
-    let _fixture = observation_test();
-    let mut own = counter_defender();
-    own.velocity[0] = 1.0;
-    let mut enemy = Actor::down_tilt(2);
-    enemy.position[0] = 12.0;
-    enemy.stopped = true;
-    enemy.frame = last_active_frame(&enemy);
-    set_sources([enemy]);
-    assert_eq!(counter_scan(&mut own).unwrap().in_frames, 4.0);
-    SOURCES.with_borrow_mut(|sources| sources[0].stopped = false);
-    assert!(counter_scan(&mut own).is_none());
-}
-
-#[test]
-fn counter_observer_forecasts_final_active_frame_for_ground_and_air() {
-    let _fixture = observation_test();
-    for where_ in [situation::GROUND, situation::AIR] {
-        let mut own = Actor::new(1);
-        own.situation = where_;
-        own.special_enabled = true;
-        let mut enemy = Actor::down_tilt(2);
-        enemy.geometry.situation = situation::ATTACK_GROUND_MASK | situation::ATTACK_AIR_MASK;
-        enemy.position[0] = 8.5;
-        enemy.velocity[0] = -1.0;
-        enemy.frame = last_active_frame(&enemy);
-        set_sources([enemy]);
-        let contact = counter_scan(&mut own).unwrap().in_frames;
-        assert!(
-            (contact - 0.5).abs() < 0.001,
-            "situation {where_}: {contact}"
-        );
-    }
-}
-
-#[test]
-fn counter_rejects_forced_states_and_capture_without_safety() {
-    let _fixture = observation_test();
-    for invalid in [
-        status::DAMAGE,
-        status::CAPTURE_WAIT,
-        status::REBIRTH,
-        status::WAIT,
-    ] {
-        let mut own = Actor::new(1);
-        own.status = invalid;
-        own.special_enabled = true;
-        own.guard_enabled = true;
-        LINKS.with(|links| links.set(if invalid == status::WAIT { 1 } else { 0 }));
-        let reads = source_reads();
-        let observed = unsafe {
-            counter::observe(
-                &reads,
-                own.object(),
-                1,
-                kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                kirby_assist_core::assistance::counter::Config::for_fighter(
-                    kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                    kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
-                ),
-                true,
-            )
-        };
-        assert!(observed.is_none(), "status {invalid}");
-    }
-    LINKS.with(|links| links.set(0));
-}
-
-#[test]
-fn final_nine_airborne_hitstun_buffers_fresh_bucket() {
-    let _fixture = observation_test();
-    use kirby_assist_core::fighters::game_and_watch::{Config, Reflector};
-    use kirby_assist_core::shared::native_input::MAPPER_B;
-    let mut own = Actor::new(1);
-    own.kind = kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH;
-    own.situation = situation::AIR;
-    own.status = status::DAMAGE_FLY;
-    let mut shot = Actor::new(0x10000002);
-    shot.geometry.reflectable = 1;
-    shot.geometry.situation = situation::ATTACK_AIR_MASK;
-    set_sources([shot]);
-    let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-    tuning.set("reflect_default", "true").unwrap();
-    let config = Config::for_fighter(own.kind, tuning).unwrap();
-
-    for (remaining, expected) in [
-        (10.0, false),
-        (9.0, true),
-        (8.0, true),
-        (0.0, true),
-        (f32::NAN, false),
-    ] {
-        own.reaction = remaining;
-        let reads = source_reads();
-        let observed = unsafe {
-            reflect::observe(&reads, own.object(), 1, own.kind, Some(config), None, true)
-        };
-        assert_eq!(observed.is_some(), expected);
-        if let Some((config, context, contact)) = observed {
-            assert!(context.can_special);
-            assert_eq!(
-                Reflector::new()
-                    .sample(true, Some(config), context, contact)
-                    .requested,
-                MAPPER_B
-            );
-        }
-    }
-    own.reaction = 9.0;
-    for (state, where_, stopped, linked) in [
-        (status::DAMAGE_FLY, situation::AIR, true, false),
-        (status::DAMAGE_FLY, situation::AIR, false, true),
-        (status::DAMAGE_FLY, situation::GROUND, false, false),
-        (status::CAPTURE_WAIT, situation::AIR, false, false),
-        (status::DAMAGE_SLEEP_START, situation::AIR, false, false),
-    ] {
-        own.status = state;
-        own.situation = where_;
-        own.stopped = stopped;
-        LINKS.with(|links| links.set(u32::from(linked)));
-        let reads = source_reads();
-        let observed = unsafe {
-            reflect::observe(&reads, own.object(), 1, own.kind, Some(config), None, true)
-        };
-        assert!(observed.is_none());
-    }
-    LINKS.with(|links| links.set(0));
+    assert!(unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 3., false) }.0.is_none());
 }
 
 #[test]
 fn guard_forecast_does_not_translate_a_hitbox_past_known_active_expiry() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
     let motion = motion_hash("attack_lw3");
     let last = kirby_assist_core::fighters::fighter_data::fighter(kind)
@@ -626,7 +258,7 @@ fn guard_bounds_ganondorf_down_tilt_on_its_first_observed_active_frame() {
     use kirby_assist_core::fighters::fighter_kinds::GANONDORF;
 
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     for (frame_number, expected) in [(8., true), (9., false)] {
         let mut enemy = Actor::down_tilt(2);
         enemy.kind = GANONDORF;
@@ -641,23 +273,22 @@ fn guard_bounds_ganondorf_down_tilt_on_its_first_observed_active_frame() {
 }
 
 #[test]
-fn guard_and_counter_agree_on_damaging_contact_and_ignore_invalid_power() {
+fn guard_detects_damaging_contact_and_ignores_invalid_power() {
     let _fixture = observation_test();
-    let mut own = counter_defender();
+    let mut own = measured_defender();
     for power in [0., -1., f32::NAN, f32::INFINITY, 3.] {
         let mut enemy = Actor::down_tilt(2);
         enemy.geometry.power = power;
         set_sources([enemy]);
         let result = guard_assessment(&source_reads(), &mut own);
         assert_eq!(result.imminent(1.), power == 3., "power={power}");
-        assert_eq!(counter_scan(&mut own).is_some(), power == 3., "power={power}");
     }
 }
 
 #[test]
 fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     for id in [2, 0x10000002, 0x40000002] {
         for (offset, mask, expected) in [
             ([0., 8., 0.], situation::ATTACK_GROUND_MASK, true),
@@ -666,7 +297,6 @@ fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
             ([0., 8., 0.], situation::ATTACK_AIR_MASK, false),
         ] {
             let mut enemy = Actor::new(id);
-            // Isolate active geometry from the independent catalog startup warning.
             enemy.motion = 0;
             enemy.geometry.x = offset[0];
             enemy.geometry.y = offset[1];
@@ -685,7 +315,7 @@ fn nearby_hitboxes_use_geometry_and_situation_instead_of_root_or_startup() {
 #[test]
 fn distant_roots_do_not_hide_disjoint_fighter_weapon_or_item_hitboxes() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     for id in [2, 0x10000002, 0x40000002] {
         let mut enemy = Actor::at(id, 200.);
         enemy.geometry.x = -200.;
@@ -695,16 +325,17 @@ fn distant_roots_do_not_hide_disjoint_fighter_weapon_or_item_hitboxes() {
 }
 
 #[test]
-fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
+fn incoming_assessment_reports_only_observed_geometry() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
+    let hit = IncomingAssessment::ObservedGeometry { source: Some(2), hit: true, time: Some(0.) };
+    let miss = IncomingAssessment::ObservedGeometry { source: Some(2), hit: false, time: None };
     for (active, offset, motion, status, expected) in [
-        (true, 0., 0, status::WAIT, 0),
-        // A catalog/side-special root warning cannot overwrite an observed miss.
-        (true, 80., motion_hash("attack_lw3"), status::SPECIAL_S, 1),
-        (true, f32::NAN, 0, status::WAIT, 2),
-        (false, 0., motion_hash("attack_lw3"), status::WAIT, 3),
-        (false, 0., 0, status::SPECIAL_S, 4),
+        (true, 0., 0, status::WAIT, hit),
+        (true, 80., motion_hash("attack_lw3"), status::SPECIAL_S, miss),
+        (true, f32::NAN, 0, status::WAIT, IncomingAssessment::Clear),
+        (false, 0., motion_hash("attack_lw3"), status::WAIT, IncomingAssessment::Clear),
+        (false, 0., 0, status::SPECIAL_S, IncomingAssessment::Clear),
     ] {
         let mut enemy = Actor::new(2);
         enemy.active = active;
@@ -714,21 +345,9 @@ fn incoming_assessment_retains_source_geometry_and_warning_provenance() {
         set_sources([enemy]);
         let reads = source_reads();
         let assessment = guard_assessment(&reads, &mut own);
-        assert_eq!(assessment.source(), (expected != 4).then_some(2));
-        assert_eq!(assessment.imminent(3.), expected == 0);
-        match expected {
-            0 => {
-                assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: true, time: Some(0.), .. }));
-                assert!(assessment.contact().is_some());
-            }
-            1 => assert!(matches!(assessment, IncomingAssessment::ObservedGeometry { hit: false, time: None, .. })),
-            2 => {
-                assert!(matches!(assessment, IncomingAssessment::WarningOnly { requires_guard: true, .. }));
-                assert!(assessment.contact().is_none());
-            }
-            3 => assert!(matches!(assessment, IncomingAssessment::CatalogEstimate { .. })),
-            _ => assert_eq!(assessment, IncomingAssessment::Clear),
-        }
+        assert_eq!(assessment, expected, "active={active}, offset={offset}, status={status}");
+        assert_eq!(assessment.imminent(3.), expected == hit);
+        assert_eq!(assessment.contact().is_some(), expected == hit);
         assert_eq!(guard_attack(&reads, &mut own), assessment.requires_guard());
     }
 }
@@ -754,7 +373,7 @@ fn repeated_guard_consumers_share_one_scan_but_changed_inputs_refresh_it() {
     assert_eq!(calls.get(), 1);
     assert!(reads.guard_threat(1, [1., 0.], [0.; 2], Envelope::default(), scan));
     assert!(reads.guard_threat(1, [1., 0.], [0.; 2],
-        Envelope { forecast: 2., ..Envelope::default() }, scan));
+        Envelope { forecast: 2. }, scan));
     assert_eq!(calls.get(), 3);
     let next = frame::FrameReads::default();
     assert!(next.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
@@ -764,7 +383,7 @@ fn repeated_guard_consumers_share_one_scan_but_changed_inputs_refresh_it() {
 #[test]
 fn harmless_hitboxes_cannot_exhaust_guard_scan_and_latch_shield() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     set_sources((2..20).map(|id| {
         let mut enemy = Actor::new(id);
         enemy.position = [200., 100., 0.];
@@ -778,7 +397,7 @@ fn harmless_hitboxes_cannot_exhaust_guard_scan_and_latch_shield() {
 #[test]
 fn distant_unavailable_geometry_does_not_create_a_stage_wide_guard_warning() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     let mut enemy = Actor::new(2);
     enemy.position = [200., 100., 0.];
     enemy.geometry.x = f32::NAN;
@@ -787,29 +406,28 @@ fn distant_unavailable_geometry_does_not_create_a_stage_wide_guard_warning() {
 }
 
 #[test]
-fn unavailable_active_geometry_preserves_conservative_guard_warning() {
+fn unavailable_active_geometry_cannot_authorize_guard() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     let mut enemy = Actor::new(2);
     enemy.geometry.x = f32::NAN;
     set_sources([enemy]);
-    assert!(guard_attack(&source_reads(), &mut own));
+    assert!(!guard_attack(&source_reads(), &mut own));
 }
 
 #[test]
 fn misaligned_attack_geometry_is_uncertainty_not_a_native_read() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     set_sources([Actor::new(2)]);
     MISALIGNED_GEOMETRY.with(|flag| flag.set(true));
-    let threat = guard_attack(&source_reads(), &mut own);
-    assert!(threat);
+    assert!(!guard_attack(&source_reads(), &mut own));
 }
 
 #[test]
 fn misaligned_attack_accessor_is_rejected_before_identity_and_module_reads() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     set_sources([Actor::new(2)]);
     MISALIGNED_ACCESSOR.with(|flag| flag.set(true));
     let threat = guard_attack(&source_reads(), &mut own);
@@ -819,7 +437,7 @@ fn misaligned_attack_accessor_is_rejected_before_identity_and_module_reads() {
 #[test]
 fn stopped_defender_does_not_project_reserved_kinetic_speed() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     own.stopped = true;
     let enemy = Actor::at(2, 50.);
     set_sources([enemy]);
@@ -838,7 +456,7 @@ fn stopped_defender_does_not_project_reserved_kinetic_speed() {
 #[test]
 fn attack_geometry_is_copied_before_the_next_native_call() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     set_sources([Actor::new(2)]);
     INVALIDATE_GEOMETRY_ON_SCALE.with(|flag| flag.set(true));
     let threat = guard_attack(&source_reads(), &mut own);
@@ -846,27 +464,22 @@ fn attack_geometry_is_copied_before_the_next_native_call() {
 }
 
 #[test]
-fn only_moving_fighters_use_fighter_startup_tables() {
+fn startup_tables_do_not_authorize_guard_without_active_geometry() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
-    for (id, stopped, expected) in [
-        (2, false, true),
-        (2, true, false),
-        (0x10000002, false, false),
-        (0x40000002, false, false),
-    ] {
+    let mut own = measured_defender();
+    for (id, stopped) in [(2, false), (2, true), (0x10000002, false), (0x40000002, false)] {
         let mut enemy = Actor::new(id);
         enemy.active = false;
         enemy.stopped = stopped;
         set_sources([enemy]);
-        assert_eq!(guard_attack(&source_reads(), &mut own), expected);
+        assert!(!guard_attack(&source_reads(), &mut own));
     }
 }
 
 #[test]
 fn stopped_projectile_keeps_current_geometry_without_projecting_frozen_speed() {
     let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     for (x, stopped, expected) in [(50., false, true), (50., true, false), (0., true, true)] {
         let mut enemy = Actor::at(0x10000002, x);
         enemy.velocity[0] = -8.;
@@ -877,10 +490,10 @@ fn stopped_projectile_keeps_current_geometry_without_projecting_frozen_speed() {
 }
 
 #[test]
-fn unknown_defender_bounds_or_unsupported_attack_size_cannot_prove_a_guard_gap() {
+fn invalid_geometry_and_distant_projectiles_cannot_authorize_guard() {
     let _fixture = observation_test();
     for scenario in 0..8 {
-        let mut own = Actor::new(1);
+        let mut own = measured_defender();
         let mut enemy = Actor::at(0x10000002, 200.);
         match scenario {
             0 => own.scale = 0.,
@@ -894,20 +507,12 @@ fn unknown_defender_bounds_or_unsupported_attack_size_cannot_prove_a_guard_gap()
         }
         set_sources([enemy]);
         let position = [own.position[0], own.position[1]];
-        assert_eq!(
-            unsafe {
-                observations::incoming_fighter_assessment(
-                    &source_reads(),
-                    own.object(),
-                    1,
-                    position,
-                    [0.; 2],
-                    Envelope::default(),
-                ).requires_guard()
-            },
-            scenario < 6,
-            "scenario {scenario}"
-        );
+        let assessment = unsafe {
+            observations::incoming_fighter_assessment(
+                &source_reads(), own.object(), 1, position, [0.; 2], Envelope::default(),
+            )
+        };
+        assert!(!assessment.requires_guard(), "scenario {scenario}: {assessment:?}");
     }
 }
 
@@ -917,7 +522,7 @@ fn ordinary_combat_states_never_enter_native_tech_prediction() {
     let mut own = Actor::new(1);
     for current in [status::WAIT, status::ATTACK_LW3, status::ATTACK_AIR, status::SPECIAL_N] {
         own.status = current;
-        let assessment = assess_native_tech(&mut own, Default::default());
+        let assessment = assess_native_tech(&mut own);
 
         assert_eq!(assessment.contact_in, None);
     }
@@ -948,10 +553,11 @@ fn falling_fighter(height: f32) -> Actor {
 #[test]
 fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
     let _fixture = observation_test();
-    let mut own = falling_fighter(2.);
+    let mut own = falling_fighter(0.);
+    own.situation = situation::GROUND;
     let mut input = TechInput::default();
     let sample = |input: &mut TechInput, own: &mut Actor| {
-        let assessment = assess_native_tech(own, Default::default());
+        let assessment = assess_native_tech(own);
         let (guard, reaction) = unsafe { tech::input_feedback(own.object(), own.status) };
         input.sample_with_native_delivery(
             true,
@@ -995,33 +601,27 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
 }
 
 #[test]
-fn native_tech_forecast_sweeps_narrow_platforms_and_rejects_disabled_floor() {
+fn native_tech_requires_enabled_floor_contact_not_a_predicted_platform_crossing() {
     let _fixture = observation_test();
-    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     let mut own = falling_fighter(10.);
     own.velocity[0] = 5.;
     own.narrow_platform = true;
-    assert!(assess_native_tech(&mut own, Body::default())
-        .contact_in
-        .is_some());
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    own.situation = situation::GROUND;
+    assert_eq!(assess_native_tech(&mut own).contact_in, Some(0.));
     own.floor_enabled = false;
-    assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
-    own.narrow_platform = false;
-    own.position = [0., 2., 0.];
-    own.velocity = [0., -2.];
-    assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
 }
 
 #[test]
-fn tech_probes_use_observed_fighter_scale() {
+fn measured_hurtboxes_and_scale_do_not_authorize_airborne_tech() {
     let _fixture = observation_test();
-    use kirby_assist_core::assistance::survival::tech_prediction::Body;
-    let mut own = falling_fighter(10.);
-    own.position[0] = 7.;
-    own.narrow_platform = true;
-    assert!(assess_native_tech(&mut own, Body::default()).contact_in.is_none());
-    own.scale = 2.;
-    assert!(assess_native_tech(&mut own, Body::default()).contact_in.is_some());
+    let mut own = falling_fighter(2.);
+    own.body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [2., 6., 1.] });
+    for scale in [0.5, 1., 2.] {
+        own.scale = scale;
+        assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    }
 }
 
 #[test]
@@ -1043,67 +643,57 @@ fn fighter_air_parameter_cache_keeps_objects_regimes_and_observations_separate()
 }
 
 #[test]
-fn native_floor_contact_and_airborne_forecast_share_guard_delivery_without_mode_holds() {
+fn native_floor_contact_delivers_guard_without_mode_holds() {
     let _fixture = observation_test();
-    use kirby_assist_core::assistance::survival::tech_prediction::Body;
-    for where_ in [situation::GROUND, situation::AIR] {
-        let mut own = falling_fighter(2.);
-        own.situation = where_;
-        let assessment = assess_native_tech(&mut own, Body::default());
-        assert!(assessment.contact_in.is_some());
-        if where_ == situation::GROUND {
-            assert_eq!(assessment.contact_in, Some(0.));
-        }
-        let context = TechContext {
-            object: 1,
-            status: own.status,
-            motion: own.motion,
-            frame: own.frame,
-            rate: 1.,
-            stopped: false,
-            remaining_stop: 0,
-            contact_in: assessment.contact_in,
-            input_delay: tech::TECH_INPUT_DELAY_FRAMES,
-            previous_guard: false,
-            prepare_guard: true,
-        };
-        let mut input = TechInput::default();
-        let sample = |input: &mut TechInput, own: &mut Actor| {
-            let (guard, reaction) = unsafe { tech::input_feedback(own.object(), own.status) };
-            input.sample_with_native_delivery(true, true, 28, context, reaction, 12, guard)
-        };
-        assert!(sample(&mut input, &mut own).press);
-        input.mapped_press();
-        assert!(sample(&mut input, &mut own).press);
-        own.guard = 1 << 0x3;
-        assert!(!sample(&mut input, &mut own).press);
-        own.air_escape = true;
-        assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
-        own.air_escape = false;
-        own.passive_disabled = true;
-        assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
-        own.passive_disabled = false;
-        own.status = status::FALL;
-        assert_eq!(assess_native_tech(&mut own, Body::default()).contact_in, None);
-    }
+    let mut own = falling_fighter(0.);
+    own.situation = situation::GROUND;
+    let assessment = assess_native_tech(&mut own);
+    assert_eq!(assessment.contact_in, Some(0.));
+    let context = TechContext {
+        object: 1,
+        status: own.status,
+        motion: own.motion,
+        frame: own.frame,
+        rate: 1.,
+        stopped: false,
+        remaining_stop: 0,
+        contact_in: assessment.contact_in,
+        input_delay: tech::TECH_INPUT_DELAY_FRAMES,
+        previous_guard: false,
+        prepare_guard: true,
+    };
+    let mut input = TechInput::default();
+    let sample = |input: &mut TechInput, own: &mut Actor| {
+        let (guard, reaction) = unsafe { tech::input_feedback(own.object(), own.status) };
+        input.sample_with_native_delivery(true, true, 28, context, reaction, 12, guard)
+    };
+    assert!(sample(&mut input, &mut own).press);
+    input.mapped_press();
+    assert!(sample(&mut input, &mut own).press);
+    own.guard = 1 << 0x3;
+    assert!(!sample(&mut input, &mut own).press);
+    own.air_escape = true;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    own.air_escape = false;
+    own.passive_disabled = true;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    own.passive_disabled = false;
+    own.status = status::FALL;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
 }
 
 #[test]
-fn native_hitstop_forecast_includes_frozen_frames_before_contact() {
+fn frozen_airborne_pose_cannot_authorize_a_tech() {
     let _fixture = observation_test();
     let mut own = falling_fighter(2.);
-    let assess = |own: &mut Actor| assess_native_tech(own, Default::default());
-    let moving = assess(&mut own).contact_in.unwrap();
     own.stopped = true;
-    own.remaining_stop = 5;
-    assert_eq!(assess(&mut own).contact_in, Some(moving + 5.));
-    own.remaining_stop = 20;
-    assert_eq!(assess(&mut own).contact_in, None);
+    for stop in [5, 20] {
+        own.remaining_stop = stop;
+        assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    }
 }
-fn assess_native_tech(
-    own: &mut Actor,
-    body: kirby_assist_core::assistance::survival::tech_prediction::Body,
-) -> tech::TechAssessment {
+
+fn assess_native_tech(own: &mut Actor) -> tech::TechAssessment {
     unsafe {
         let stopped = own.stopped;
         tech::assess_tech(
@@ -1113,7 +703,6 @@ fn assess_native_tech(
             5.,
             1.,
             stopped,
-            body,
             &mut Default::default(),
         )
     }
@@ -1126,44 +715,16 @@ fn capture_states_do_not_request_tech() {
     for kind in [status::CATCHED_GANON, status::CATCHED_AIR_END_GANON,
         status::CATCHED_AIR_GANON, status::CATCHED_AIR_FALL_GANON] {
         own.status = kind;
-        assert!(assess_native_tech(&mut own, Default::default()).contact_in.is_none());
+        assert!(assess_native_tech(&mut own).contact_in.is_none());
     }
-}
-
-#[test]
-fn native_tech_forecast_uses_resolved_tuned_body_and_rejects_invalid_geometry() {
-    let _fixture = observation_test();
-    use kirby_assist_core::fighters::fighter_tuning::{TECH_FLOOR_ORIGIN, Tuning};
-    use kirby_assist_core::assistance::survival::tech_prediction::Body;
-    let mut own = falling_fighter(7.);
-    let mut tuning = Tuning::default();
-    let default_contact = assess_native_tech(&mut own, tuning.tech_body())
-        .contact_in
-        .unwrap();
-    tuning.0[TECH_FLOOR_ORIGIN] = Some(4.);
-    let tuned_contact = assess_native_tech(&mut own, tuning.tech_body())
-        .contact_in
-        .unwrap();
-    assert!(tuned_contact > default_contact);
-    assert_eq!(
-        assess_native_tech(
-            &mut own,
-            Body {
-                floor_origin: f32::NAN,
-                ..Body::default()
-            }
-        )
-        .contact_in,
-        None
-    );
 }
 
 #[test]
 fn native_tech_takeover_only_releases_guard_when_configured() {
     let _fixture = observation_test();
-    use kirby_assist_core::assistance::survival::tech_prediction::Body;
-    let mut own = falling_fighter(2.);
-    let assessment = assess_native_tech(&mut own, Body::default());
+    let mut own = falling_fighter(0.);
+    own.situation = situation::GROUND;
+    let assessment = assess_native_tech(&mut own);
     for takeover in [false, true] {
         for previous_guard in [true, false] {
             let context = TechContext {
@@ -1571,61 +1132,9 @@ fn trip_snapshot_requires_victim_attacker_match_as_well_as_global_hit() {
 }
 
 #[test]
-fn counter_observer_invalid_earliest_animation_cannot_erase_valid_contact() {
+fn incoming_scan_keeps_measured_contact_after_an_inactive_source() {
     let _fixture = observation_test();
-    let mut own = counter_defender();
-    for invalid_first in [true, false] {
-        let mut invalid = Actor::down_tilt(2);
-        invalid.motion = 0;
-        let valid = Actor::down_tilt(3);
-        set_sources(if invalid_first { [invalid, valid] } else { [valid, invalid] });
-        assert_eq!(counter_scan(&mut own).unwrap().id, 3);
-    }
-}
-
-#[test]
-fn counter_observer_tracks_motionless_projectiles_but_rejects_helpers_and_misses() {
-    let _fixture = observation_test();
-    let mut own = counter_defender();
-    let mut shot = Actor::new(0x1000_0002);
-    shot.motion = 0;
-    shot.frame = f32::NAN;
-    shot.position[0] = 12.0;
-    shot.velocity[0] = -1.0;
-    set_sources([shot]);
-    assert_eq!(counter_scan(&mut own).unwrap().id, 0x1000_0002);
-    SOURCES.with(|s| {
-        s.borrow_mut()[0].kind =
-            kirby_assist_core::shared::observations::battle_objects::WEAPON_KIND_ROSETTA_TICO
-    });
-    assert!(counter_scan(&mut own).is_none());
-    SOURCES.with(|s| {
-        let mut s = s.borrow_mut();
-        s[0].kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
-        s[0].position[0] = 100.0;
-    });
-    assert!(counter_scan(&mut own).is_none());
-}
-
-#[test]
-fn counter_observer_does_not_fabricate_missing_active_hitbox() {
-    let _fixture = observation_test();
-    let mut own = counter_defender();
-    let mut enemy = Actor::down_tilt(2);
-    enemy.active = false;
-    let data = kirby_assist_core::fighters::fighter_data::fighter(enemy.kind)
-        .unwrap()
-        .move_for_motion(enemy.motion)
-        .unwrap();
-    enemy.frame = f32::from(data.active[0].first);
-    set_sources([enemy]);
-    assert!(counter_scan(&mut own).is_none());
-}
-
-#[test]
-fn incoming_scan_keeps_measured_contact_after_an_earlier_root_warning() {
-    let _fixture = observation_test();
-    let mut own = Actor::new(1);
+    let mut own = measured_defender();
     let mut warning = Actor::new(2);
     warning.active = false;
     warning.status = status::SPECIAL_S;
@@ -1648,7 +1157,7 @@ fn posture_braking_prediction_stops_at_rest_instead_of_crossing_the_player() {
     enemy.position = [0.5, 0., 0.];
     enemy.velocity = [-0.2, 0.];
     set_sources([enemy]);
-    let offset = unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 4.) }.unwrap();
+    let offset = unsafe { observations::posture_opponent(&source_reads(), own.object(), 1, 4., false) }.0.unwrap();
     assert!((offset[0] - 0.3).abs() < 0.001);
 }
 
@@ -1724,7 +1233,7 @@ fn measured_grab_contact_overrides_reach_and_unknown_active_slots_never_estimate
         situation_mask: 1, geometry: Some(([1., 3., 0.], [1., 3., 0.], 1.)), source_collision: 0,
     };
     for (frame, grab, expected) in [
-        (1., Ok(None), Estimate),
+        (1., Ok(None), NoContact),
         (1., Err(grabs::ReadError::Changed), NoContact),
         (8., Err(grabs::ReadError::UnsupportedLayout), NoContact),
         (8., Ok(None), NoContact),
@@ -1780,9 +1289,9 @@ fn guard_uses_the_live_bubble_only_while_shielding() {
 }
 
 #[test]
-fn guard_and_counter_use_the_same_measured_body_and_reject_partial_reads() {
+fn guard_uses_measured_body_and_rejects_partial_reads() {
     let _fixture = observation_test();
-    let mut own = counter_defender();
+    let mut own = Actor::new(1);
     let mut enemy = Actor::new(2);
     enemy.geometry.x = 22.;
     enemy.geometry.y = 5.;
@@ -1797,40 +1306,37 @@ fn guard_and_counter_use_the_same_measured_body_and_reject_partial_reads() {
         reads.set_defender(1, body);
         let threat = guard_assessment(&reads, &mut own);
         assert_eq!(threat.imminent(1.), expected, "{body:?}");
-        assert_eq!(counter_scan_with(&reads, &mut own).is_some(), expected, "{body:?}");
     }
 }
 
 #[test]
-fn shield_and_counter_anticipate_facing_strikes_but_respect_misses_and_unavailable_bodies() {
+fn shield_requires_observed_contact_even_for_facing_strikes() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
     let body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [3., 12., 3.] });
-    own.special_enabled = true;
     for (x, frame, active, defender, expected) in [
-        (-9., 1., false, body, true),
+        (-9., 1., false, body, false),
         (9., 1., false, body, false),
         (-9., 1., false, Body::Unknown, false),
         (-9., 1., false, Body::Inactive, false),
         (-9., 4., false, body, false),
         (-9., 1., true, body, false),
+        (0., 1., true, body, true),
     ] {
         let mut enemy = Actor::at(2, x);
         enemy.status = status::ATTACK_LW3;
         enemy.motion = motion_hash("attack_lw3");
         enemy.frame = frame;
         enemy.active = active;
-        enemy.geometry.y = 80.;
+        enemy.geometry.y = 8.;
         set_sources([enemy]);
         let reads = source_reads();
         reads.set_defender(1, defender);
         let threat = guard_assessment(&reads, &mut own);
         assert_eq!(threat.imminent(0.), expected, "{threat:?}");
-        let counter = counter_scan_with(&reads, &mut own);
-        assert_eq!(counter.map(|hit| (hit.id, hit.in_frames)), expected.then_some((2, 3.)));
         if expected {
-            assert_eq!(threat, IncomingAssessment::PredictedStrike { source: 2, time: 3. });
-            assert!(!threat.contact_within(0., 4.));
+            assert_eq!(threat, IncomingAssessment::ObservedGeometry { source: Some(2), time: Some(0.), hit: true });
+            assert!(threat.contact_within(0., 4.));
         }
     }
 }

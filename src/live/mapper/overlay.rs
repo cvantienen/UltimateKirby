@@ -47,7 +47,7 @@ pub(super) fn compose_native_request(
             owned: selected.owned
                 | bits_if(cancel_stick.is_some(), kirby_assist_core::manual_controls::RIGHT_STICK_DIRECTIONS),
             stick: winner_left_stick(arbitration, samples)
-                .or_else(|| (winner == Some(Owner::Counter) || exclusive_sequence).then_some([0.; 2])),
+                .or_else(|| exclusive_sequence.then_some([0.; 2])),
             ..selected
         },
         right_stick: cancel_stick.or(posture_right).or_else(|| neutralize_right_stick.then_some([0.; 2])),

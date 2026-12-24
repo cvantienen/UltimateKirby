@@ -1,3 +1,4 @@
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
@@ -11,7 +12,7 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(status: i32) -> Context {
     support::shield_context(
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        FIXTURE_KIND,
         status,
         0.,
     )
@@ -71,16 +72,13 @@ fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_a
 
 #[test]
 fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_new_air_reactions() {
-    let cat=Catalog::parse("[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
     let rules = support::auto_react_rules(cat.entries()[0].sequence);
     for start in [0, 1, 3, 4, 0x16, 0x1c] {
         let mut e = Engine::default();
         let mut ts = targets(20.);
         ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
-        let out = e.sample_simple(true, &rules, AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        }, lc(start), ts, None);
+        let out = e.sample_simple(true, &rules, crate::support::fixture_settings(), lc(start), ts, None);
         assert_ne!(out.requested & MAPPER_B, 0, "grounded status {start:#x}");
         for frame in 1..=5 {
             let own = GameplayContext {
@@ -132,7 +130,7 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
 #[test]
 fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
     let cat = Catalog::parse(
-        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+        &format!("[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n"),
     )
     .unwrap();
     let rules = support::auto_react_rules(cat.entries()[0].sequence);
@@ -361,7 +359,7 @@ fn automatic_grabs_never_start_runs_or_unshielded_inputs_for_any_fighter() {
 fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement() {
     let mut tool = OutOfShield::new();
     let guard = kirby_assist_core::fighters::native_states::GUARD;
-    let out = sample(&mut tool, 15, guard, 10.);
+    let out = sample(&mut tool, FIXTURE_KIND, guard, 10.);
     assert_eq!(
         out.requested,
         MAPPER_R | kirby_assist_core::shared::native_input::MAPPER_ZR
@@ -371,7 +369,7 @@ fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement(
     assert_eq!(
         sample(
             &mut tool,
-            15,
+            FIXTURE_KIND,
             kirby_assist_core::fighters::native_states::CATCH,
             10.
         ),
@@ -381,35 +379,13 @@ fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement(
     assert!(tool.target().is_none());
 }
 #[test]
-fn default_grab_calculations_use_each_fighters_references_and_saved_reach() {
-    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
+fn explicit_reach_cannot_override_fighter_grab_references() {
     use kirby_assist_core::fighters::fighter_tuning::Tuning;
-    let profiles = FighterProfiles::default();
-    let t = Tuning::default();
-    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let Some(p) = profiles.profile(kind) else {
-            continue;
-        };
-        let range = p.grab.grab.standing_range;
-        for scale in [0.5, 1., 1.5] {
-            let requested = range * scale;
-            assert_eq!(
-                t.auto_grab_range(kind, requested),
-                requested,
-                "own standing reference {kind}"
-            );
-        }
+    for explicit in ["9", "40"] {
+        let mut tuning = Tuning::default();
+        assert!(tuning.set("grab_range", explicit).is_err());
+        assert_eq!(tuning, Tuning::default());
     }
-    assert_eq!(
-        t.auto_grab_range(15, 9.),
-        9.,
-        "Bowser no longer forces a 22-unit fallback"
-    );
-    assert_eq!(
-        t.auto_grab_range(999, 0.),
-        0.,
-        "unknown fighter data does not authorize an automatic grab range"
-    );
 }
 
 #[test]

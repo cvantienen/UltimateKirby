@@ -148,20 +148,17 @@ mod takeover_tests {
     }
 
     #[test]
-    fn feature_rules_only_admit_verified_specialized_fighter_adapters() {
-        use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MARTH, MR_GAME_AND_WATCH};
+    fn universal_actions_do_not_require_specialist_adapters() {
         use crate::assistance::controller::mode_rules::feature;
-        for (owner, supported) in [
-            (Owner::Counter, LUCINA),
-            (Owner::Reflect, MR_GAME_AND_WATCH),
-            (Owner::Fair, KIRBY),
-            (Owner::Trip, KIRBY),
-        ] {
-            assert!(feature(owner).supports_fighter(supported));
-            assert!(!feature(owner).supports_fighter(MARTH));
-            assert!(!feature(owner).supports_fighter(-1));
+        for profile in crate::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
+            let kind = profile.fighter_kind;
+            for owner in [Owner::GrabDodge, Owner::Defense, Owner::AutoReact, Owner::Spacing, Owner::OutOfShield] {
+                assert!(feature(owner).supports_fighter(kind), "{}: {owner:?}", profile.name);
+            }
+            for owner in [Owner::Counter, Owner::Reflect] {
+                assert!(!feature(owner).supports_fighter(kind));
+            }
         }
-        assert!(feature(Owner::GrabDodge).supports_fighter(MARTH));
     }
 
     #[test]

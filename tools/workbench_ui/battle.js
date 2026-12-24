@@ -31,7 +31,8 @@ let eventLoading = false;
 let libraryGeneration = 0;
 let visualTime = null, visualNext = null;
 function repaintArena() {
-  if (currentRow) renderArena(currentRow, visualTime ?? currentRow.time_us, visualNext);
+  if (tcp?.live && tcp.clock != null) { tcp.painted = null; drawLive(performance.now()); }
+  else if (currentRow) renderArena(currentRow, visualTime ?? currentRow.time_us, visualNext);
 }
 const portraitAssets = new Map();
 const brokenAssets = new Set();
@@ -117,7 +118,7 @@ async function loadAssets() {
     }
     $("asset-status").textContent =
       `${fighterDefinitions.size || BattleCanvas.profiles.length} individually editable character definitions with local portrait HUD. Native stage IDs select full-canvas decorative backgrounds automatically; manual associations override them. Cover scaling preserves aspect ratio and may crop edges. Stage variants, contact spans and poses are illustrative, not calibrated collision geometry.`;
-    if (currentRow) renderSample(currentRow);
+    repaintArena();
   } catch (_) {
     $("asset-status").textContent =
       "Local art unavailable; recorded position markers remain usable.";
@@ -130,7 +131,7 @@ $("associate-stage").addEventListener("click", () => {
   try {
     localStorage.setItem(`battle-stage:${currentRow.stage}`, $("stage-art").value);
     $("stage-art").value = "";
-    renderArena(currentRow);
+    repaintArena();
     status(`Saved stage association for ID ${currentRow.stage} in this browser.`);
   } catch (_) { status("Browser storage unavailable; manual stage selection still works.", true); }
 });
@@ -467,15 +468,18 @@ const finite = (value) => typeof value === "number" && Number.isFinite(value);
 const layerEnabled = (id) => !$(id) || $(id).checked;
 const scalarText = (value, digits) => finite(value) ? value.toFixed(digits) : "unknown";
 function observedPosition(fighter) {
-  return fighter && fighter.situation !== -1 && finite(fighter.x) && finite(fighter.y);
+  return fighter && fighter.combat_state_available !== false && fighter.situation !== -1 && finite(fighter.x) && finite(fighter.y);
 }
 function continuousSamples(before, after) {
   if (!before || !after || after.index !== before.index + 1 ||
+      before.is_frame === false || after.is_frame === false || before.generation !== after.generation ||
+      before.dropped !== after.dropped || before.native_failures !== after.native_failures ||
       !finite(before.time_us) || !finite(after.time_us) ||
       after.time_us <= before.time_us || after.time_us - before.time_us >= 250000 ||
       Number(after.update_gap) > 0 || before.stage !== after.stage ||
       (before.losses || []).concat(after.losses || []).some(loss => loss.reason !== 6 && loss.name !== "Excluded scope")) return false;
-  const firstTick = globalCounters[before.index], nextTick = globalCounters[after.index];
+  const firstTick = before.global_counter ?? globalCounters[before.index];
+  const nextTick = after.global_counter ?? globalCounters[after.index];
   if (firstTick != null && nextTick != null && firstTick !== "-" && nextTick !== "-" &&
       ((Number(nextTick) - Number(firstTick)) >>> 0) !== 1) return false;
   try {
@@ -486,6 +490,7 @@ function continuousSamples(before, after) {
 }
 function continuousFighter(before, after) {
   return observedPosition(before) && observedPosition(after) &&
+    BattleCanvas.continuousMotion(before, after) &&
     before.id === after.id && before.kind === after.kind && before.slot === after.slot &&
     before.battle?.entry === after.battle?.entry && before.stocks === after.stocks &&
     !/dead|rebirth|entry/i.test(before.status_name || "") &&
@@ -506,25 +511,48 @@ function fighterTrail(row, fighter, sampleOffset) {
   }
   return points;
 }
+function drawScene(ctx, row) {
+  const {scene, menu} = row;
+  ctx.save();
+  ctx.textAlign = "center";
+  if (row.noFrame) {
+    ctx.fillStyle = "#19283e";
+    ctx.fillRect(60, 64, 680, 320);
+    ctx.fillStyle = "#91c6ff";
+    ctx.font = "bold 14px system-ui";
+    ctx.fillText("OBSERVED SCENE", 400, 100);
+    ctx.fillStyle = "#eff6ff";
+    ctx.font = "bold 28px system-ui";
+    ctx.fillText(scene?.phase ?? "Scene unknown", 400, 146);
+    ctx.font = "16px system-ui";
+    ctx.fillText(`Training: ${scene?.training ?? "unknown"}   ·   Initialized: ${scene?.initialized ?? "unknown"}`, 400, 182);
+    ctx.fillText(`Mode: ${scene?.mode ?? "unknown"}   ·   Melee: ${scene?.melee ?? "unknown"}`, 400, 210);
+    ctx.fillText("No fighter observations · stock menu page unknown", 400, 246);
+  }
+  if (layerEnabled("show-overlay") && (row.noFrame || menu?.visible)) {
+    const top = row.noFrame ? 276 : 34;
+    ctx.fillStyle = "#0b1528ed";
+    ctx.fillRect(150, top, 500, 64);
+    ctx.fillStyle = "#95e5db";
+    ctx.font = "bold 16px system-ui";
+    ctx.fillText(`Kirby Assist overlay · ${!menu ? "unknown" : menu.visible ? menu.page ?? "unknown page" : "hidden"}`, 400, top + 25);
+    ctx.fillStyle = "#cedeef";
+    ctx.font = "14px system-ui";
+    ctx.fillText(menu?.visible ? `Fighter kind: ${menu.fighter_kind ?? "unknown"} · selection unknown` : "No visible page reported", 400, top + 48);
+  }
+  ctx.restore();
+}
 function renderArena(row, time = row.time_us, next = null) {
   visualTime = time; visualNext = next;
   const ctx = clearArena();
-  if (row.noFrame) {
-    ctx.fillStyle = "#dfe9fa";
-    ctx.textAlign = "center";
-    ctx.font = "22px system-ui";
-    ctx.fillText(row.scene?.phase ?? "Scene unknown", 400, 200);
-    ctx.font = "16px system-ui";
-    ctx.fillText("No fighter observations", 400, 235);
-    return;
-  }
+  if (row.noFrame) return drawScene(ctx, row);
   const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
   const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
     Array.isArray(o.position) && finite(o.position[0]) && finite(o.position[1])) : [];
   const contacts = visible.flatMap(f=>f.surfaces || []).filter(s=>Array.isArray(s.position) && finite(s.position[0]) && finite(s.position[1]));
   const surfaces = $("show-surfaces").checked ? contacts : [];
-  const smooth = playing && layerEnabled("smooth-playback") && continuousSamples(row, next);
+  const smooth = (playing || tcp?.live) && layerEnabled("smooth-playback") && continuousSamples(row, next);
   const amount = smooth ? Math.max(0, Math.min(1, (time - row.time_us) / (next.time_us - row.time_us))) : 0;
   const sampleOffset = records.findIndex(sample => sample.index === row.index);
   const positions = new Map();
@@ -547,10 +575,11 @@ function renderArena(row, time = row.time_us, next = null) {
     ...objects.map(o=>({x:o.position[0],y:o.position[1]})),
     ...(smooth && $("show-objects").checked ? (next.objects || []).filter(BattleObjects.position).map(o=>({x:o.position[0],y:o.position[1]})) : [])];
   const {x, y, scale: worldScale} = BattleCanvas.camera(cameraPoints, stage);
-  const backdrop = cachedImage(recordedStageArt(row));
-  BattleCanvas.drawStage(ctx, stage, backdrop, x, y);
+  const decorative = layerEnabled("show-backdrop");
+  const backdrop = decorative && cachedImage(recordedStageArt(row));
+  BattleCanvas.drawStage(ctx, stage, backdrop, x, y, decorative);
   if (stage.form === "normal" && !/Battlefield|Final Destination|Training|ShamFight/.test(stage.name)) {
-    const floors = contacts.filter(s=>s.side === "down").sort((a,b)=>a.position[0]-b.position[0]);
+    const floors = surfaces.filter(s=>s.side === "down").sort((a,b)=>a.position[0]-b.position[0]);
     for(let i=1;i<floors.length;i++) {
       const a=floors[i-1].position,b=floors[i].position;
       if(b[0]-a[0] >= 10 && b[0]-a[0] <= 220 && Math.abs(b[1]-a[1])<1) {
@@ -601,21 +630,22 @@ function renderArena(row, time = row.time_us, next = null) {
       paint("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
         `${f.name} · ${finite(f.damage) ? scalarText(f.damage, 1) + "%" : "damage unknown"}`);
       paint("text", {x: px + 18, y: py - 15, fill: "#d5deec", "font-size": 10},
-        `${f.status_name ?? "Status unknown"} · stocks ${f.stocks ?? "unknown"}`);
+        `${f.status_name ?? "Status unknown"} · motion f${scalarText(f.frame, 1)} · stocks ${f.stocks ?? "unknown"}`);
     }
     if (finite(f.facing) && f.facing !== 0)
       paint("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
   }
-  if ($("show-labels").checked) visible.slice(0, 8).forEach((f, index) => {
+  if ($("show-labels").checked && $("show-fighters").checked) visible.slice(0, 8).forEach((f, index) => {
     const width = Math.min(170, 760 / Math.max(1, visible.length)), hx = 20 + index * width;
     const color = colors[(f.slot >= 0 ? f.slot : index) % colors.length];
     paint("rect", {x: hx, y: 385, width: width - 5, height: 35, fill: "#101827", opacity: 0.85});
-    const portrait = cachedImage(portraitAssets.get(f.kind));
+    const portrait = $("show-portraits").checked && cachedImage(portraitAssets.get(f.kind));
     if (portrait) { ctx.save(); ctx.beginPath(); ctx.rect(hx,385,32,35); ctx.clip(); ctx.drawImage(portrait,hx,385,32,35); ctx.restore(); }
     paint("text", {x: hx + 36, y: 398, fill: color, "font-size": 10}, f.name);
     paint("text", {x: hx + 36, y: 415, fill: "#fff1dd", "font-size": 16, "font-weight": 700},
-      `${finite(f.damage) ? f.damage.toFixed(1) + "%" : "?"} · ${f.stocks ?? "?"}`);
+      `${observedPosition(f) && finite(f.damage) ? f.damage.toFixed(1) + "%" : "?"} · ${f.stocks ?? "?"}`);
   });
+  if (row.menu?.visible) drawScene(ctx, row);
 }
 function renderRecordedGeometry(row, x, y) {
   const details = (row.geometry || []).filter((d) => d.availability === "available" && d.values &&
@@ -764,7 +794,7 @@ function renderLosses(row) {
   if (!(row.losses || []).length)
     node("p", "No retained loss ranges in this sample; this does not establish complete capture.", parent);
 }
-function renderSample(row) {
+function renderSample(row, deferCanvas = playing) {
   currentRow = row || null;
   $("sample-stats").replaceChildren();
   if (!row) {
@@ -782,16 +812,29 @@ function renderSample(row) {
   }
   loadFighterDefinitions(row);
   selected = row.index;
+  let interval = row.interval_us, gap = row.update_gap;
+  if (row.is_frame != null) {
+    // Each KBTM frame is decoded as a standalone record, so its internal gap is not a session gap.
+    const previous = records[selected - pageStart - 1];
+    const adjacent = row.is_frame && previous?.is_frame && previous.index === selected - 1 &&
+      previous.generation === row.generation;
+    interval = adjacent ? row.time_us - previous.time_us : null;
+    gap = null;
+    if (adjacent && row.update != null && previous.update != null) {
+      const delta = BigInt(row.update) - BigInt(previous.update);
+      if (delta > 0n) gap = String(delta - 1n);
+    }
+  }
   for (const [label, value] of [
     ["Time", seconds(row.time_us)], ["Sample", `${row.index + 1}/${summary.count}`],
     ["Stage", row.stage == null ? "unavailable" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
     ["Fighters", row.fighters.length], ["Queries", (row.queries || []).length],
     ["Controllers", (row.controllers || []).length + (row.input ? 1 : 0)],
-    ["Loss ranges", (row.losses || []).length], ["Missing updates", row.update_gap ?? "unavailable"],
+    ["Loss ranges", (row.losses || []).length], ["Missing updates", gap ?? "unavailable"],
   ]) metric($("sample-stats"), label, value);
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update ?? "—"} · Interval ${row.interval_us == null ? "n/a" : (row.interval_us / 1000).toFixed(2) + " ms"} · Missing updates ${row.update_gap ?? "0"}`;
+    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update ?? "—"} · Interval ${interval == null ? "n/a" : (interval / 1000).toFixed(2) + " ms"} · Missing updates ${gap ?? "unknown"}`;
   $("sample-checksum").textContent = row.captured_state_sha256
     ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
   $("raw").textContent = JSON.stringify(row, null, 2);
@@ -812,7 +855,7 @@ function renderSample(row) {
     input.onchange = () => {
       if (input.checked) hiddenFighters.delete(f.id);
       else hiddenFighters.add(f.id);
-      renderSample(currentRow);
+      repaintArena();
     };
     label.append(input, document.createTextNode(` ${f.name} · ${f.id}`));
   }
@@ -822,16 +865,18 @@ function renderSample(row) {
     (item) => !row.fighters.some((f) => f.id === item.id),
   );
   $("sample-quality").textContent =
-    `${row.fighters.length} fighters observed · ${(row.objects || []).length} attack-observed objects · ${missing.length ? "Unobserved roster IDs: " + missing.map((item) => item.id).join(", ") : "No missing roster fighters in this sample"}${Number(row.update_gap) > 0 ? " · Gap before this sample; do not infer intervening actions" : ""}`;
+    `${row.fighters.length} fighters observed · ${(row.objects || []).length} attack-observed objects · ${missing.length ? "Unobserved roster IDs: " + missing.map((item) => item.id).join(", ") : "No missing roster fighters in this sample"}${Number(gap) > 0 ? " · Gap before this sample; do not infer intervening actions" : ""}`;
+  if (row.is_frame === false) $("sample-quality").textContent = row.noFrame
+    ? "Session event · no fighter observations" : "Session event · showing last observed frame, not a new fighter sample";
   const counter = globalCounters[row.index] ?? row.global_counter;
   if (counter != null) {
     $("sample-quality").textContent += counter === "-" ? " · Time-based capture" : " · Global counter " + counter;
   }
   $("previous").disabled = $("first").disabled = tcp?.live || selected === 0;
-  $("next").disabled = $("last").disabled = selected >= summary.count - 1;
+  $("next").disabled = $("last").disabled = tcp?.live || selected >= summary.count - 1;
   $("jump-time").max = summary.duration_us / 1e6;
   highlightEvent();
-  if (!playing) renderArena(row);
+  if (!deferCanvas) renderArena(row);
   objects.forEach((o) => {
     const card = node("div", "", $("fighters"));
     card.className = "fighter";
@@ -850,22 +895,23 @@ function renderSample(row) {
     node("h3", `${f.name} · slot ${f.slot} · ID ${f.id}`, card);
     const stats = node("div", "", card);
     stats.className = "fighter-stats";
-    metric(stats, "Damage", f.situation === -1 || !finite(f.damage) ? "unavailable" : f.damage.toFixed(1) + "%");
+    metric(stats, "Damage", f.situation === -1 || f.combat_state_available === false || !finite(f.damage) ? "unavailable" : f.damage.toFixed(1) + "%");
     metric(stats, "Stocks", f.stocks);
-    metric(stats, "Status", f.status_name ?? f.status);
-    if (f.situation !== -1) {
+    metric(stats, "Status", f.status_name ?? f.status ?? "unknown");
+    metric(stats, "Status frame", scalarText(f.status_frame, 2));
+    if (f.situation !== -1 && f.combat_state_available !== false) {
       metric(stats, "Shield", f.shield ? f.shield.map((v) => scalarText(v, 1)).join(" / ") : "unavailable");
       metric(stats, "Position", `${scalarText(f.x, 2)}, ${scalarText(f.y, 2)}`);
       metric(stats, "Velocity", `${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)}`);
     }
     for (const surface of f.surfaces || [])
       node("p", `Surface ${surface.side} · ${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`, card);
-    if (f.situation === -1) {
+    if (f.situation === -1 || f.combat_state_available === false) {
       node("p", "Lifecycle packet · combat data unavailable", card);
       return;
     }
     for (const [label, value] of [
-      ["Motion / frame", `${f.motion} / ${scalarText(f.frame, 2)}`],
+      ["Motion / frame", `${f.motion ?? "unknown"} / ${scalarText(f.frame, 2)}`],
       ["Rate", f.rate], ["Facing", f.facing], ["Hitstop", f.hitstop], ["Reaction", f.reaction],
       ["Shield stun", f.shield_stun], ["Hit status", f.hit_status], ["Previous status", f.previous_status],
       ["Situation", f.situation], ["Team", f.team], ["Jumps used / max", f.jumps?.join(" / ")],
@@ -883,8 +929,9 @@ function renderSample(row) {
     node("p", "No fighters observed in this sample.", $("fighters"));
 }
 let tcp = null;
+let downloadToken = null;
 const telemetry = data => api("/api/battle/telemetry", data);
-function releaseTCP() {
+async function releaseTCP() {
   const source = tcp;
   tcp = null;
   if (!source) return;
@@ -892,46 +939,68 @@ function releaseTCP() {
   $("scene-status").textContent = "";
   $("record-status").textContent = "Recordings stay in the Workbench state folder under battle-logs.";
   $("event-type").nextElementSibling.hidden = false;
-  for (const id of ["record-start", "record-stop", "record-download"]) $(id).disabled = true;
+  $("tcp-stop").textContent = "Disconnect";
+  $("speed").disabled = false;
+  $("speed").dispatchEvent(new Event("choices-state"));
+  $("record-download").disabled = true;
   $("tcp-status").textContent = "Disconnected";
   $("tcp-stop").disabled = true;
-  telemetry({ operation: "disconnect", token: source.token }).catch(() => {});
+  const result = await telemetry({operation: "disconnect", token: source.token});
+  if (!tcp && source.live) recordingControls(result, source.token);
 }
-function recordingControls(data) {
-  $("record-start").disabled = data.recording || ["Closed", "Error"].includes(data.status);
-  $("record-stop").disabled = !data.recording;
-  $("record-download").disabled = data.recording || !data.filename;
-  $("record-status").textContent = data.record_error || (data.filename
-    ? `${data.recording ? "Recording" : "Saved"} · battle-logs/${data.filename}`
-    : "Not recording · files stay in the Workbench state folder under battle-logs.");
+function recordingControls(data, token) {
+  downloadToken = !data.recording && data.filename ? token : null;
+  $("record-download").disabled = !downloadToken;
+  const file = data.filename ? `${data.recording ? "Recording" : "Saved"} · battle-logs/${data.filename}` : "";
+  $("record-status").textContent = [data.record_error || data.error, file, data.skipped_ticks ? `Skipped ticks: ${data.skipped_ticks}` : ""].filter(Boolean).join(" · ") || "No recording yet";
 }
-for (const operation of ["record_start", "record_stop", "download"]) {
-  $(operation === "download" ? "record-download" : operation.replace("_", "-")).onclick = () => action(async () => {
-    const source = tcp;
-    if (!source?.live) return;
-    const data = {operation, token: source.token};
-    if (operation === "download") {
-      const response = await fetch("/api/battle/telemetry", {
-        method: "POST", headers: {"X-Workbench-Token": BATTLE_TOKEN, "Content-Type": "application/json"},
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) throw Error((await response.json()).error);
-      save(await response.blob(), "game.kbtm");
-    } else {
-      const result = await telemetry(data);
-      if (source === tcp) recordingControls(result);
-    }
+$("record-download").onclick = () => action(async () => {
+  if (!downloadToken) return;
+  const response = await fetch("/api/battle/telemetry", {
+    method: "POST", headers: {"X-Workbench-Token": BATTLE_TOKEN, "Content-Type": "application/json"},
+    body: JSON.stringify({operation: "download", token: downloadToken}),
   });
+  if (!response.ok) throw Error((await response.json()).error);
+  save(await response.blob(), "game.kbtm");
+});
+function telemetryRow(sample) {
+  const {row, scene, menu, generation, dropped, native_failures, is_frame} = sample;
+  return {...(row ?? {noFrame: true, fighters: []}), scene, menu, generation, dropped, native_failures, is_frame,
+    index: sample.index ?? (sample.samples != null ? sample.samples - 1 : row.index),
+    time_us: sample.sample_us ?? sample.elapsed_us};
 }
-function showTCP(data) {
+function bufferLive(data) {
+  const incoming = data.recent.map(telemetryRow);
+  const latest = incoming.at(-1);
+  if (!latest) return;
+  const tail = records.at(-1);
+  if (tail?.index + 1 !== incoming[0].index) records = [];
+  records = records.concat(incoming).slice(-20);
+  const now = performance.now();
+  const target = latest.time_us - 60000;
+  // Keep the display clock monotonic across polls; never project past the newest packet.
+  const previous = tcp.clock == null || !tail ? target : Math.min(tail.time_us, tcp.clock + (now - tcp.origin) * 1000);
+  tcp.clock = Math.max(records[0].time_us, target, previous);
+  tcp.origin = now;
+  const boundary = records.findLastIndex((sample, i) => i > 0 && !continuousSamples(records[i-1], sample));
+  if (boundary >= 0) tcp.clock = Math.max(tcp.clock, records[boundary].time_us);
+}
+function drawLive(now) {
+  const time = Math.min(records.at(-1).time_us, tcp.clock + Math.max(0, now - tcp.origin) * 1000);
+  if (time === tcp.painted) return;
+  tcp.painted = time;
+  const offset = records.findLastIndex(row => row.time_us <= time);
+  renderArena(records[offset], time, records[offset+1]);
+}
+function showTCP(data, cached = false) {
   const live = tcp.live;
   $("event-type").nextElementSibling.hidden = true;
-  if (live) recordingControls(data);
+  if (live) recordingControls(data, tcp.token);
   const label = live ? data.status : "KBTM playback";
   $("tcp-status").textContent = data.error || `${label} · ${data.frames} frames${data.fps == null ? "" : ` · ${data.fps} fps · ${data.bytes} bytes`}`;
   status(data.error || label, Boolean(data.error));
   if (data.session == null) return;
-  $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Dropped ${data.dropped} · Native failures ${data.native_failures}`;
+  $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Dropped ${data.dropped} · Native failures ${data.native_failures} · Skipped ticks ${data.skipped_ticks ?? 0}`;
   const entries = Array.from({length: 8}, (_, i) => i).filter(i => data.winner & (1 << i));
   $("match-result").textContent = data.end_generation != null
     ? `Match ${data.end_generation} ended · ${entries.length ? "Top-ranked entries (0-based): " + entries.join(", ") : "Winner unavailable"}`
@@ -947,11 +1016,22 @@ function showTCP(data) {
     tcp.lastEvent = data.events.at(-1)?.index;
     renderEvents({events: data.events, event_start: 0, event_total: data.events.length});
   }
-  if (!data.row && (!data.samples || (live && data.samples === tcp.samples))) return;
-  const index = data.index ?? (data.samples != null ? data.samples - 1 : data.row.index);
-  const frame = live && data.row === undefined && data.frames === tcp.after ? currentRow : data.row;
-  const row = {...(frame ?? {noFrame: true, fighters: []}), index,
-    time_us: data.sample_us ?? data.elapsed_us, scene, menu};
+  if ((live && data.samples != null && data.samples === tcp.samples) || (!data.row && !data.samples)) return;
+  let row;
+  if (live && data.recent?.length) {
+    bufferLive(data);
+    row = records.at(-1);
+  } else {
+    const frame = live && data.row === undefined && data.frames === tcp.after ? currentRow : data.row;
+    row = telemetryRow({...data, row:frame});
+    if (!cached) {
+      const {neighbors = [], ...sample} = data;
+      tcp.window = [sample, ...neighbors].sort((a,b) => a.index - b.index);
+      records = tcp.window.map(telemetryRow);
+      if (live) records = [row];
+    }
+  }
+  const index = row.index;
   tcp.samples = data.samples;
   if (tcp.generation !== data.generation || fighterChoices.size > 64) {
     hiddenFighters.clear();
@@ -960,28 +1040,29 @@ function showTCP(data) {
   }
   tcp.generation = data.generation;
   tcp.after = data.frames;
-  tcp.next = data.next_us;
   summary = { count: data.samples ?? data.frames, duration_us: data.duration_us ?? data.elapsed_us };
-  records = [row];
-  pageStart = index;
+  pageStart = records[0].index;
   $("seek").max = summary.duration_us;
   for (const id of ["seek", "play", "jump", "jump-time"]) $(id).disabled = live || summary.count < 2;
-  renderSample(row);
-  if (playing) renderArena(row);
+  renderSample(row, playing || (live && tcp.clock != null));
+  if (live && tcp.clock != null) {
+    tcp.painted = null;
+    drawLive(performance.now());
+  } else if (playing && !cached) renderArena(row);
   if (!live && data.samples && !eventLoading && (!eventButtons.length ||
       ($("events-follow").checked && (index < eventStart || index >= eventStart + eventButtons.length))))
     events(0, true);
 }
 async function pollTCP(source) {
   try {
-    const data = await telemetry({operation: "poll", token: source.token, after: source.after});
+    const data = await telemetry({operation: "poll", token: source.token, after: source.after, since: source.samples ?? 0});
     if (source !== tcp) return;
     showTCP(data);
     if (!["Closed", "Error"].includes(data.status))
-      source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : 50);
+      source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : 33);
   } catch (error) {
     if (source === tcp) {
-      releaseTCP();
+      releaseTCP().catch(() => {});
       status(error.message, true);
     }
   }
@@ -989,11 +1070,16 @@ async function pollTCP(source) {
 async function startTCP(file) {
   await openLog("");
   renderArchive("");
+  downloadToken = null;
+  $("record-download").disabled = true;
+  $("record-status").textContent = file ? "Local playback" : "Waiting for reader";
   let token;
   try {
     if (!file) {
       const result = await telemetry({operation: "connect", host: $("tcp-host").value.trim()});
       tcp = {token: result.token, live: true};
+      $("speed").disabled = true;
+      $("speed").dispatchEvent(new Event("choices-state"));
       pollTCP(tcp);
     } else {
       if (!file.name.toLowerCase().endsWith(".kbtm") || !file.size || file.size > 4 * 1024 ** 3)
@@ -1003,7 +1089,7 @@ async function startTCP(file) {
         status(`Indexing KBTM… ${Math.floor(100 * offset / file.size)}%`);
         const content = await readBlock(file.slice(offset, offset + block));
         const final = offset + block >= file.size;
-        const result = await telemetry({operation: "archive", token, offset, final, content});
+        const result = await telemetry({operation: "archive", token, offset, final, content, window: true});
         token = result.token;
         if (final) {
           tcp = {token, live: false};
@@ -1011,17 +1097,18 @@ async function startTCP(file) {
         }
       }
     }
+    $("tcp-stop").textContent = file ? "Close replay" : "Disconnect";
     $("tcp-stop").disabled = false;
   } catch (error) {
     if (token && !tcp) telemetry({operation: "disconnect", token}).catch(() => {});
-    releaseTCP();
+    await releaseTCP();
     throw error;
   }
 }
 $("tcp-connect").disabled = $("tcp-host").disabled = BATTLE_OFFLINE;
 if (BATTLE_OFFLINE) $("tcp-status").textContent = "Offline mode · local playback only";
 $("tcp-connect").onclick = () => action(() => startTCP());
-$("tcp-stop").onclick = () => openLog("");
+$("tcp-stop").onclick = () => action(() => openLog(""));
 $("tcp-file").onchange = () => {
   const file = $("tcp-file").files[0];
   $("tcp-file").value = "";
@@ -1041,9 +1128,15 @@ async function seek(time = null, start = 0, resume = false) {
   const current = generation;
   try {
     if (tcp) {
-      const data = await telemetry({operation: "seek", token: tcp.token,
+      const data = await telemetry({operation: "seek", token: tcp.token, window: true,
         ...(time == null ? {index: start} : {time_us: Math.round(time)})});
-      if (current === generation && request === seekGeneration) showTCP(data);
+      if (tcp && current === generation && request === seekGeneration) {
+        showTCP(data);
+        if (resume && playing) {
+          playTime = Math.max(currentRow.time_us, time);
+          playOrigin = performance.now();
+        }
+      }
       return;
     }
     const result = await api(query(start, time, "records"));
@@ -1066,7 +1159,7 @@ async function seek(time = null, start = 0, resume = false) {
 }
 async function openLog(id) {
   pause();
-  releaseTCP();
+  await releaseTCP();
   generation++;
   eventGeneration++;
   eventLoading = false;
@@ -1163,7 +1256,8 @@ function matchInfo(name) {
   };
 }
 function sourceLabel(target) {
-  return target === "switch1" ? "Switch 1" : target === "switch2" ? "Switch 2" : "Local";
+  if (!target || target === "local") return "Local";
+  return target.replace(/^switch(\d+)$/, "Switch $1");
 }
 function stageLabel(id) {
   return id == null ? "" : "Stage " + id + " · " + BattleCanvas.stageInfo(id).name;
@@ -1242,6 +1336,13 @@ async function library(chosen = null) {
   if (archiveKey === key && chosen === null) return;
   archiveKey = key;
   archiveRows = result.logs.map(archiveRow);
+  const filter = $("archive-source"), selected = filter.value;
+  const targets = new Set(["local"]);
+  for (const row of archiveRows)
+    for (const source of row.sources || []) targets.add(source.target || "local");
+  filter.replaceChildren(new Option("All sources", ""));
+  for (const target of targets) filter.add(new Option(sourceLabel(target), target));
+  if (targets.has(selected)) filter.value = selected;
   renderArchive(chosen ?? identity);
 }
 $("archive-search").oninput = $("archive-sort").onchange = $("archive-source").onchange = () => renderArchive();
@@ -1373,9 +1474,11 @@ for (const id of [
   "show-effects",
   "show-trails",
   "smooth-playback",
+  "show-overlay",
+  "show-backdrop",
 ])
   if ($(id)) $(id).onchange = () => {
-    if (currentRow) renderSample(currentRow);
+    repaintArena();
   };
 document.addEventListener("keydown", (event) => {
   if (
@@ -1402,18 +1505,15 @@ document.addEventListener("keydown", (event) => {
   if (!$(id).disabled) $(id).click();
 });
 function tick(now) {
+  if (tcp?.live && tcp.clock != null && records.length) drawLive(now);
   if (playing && !loading && records.length) {
     const time = Math.min(
       summary.duration_us,
       playTime + (now - playOrigin) * 1000 * Number($("speed").value),
     );
-    if (tcp) {
-      if (tcp.next != null && time >= tcp.next) seek(time);
-      else if (selected === summary.count - 1) pause();
-    } else if (
-      time > records[records.length - 1].time_us &&
-      records[records.length - 1].index < summary.count - 1
-    )
+    const beyondPage = tcp ? tcp.window.at(-1).next_us != null && time >= tcp.window.at(-1).next_us :
+      time > records.at(-1).time_us && records.at(-1).index < summary.count - 1;
+    if (beyondPage)
       seek(time, 0, true);
     else {
       let low = 0,
@@ -1424,7 +1524,10 @@ function tick(now) {
         else high = mid;
       }
       const row = records[Math.max(0, low - 1)];
-      if (row.index !== selected) renderSample(row);
+      if (row.index !== selected) {
+        if (tcp) showTCP(tcp.window[row.index - pageStart], true);
+        else renderSample(row);
+      }
       renderArena(row, time, records[low]);
       if (time >= summary.duration_us) pause();
     }

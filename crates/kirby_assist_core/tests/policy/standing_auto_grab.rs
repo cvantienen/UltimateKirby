@@ -1,3 +1,4 @@
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
@@ -10,7 +11,7 @@ fn c(frame: f32, status: i32) -> Context {
     Context {
         can_up_special: false,
         ..support::shield_context(
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            FIXTURE_KIND,
             status,
             frame,
         )
@@ -192,13 +193,12 @@ fn shield_hit_outranks_roll_regardless_of_which_acquired_first() {
     }
 }
 #[test]
-fn retired_approach_range_is_rejected_and_shield_range_remains_active() {
-    use kirby_assist_core::fighters::fighter_tuning::{Tuning, AUTO_GRAB_CLOSE};
+fn retired_approach_and_close_ranges_are_rejected() {
+    use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let mut tuning = Tuning::default();
-    tuning.set("auto_grab_close_range", "22").unwrap();
+    assert!(tuning.set("auto_grab_close_range", "22").is_err());
     assert!(tuning.set("auto_grab_dash_range", "80").is_err());
-    assert!(Tuning::visible(15, AUTO_GRAB_CLOSE));
-    assert_eq!(tuning.auto_grab_range(15, 18.), 22.);
+    assert_eq!(tuning, Tuning::default());
 }
 
 #[test]
@@ -292,7 +292,7 @@ fn grab_dodge_admits_controllable_ground_movement_but_not_shieldstun_or_attacks(
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(2.),
         first: 7,
         last: 8,
         reach: 20.,
@@ -392,7 +392,7 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(2.),
         first: 7,
         last: 8,
         reach: 20.,
@@ -535,7 +535,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
     use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
     let rules = support::auto_react_rules(cat.entries()[0].sequence);
     for own in [0, kirby_assist_core::fighters::native_states::GUARD] {
         for x in [-20., 0., 20.] {
@@ -553,10 +553,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
                 let reaction = engine.sample_simple(
                     true,
                     &rules,
-                    AssistSettings {
-                        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                        ..Default::default()
-                    },
+                    crate::support::fixture_settings(),
                     context,
                     ts,
                     None,
@@ -608,8 +605,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
 fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::sequence_config::Catalog;
-    use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse("[bowser.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
+    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
     let rules = support::auto_react_rules(cat.entries()[0].sequence);
     let mut owner = ActionOwnership::new();
     let mut grab = OutOfShield::new();
@@ -643,7 +639,7 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     let out = engine.sample_simple(
         owner.allows(Owner::AutoReact),
         &rules,
-        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
+        crate::support::fixture_settings(),
         context,
         rolled,
         None,
@@ -813,7 +809,7 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
 fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::assistance::reaction_rules::Resolved {
     use kirby_assist_core::sequence_config::Catalog;
     let catalog = Catalog::parse(&format!(
-        "[bowser.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
+        "[{FIXTURE_NAME}.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
     ))
     .unwrap();
     support::auto_react_rules(catalog.entries()[0].sequence)
@@ -822,8 +818,7 @@ fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::assistance::r
 #[test]
 fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
     use kirby_assist_core::assistance::reaction_rules::Engine;
-    use kirby_assist_core::config::settings::AssistSettings;
-    use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
+    use kirby_assist_core::fighters::native_states::status;
     let rules = automatic_roll_event_rules("up_special:4,drift:opponent:1:30");
     for delivered in [false, true] {
         for other_target in [false, true] {
@@ -846,7 +841,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
                 ts[0].as_mut().unwrap().status = status::WAIT;
             }
             let mut engine = Engine::default();
-            let settings = AssistSettings { fighter_kind: fighter_kinds::BOWSER, ..Default::default() };
+            let settings = crate::support::fixture_settings();
             let roll = engine.sample_simple(!grab.reserves_input(report), &rules, settings, context, ts, None);
             assert_eq!(roll.owned, 0);
             assert_eq!(grab.target(), Some(2));

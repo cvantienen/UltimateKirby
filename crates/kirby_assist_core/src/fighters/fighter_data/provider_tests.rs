@@ -33,8 +33,8 @@ fn provider_preserves_catalog_windows_and_grabs_within_wire_bounds() {
         }
     }
     for (version, kind, query, capacity) in [
-        (VERSION + 1, 0, REACH, 16),
-        (VERSION, -1, REACH, 16),
+        (VERSION + 1, 0, GRAB, 16),
+        (VERSION, -1, GRAB, 16),
         (VERSION, 0, MOTIONS, 1),
         (VERSION, 0, u32::MAX, 16),
     ] {
@@ -47,10 +47,9 @@ fn provider_preserves_catalog_windows_and_grabs_within_wire_bounds() {
 
 #[cfg(feature = "reader")]
 #[test]
-fn reader_retries_invalid_replies_caches_only_motion_facts_and_refreshes_reach() {
+fn reader_retries_invalid_replies_caches_only_motion_facts_and_rejects_missing_reach() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static LOADS: AtomicUsize = AtomicUsize::new(0);
-    static READS: AtomicUsize = AtomicUsize::new(0);
     unsafe extern "C" fn fake(
         version: u32,
         kind: i32,
@@ -86,13 +85,6 @@ fn reader_retries_invalid_replies_caches_only_motion_facts_and_refreshes_reach()
                 },
                 out,
             ),
-            REACH => bridge::encode(
-                &(
-                    None::<f32>,
-                    Some(10. + READS.fetch_add(1, Ordering::Relaxed) as f32),
-                ),
-                out,
-            ),
             _ => None,
         }
         .unwrap_or(0)
@@ -108,6 +100,5 @@ fn reader_retries_invalid_replies_caches_only_motion_facts_and_refreshes_reach()
     assert!(catalog::fighter(6).unwrap().move_for_motion(100).is_none());
     assert_eq!(LOADS.load(Ordering::Relaxed), 2);
     assert_eq!(catalog::ordinary_grab(6, GRAB_STATUSES[0]).unwrap().last, 5);
-    assert_eq!(catalog::incoming_grab_reach(6, None), Some(10.));
-    assert_eq!(catalog::incoming_grab_reach(6, None), Some(11.));
+    assert_eq!(catalog::standing_reach(6, 1.), None);
 }

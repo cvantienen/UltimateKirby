@@ -3,7 +3,7 @@ use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORW
 use kirby_assist_core::fighters::native_states::{situation, status};
 use kirby_assist_core::manual_controls::ManualContext;
 use kirby_assist_core::assistance::posture::{Posture, TiltSettings, TiltSideAliases, TiltTurn};
-use kirby_assist_core::sequence_config::{Catalog, persist};
+use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::native_input::{
     ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_RIGHT_STICK_LEFT, MAPPER_RIGHT_STICK_RIGHT,
@@ -174,7 +174,6 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
             matches!(
                 kind,
                 kirby_assist_core::fighters::fighter_kinds::KIRBY
-                    | kirby_assist_core::fighters::fighter_kinds::YOSHI
                     | kirby_assist_core::fighters::fighter_kinds::LUCINA
             )
         );
@@ -186,22 +185,20 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
         assert_eq!(values[TILT_TURN_DOWN] == 1.0, defaults.down);
         for i in [TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP] {
             assert!(!Tuning::visible(kind, i));
+            assert!(Tuning::editor_visible(kind, i));
             assert!(Tuning::is_bool(i));
         }
     }
-    let source = "[bowser.settings]\ntilt_turn_down = true\ntilt_turn_forward = true\ntilt_turn_up = false\n";
-    let bowser = kirby_assist_core::fighters::fighter_kinds::BOWSER;
-    let tuning = Catalog::parse(source).unwrap().tuning[&bowser];
-    assert_eq!(
-        tuning.tilt_turn(bowser),
-        TiltSettings {
-            down: true,
-            forward: true,
-            up: false
+    for profile in kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
+        let kind = profile.fighter_kind;
+        for down in [true, false] {
+            let source = format!("[{}.settings]\ntilt_turn_down = {down}\ntilt_turn_forward = true\ntilt_turn_up = true\n", profile.name);
+            let tuning = Catalog::parse_fighter_toml(&source, profile.name).unwrap().tuning[&kind];
+            assert_eq!(tuning.tilt_turn(kind), TiltSettings { down, forward: true, up: true }, "{}", profile.name);
+            let saved = kirby_assist_core::sequence_config::toml_format::persist::update_tuning(&source, kind, tuning).unwrap();
+            assert_eq!(Catalog::parse_fighter_toml(&saved, profile.name).unwrap().tuning[&kind], tuning);
         }
-    );
-    let saved = persist::update_tuning(source, bowser, tuning).unwrap();
-    assert_eq!(Catalog::parse(&saved).unwrap().tuning[&bowser], tuning);
+    }
     assert!(Tuning::default().set("tilt_turn_up", "1").is_err());
 }
 

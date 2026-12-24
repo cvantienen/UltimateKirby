@@ -296,19 +296,19 @@ fn fighter_sections_toggle_on_release_and_preserve_focus_across_pages() {
 }
 
 #[test]
-fn reverting_saved_kirby_grab_reach_clears_the_warning_only_after_the_last_edit() {
-    use crate::config::fighter::{GRAB_RANGE, SHIELD_HOLD};
+fn reverting_saved_kirby_grab_lookahead_clears_the_warning_only_after_the_last_edit() {
+    use crate::config::fighter::{GRAB_DODGE_LOOKAHEAD, SHIELD_HOLD};
     let (presets, mut menu) = neutral_menu();
     menu.input(0, &presets);
     menu.open_category(3);
     menu.tuning_expanded = u8::MAX;
-    menu.tuning.0[GRAB_RANGE] = Some(15.0);
+    menu.tuning.0[GRAB_DODGE_LOOKAHEAD] = Some(3.5);
     menu.tuning.0[SHIELD_HOLD] = Some(4.0);
     menu.saved_tuning = menu.tuning;
     for (row, button, dirty) in [
-        (GRAB_RANGE, DPAD_RIGHT, true),
+        (GRAB_DODGE_LOOKAHEAD, DPAD_RIGHT, true),
         (SHIELD_HOLD, DPAD_RIGHT, true),
-        (GRAB_RANGE, DPAD_LEFT, true),
+        (GRAB_DODGE_LOOKAHEAD, DPAD_LEFT, true),
         (SHIELD_HOLD, DPAD_LEFT, false),
     ] {
         menu.tuning_row = row;
@@ -365,9 +365,6 @@ fn kirby_controller_reaches_every_visible_fighter_setting_and_assist() {
         assert_eq!(menu.tuning_row, start);
         for index in 0..COUNT {
             assert_eq!(seen[index], menu.tuning_visible(index), "{}", LABELS[index]);
-            if native && Tuning::body_dimension(index) {
-                assert!(!seen[index]);
-            }
         }
         menu.open_category(2);
         let rows: Vec<_> = menu.visible_rows().collect();
@@ -395,7 +392,7 @@ fn modified_setting_jump_opens_section_and_reset_is_section_scoped() {
     use crate::fighters::fighter_tuning::*;
     let (presets, mut menu) = neutral_menu();
     menu.set_training_category(3);
-    menu.tuning.0[GRAB_RANGE] = Some(12.);
+    menu.tuning.0[AUTO_SPACING_POKE] = Some(2.);
     menu.tuning.0[SHIELD_FORECAST] = Some(8.);
     assert!(menu.open_dropdown("Modified settings", &presets));
     let labels = menu.command_labels();
@@ -411,7 +408,7 @@ fn modified_setting_jump_opens_section_and_reset_is_section_scoped() {
     assert!(menu.open_dropdown("Restore section", &presets));
     menu.choose_dropdown(1);
     assert_eq!(menu.tuning.0[SHIELD_FORECAST], None);
-    assert_eq!(menu.tuning.0[GRAB_RANGE], Some(12.));
+    assert_eq!(menu.tuning.0[AUTO_SPACING_POKE], Some(2.));
     assert!(!menu.menu_actions().contains(&"Category"));
     assert!(!menu.open_dropdown("Category", &presets));
 }
@@ -724,10 +721,10 @@ fn held_triggers_never_switch_pages() {
     menu.input(0, &presets);
     menu.input(MAPPER_L, &presets);
     menu.input(MAPPER_L | MAPPER_ZL, &presets);
-    assert_eq!(menu.training_category, 5);
+    assert!(menu.diagnostics_page());
     for _ in 0..100 {
         menu.input(MAPPER_L | MAPPER_ZL, &presets);
-        assert_eq!(menu.training_category, 5);
+        assert!(menu.diagnostics_page());
         assert!(menu.dropdown_title().is_none());
     }
     menu.input(MAPPER_L, &presets);
@@ -755,7 +752,6 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     menu.input(0, &presets);
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
     assert_eq!(menu.row, MenuRow::HeldLedge, "Kirby has no reflect option");
-    assert!(!menu.row_visible(MenuRow::AutoReflect));
     assert!(!menu.row_visible(MenuRow::XSequence));
     let was_disabled = menu.held_ledge_disabled;
     menu.input(0, &presets);

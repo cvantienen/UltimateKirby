@@ -261,6 +261,39 @@ pub fn menu_button_reservation(battle: bool, consumed: u32, builtin: u32) -> u32
     }
 }
 
+/// Only a standalone Minus press and release can claim another pad.
+#[derive(Default)]
+pub struct ControllerSelector {
+    blocked: u8,
+    armed: u8,
+}
+
+impl ControllerSelector {
+    pub fn sample(&mut self, pads: &[Option<u64>; 8], active: usize) -> (u8, Option<u8>) {
+        let mut connected = 0;
+        let mut pressed = 0;
+        let mut blocked = 0;
+        let mut released = 0u8;
+        for (index, buttons) in pads.iter().enumerate() {
+            let Some(buttons) = buttons else { continue };
+            let bit = 1 << index;
+            connected |= bit;
+            if index == active || self.blocked & bit != 0 || *buttons & crate::live_input::HID_PLUS != 0 {
+                if *buttons != 0 { blocked |= bit; }
+            } else if *buttons == crate::live_input::HID_MINUS {
+                pressed |= bit;
+            } else if *buttons == 0 {
+                released |= self.armed & bit;
+            } else {
+                blocked |= bit;
+            }
+        }
+        self.blocked = blocked;
+        self.armed = pressed;
+        (connected, (released.count_ones() == 1).then(|| released.trailing_zeros() as u8))
+    }
+}
+
 /// Bind the configured physical controller to its current game mapper slot.
 /// Controller identity and mapper slot are separate namespaces: controller 0
 /// can occupy another mapper slot after entering a different battle lobby.
@@ -305,7 +338,8 @@ impl ReceiptRequirements {
     /// Raw delivery only stages receipts; mapped output still confirms native input.
     pub fn with_raw_delivery(self, grab: bool, special: bool) -> Self {
         Self {
-            reflect: self.reflect && special,
+            reflect: false,
+            counter: false,
             grab_target: self.grab_target.filter(|_| grab),
             dodge_punish_target: self.dodge_punish_target.filter(|_| grab),
             up_special: self.up_special.filter(|_| special),
@@ -340,7 +374,7 @@ impl ProposalMetadata {
         {
             return None;
         }
-        if grounded_grab_requested(output.requested, situation) || fresh && owner == Some(Owner::Counter) {
+        if grounded_grab_requested(output.requested, situation) {
             return Some([0.; 2]);
         }
         let current = fresh

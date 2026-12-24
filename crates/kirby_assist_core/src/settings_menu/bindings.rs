@@ -37,10 +37,6 @@ impl MenuSelection {
     pub fn l_spacing_selected(&self) -> bool {
         self.l_spacing_selected
     }
-    pub fn counter_held(&self) -> bool {
-        !self.counter_disabled && (self.physical_hold_active(self.counter_sources)
-            || self.latched_toggle_active(self.counter_toggle_sources, self.counter_toggled))
-    }
     /// Observe releases and menu controls without queuing a held binding.
     pub fn block_binding_starts(&mut self, blocked: bool) {
         self.binding_starts_blocked = blocked;
@@ -63,12 +59,9 @@ impl MenuSelection {
             & (MAPPER_A | MAPPER_B | MAPPER_R | SEQUENCE_JUMP_BUTTONS)
     }
 
-    pub(super) fn latched_toggle_active(&self, sources: u32, toggled: bool) -> bool {
-        sources != 0 && toggled && !self.cancel_pending
-    }
     pub(super) fn physical_hold_active(&self, sources: u32) -> bool {
         !self.cancel_pending
-            && (!self.binding_starts_blocked || sources & (self.counter_sources | MAPPER_L) != 0)
+            && (!self.binding_starts_blocked || sources & MAPPER_L != 0)
             && (self.binding_physical & sources & !(self.button_latch | self.pad_quarantine)) != 0
     }
     pub(super) fn release_recipe_hold_if_interrupted(&mut self) {
@@ -117,7 +110,7 @@ impl MenuSelection {
         if candidate != 0
             && gameplay
             && !self.binding_starts_blocked
-            && physical & (MAPPER_L | self.counter_sources | self.ledge_assist_sources) == 0
+            && physical & (MAPPER_L | self.ledge_assist_sources) == 0
             && (physical & exclusive).count_ones() == 1
         {
             if let Some(slot) = PresetSlot::BUTTONS.into_iter().find(|slot| slot.button() == candidate) {
@@ -137,12 +130,6 @@ impl MenuSelection {
             self.held_binding = None;
             self.l_spacing_selected = !self.l_spacing_selected;
             self.binding_roles_stamp = None;
-        }
-        if pressed & self.counter_toggle_sources != 0
-            && !self.binding_starts_blocked
-            && self.binding_physical & self.ledge_assist_sources == 0
-        {
-            self.counter_toggled = !self.counter_toggled;
         }
     }
 
@@ -171,7 +158,7 @@ impl MenuSelection {
         if self.binding_starts_blocked {
             self.binding_ready &= !physical;
             let continuing_hop = if self.binding_safety_jump { self.single_jump_sources } else { 0 };
-            self.button_latch |= physical & BUTTON_MASK & !continuing_hop & !self.counter_sources;
+            self.button_latch |= physical & BUTTON_MASK & !continuing_hop;
         }
         if self.binding_safety_jump {
             self.button_latch &= !(physical & self.single_jump_sources);
@@ -192,9 +179,6 @@ impl MenuSelection {
         self.turbo_sources = 0;
         self.trump_sources = 0;
         self.l_swap_sources = 0;
-        self.counter_sources = 0;
-        let previous_toggles = self.counter_toggle_sources;
-        self.counter_toggle_sources = 0;
         self.binding_sources = 0;
         self.recipe_sources = 0;
         self.single_jump_sources = 0;
@@ -207,16 +191,13 @@ impl MenuSelection {
             let index = self.choices[slot as usize];
             let Some(source) = self.runtime_source(p, slot, index) else { continue };
             let sources = match source.builtin() {
-                Some(helper) if !helper.supported_by(self.y_fighter_kind) => continue,
                 Some(Builtin::Normal) => continue,
                 Some(Builtin::LedgeAssist) if self.held_ledge_disabled => continue,
                 Some(Builtin::LedgeAssist) => &mut self.ledge_assist_sources,
                 Some(Builtin::TurboTeabag) => &mut self.turbo_sources,
                 Some(Builtin::LedgeTrump) => &mut self.trump_sources,
                 Some(Builtin::LModeSwap) => &mut self.l_swap_sources,
-                Some(Builtin::Counter | Builtin::CounterToggle) if self.counter_disabled => continue,
-                Some(Builtin::Counter) => &mut self.counter_sources,
-                Some(Builtin::CounterToggle) => &mut self.counter_toggle_sources,
+                Some(Builtin::Counter | Builtin::CounterToggle) => continue,
                 None => {
                     // Validate only when roles change. An unfinished recipe
                     // must not claim its physical button or suspend assists.
@@ -238,11 +219,6 @@ impl MenuSelection {
             *sources |= button;
             self.binding_sources |= button;
             self.builtin_consumed |= button;
-        }
-        // A newly assigned toggle must wait for its own press. Keep an active
-        // group only while at least one existing toggle remains assigned.
-        if previous_toggles & self.counter_toggle_sources == 0 {
-            self.counter_toggled = false;
         }
     }
     fn safety_jump_sources(&self) -> u32 {

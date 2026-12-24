@@ -227,6 +227,17 @@ pub(crate) unsafe fn mapped_inputs(output: *const c_void) -> MappedInputs {
 }
 
 use kirby_assist_core::bridge::api::Report;
+
+pub(crate) fn overlay_changed(physical: &Report, proposed: &Report) -> bool {
+    let axes = |r: &Report| [r.left_stick_x, r.left_stick_y, r.right_stick_x,
+        r.right_stick_y, r.left_trigger, r.right_trigger].map(f32::to_bits);
+    physical.current_buttons != proposed.current_buttons
+        || physical.previous_buttons != proposed.previous_buttons
+        || physical.just_down != proposed.just_down
+        || physical.just_release != proposed.just_release
+        || axes(physical) != axes(proposed)
+}
+
 impl Controller {
     pub(crate) fn report(&self)->Report {
         Report {current_buttons:self.current_buttons,previous_buttons:self.previous_buttons,just_down:self.just_down,just_release:self.just_release,

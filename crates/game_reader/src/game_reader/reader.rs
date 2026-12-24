@@ -71,24 +71,27 @@ impl Reader {
             return None;
         }
         let now = Instant::now();
-        let stage = game::stage_id();
-        let stage_id = (stage >= 0).then_some(stage);
         let Some(roster) = observations::read_roster() else {
             Self::clear();
             return None;
         };
         let ids = roster.ids;
         let missing = roster.missing;
-        let training = game::is_training_mode();
-        #[cfg(not(test))]
-        let mode = super::scene::current();
         let local = if let Some(index) = index {
             let mut matches = ids.iter().flatten().copied().filter(|id| observations::valid_local_route(*id, index));
             match matches.next() {
                 Some(id) if matches.next().is_none() => Some(id),
-                _ => return None,
+                _ => {
+                    Self::clear();
+                    return None;
+                }
             }
         } else { None };
+        let stage = game::stage_id();
+        let stage_id = (stage >= 0).then_some(stage);
+        let training = game::is_training_mode();
+        #[cfg(not(test))]
+        let mode = super::scene::current();
 
         let previous = RECENT.with(|slot| {
             slot.borrow().as_ref().filter(|frame| {
@@ -745,7 +748,12 @@ pub(crate) unsafe fn sample_mapper(
     #[cfg(test)]
     let player = CONFIG.get()?.player_index;
     #[cfg(not(test))]
-    let player = 0;
+    let player = crate::live::PLAYER.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(test))]
+    {
+        thread_local! { static LAST_PLAYER: Cell<u32> = const { Cell::new(0) }; }
+        if LAST_PLAYER.replace(player) != player { invalidate(); }
+    }
     let controller = controller::selected_controller(wrapper, index, player)?;
     let connected = || {
         controller::connected(controller) != 0 && observations::battle_menu_ready_go() == Some(true)

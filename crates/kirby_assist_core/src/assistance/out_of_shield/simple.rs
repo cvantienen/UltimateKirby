@@ -71,7 +71,7 @@ pub(super) fn response_distance(
     }
     let offset = projected_offset(shield, context, opponent, frames)?;
     (super::target_within_range([0.; 2], offset, range, height)
-        && super::grab_reaches_offset(shield, context, opponent, offset))
+        && offset[0] * shield.facing > 0.)
         .then_some(offset[0].abs())
 }
 

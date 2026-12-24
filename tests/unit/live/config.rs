@@ -43,44 +43,23 @@ fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
     let mut catalog = Catalog::parse_templates(
         "[template.defend]\nstart_delay=0\nactions='shield:4'\n",
     ).unwrap();
-    for (owner, source) in [
-        ("bowser", "[bowser.auto_react.spin]\nstart_delay=0\nreaction='auto_roll:30:12'\nactions='up_special:4,drift:opponent:1:69'\n"),
-        ("lucina", "[lucina.neutral.poke]\nstart_delay=23\nactions='forward_tilt:1'\n"),
-    ] {
-        catalog.merge(Catalog::parse_fighter_toml(source, owner).unwrap()).unwrap();
+    let profiles = FighterProfiles::default();
+    let mut shared = None;
+    for (index, profile) in profiles.all_profiles().enumerate() {
+        if index % 2 == 0 {
+            let owner = profile.name;
+            let source = format!("[{owner}.neutral.saved]\nstart_delay=0\nactions='wait:1'\n");
+            catalog.merge(Catalog::parse_fighter_toml(&source, owner).unwrap()).unwrap();
+        }
     }
-    let (_, profiles, library) = prepare_runtime(catalog, FighterProfiles::default()).unwrap();
-    let mut count = 0;
-    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let Some(profile) = profiles.profile(kind) else {
-            continue;
-        };
-        count += 1;
-        assert!(profile
-            .menu_options
-            .lists
-            .iter()
-            .all(|list| list.options.is_empty()));
-        assert_eq!(profile.menu_options.templates.len(), 1);
+    let (_, profiles, library) = prepare_runtime(catalog, profiles).unwrap();
+    for (index, profile) in profiles.all_profiles().enumerate() {
+        let menu = &profile.menu_options;
+        assert!(menu.lists.iter().all(|list| list.options.is_empty()), "{}", profile.name);
+        assert_eq!(menu.templates.len(), 1);
+        assert_eq!(*shared.get_or_insert(menu.templates.as_ptr()), menu.templates.as_ptr());
+        assert_eq!(library.fighter_entries(profile.fighter_kind), usize::from(index % 2 == 0), "{}", profile.name);
     }
-    assert_eq!(count, 90);
-    assert_eq!(library.fighter_entries(15), 1);
-    assert_eq!(library.fighter_entries(22), 1);
-    assert_eq!(library.for_fighter(5).len(), 0);
-    assert!(std::ptr::eq(
-        profiles
-            .profile(15)
-            .unwrap()
-            .menu_options
-            .templates
-            .as_ptr(),
-        profiles
-            .profile(22)
-            .unwrap()
-            .menu_options
-            .templates
-            .as_ptr()
-    ));
 }
 
 #[test]

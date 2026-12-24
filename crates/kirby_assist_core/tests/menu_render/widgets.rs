@@ -455,8 +455,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     let snapshot = view::build(p, &menu, false, 0).unwrap();
     render_default(&snapshot, 1280.0, 720.0);
     TRACE.with(|t| {
-        assert!(t.borrow().column_widths.iter().any(|(table, column, width)|
-            table == "##assist_group" && *column == 1 && *width > 0.0));
+        assert!(!t.borrow().column_widths.iter().any(|(table, _, _)| table == "##assist_group"));
     });
     let text = TRACE.with(|t| t.borrow().text.clone());
     assert!(!text.iter().any(|line| line == "REACTIONS"));

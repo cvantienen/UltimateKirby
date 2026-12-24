@@ -77,7 +77,7 @@ const BattleStages = (() => {
       x: value => 400 + (value - (left + right) / 2) * scale,
       y: value => 208 - (value - (top + bottom) / 2) * scale};
   }
-  function drawStage(ctx, info, backdrop, x, y) {
+  function drawStage(ctx, info, backdrop, x, y, decorative = true) {
     const palettes = {jungle:["#142b36", "#568363", "#b6b97a"], sea:["#263c68", "#75aeb9", "#ded4a1"],
       dream:["#524783", "#d69ec7", "#c1e3bc"], castle:["#35465b", "#a6b4bd", "#c8ad83"],
       city:["#323b65", "#af8b85", "#a4c5b2"], stadium:["#10243c", "#346c82", "#8fccbd"],
@@ -87,7 +87,7 @@ const BattleStages = (() => {
     const gradient = ctx.createLinearGradient(0, 0, 0, viewport.height);
     gradient.addColorStop(0, sky); gradient.addColorStop(1, horizon);
     ctx.fillStyle = gradient; ctx.fillRect(0,0,800,viewport.height);
-    const hasBackdrop = backdrop && Number.isFinite(backdrop.naturalWidth) && backdrop.naturalWidth > 0 &&
+    const hasBackdrop = decorative && backdrop && Number.isFinite(backdrop.naturalWidth) && backdrop.naturalWidth > 0 &&
       Number.isFinite(backdrop.naturalHeight) && backdrop.naturalHeight > 0;
     if (hasBackdrop) {
       ctx.save();
@@ -95,7 +95,8 @@ const BattleStages = (() => {
       drawImageCover(ctx,backdrop,viewport.width,viewport.height);
       ctx.restore();
     }
-    if (!hasBackdrop && info.theme === "training") {
+    if (!decorative || (!hasBackdrop && (info.form === "unknown" || info.theme === "training"))) {
+      ctx.fillStyle="#142135"; ctx.fillRect(0,0,viewport.width,viewport.height);
       ctx.strokeStyle="rgba(210,235,255,0.12)"; ctx.lineWidth=1;
       for(let i=-240;i<=240;i+=20) {ctx.beginPath();ctx.moveTo(x(i),35);ctx.lineTo(x(i),330);ctx.stroke();}
       for(let i=-40;i<=140;i+=20) {ctx.beginPath();ctx.moveTo(20,y(i));ctx.lineTo(780,y(i));ctx.stroke();}

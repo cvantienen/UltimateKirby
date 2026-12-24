@@ -3,6 +3,9 @@ const path = require('node:path');
 const destination = path.join(__dirname, 'vendor');
 fs.mkdirSync(destination, { recursive: true });
 for (const [source, name] of [
+  ['purecss/build/buttons-min.css', 'buttons.css'],
+  ['purecss/build/forms-min.css', 'forms.css'],
+  ['purecss/LICENSE', 'purecss.LICENSE'],
   ['chart.js/dist/chart.umd.js', 'chart.js'],
   ['chart.js/LICENSE.md', 'chart.LICENSE.md'],
   ['lucide/dist/umd/lucide.min.js', 'lucide.js'],

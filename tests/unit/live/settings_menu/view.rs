@@ -119,7 +119,7 @@ fn panel_widgets_use_typed_state_and_numeric_ranges_without_changing_selection()
     let revision = selection.revision;
     let snapshot = build(profile, &selection, false, 0).unwrap();
     assert!(
-        matches!(&snapshot.body_widgets[1], PanelWidget::Choice { value, .. }
+        matches!(&snapshot.body_widgets[1], PanelWidget::Meter { value, fraction: 1.0, .. }
         if value.to_bytes() == b"200%")
     );
     assert!(matches!(
@@ -229,5 +229,5 @@ fn assistance_separates_fighter_overrides_and_explains_disabled_followups() {
     assert_eq!(snap.summary.unwrap().to_str().unwrap(), "Unsaved / Disabled");
     selection.y_fighter_kind = fighter_kinds::LUCINA;
     assert!(!selection.row_visible(MenuRow::TripFollowup));
-    assert!(selection.row_visible(MenuRow::AutoCounter));
+    assert!(selection.row_visible(MenuRow::TiltTurn));
 }

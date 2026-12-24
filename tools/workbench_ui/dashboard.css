@@ -45,8 +45,12 @@ textarea {
   color: inherit;
   border-radius: 7px;
 }
-button {
+button,
+.pure-button {
   display: inline-flex;
+  color: var(--text);
+  white-space: normal;
+  border-radius: 8px;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -66,7 +70,7 @@ button:disabled {
   opacity: 0.42;
   cursor: not-allowed;
 }
-.primary {
+.pure-button-primary, .primary {
   background: #255eae;
   border-color: #457dcd;
 }
@@ -92,6 +96,13 @@ textarea {
   border: 1px solid var(--line2);
   padding: 8px 10px;
   background: #0c1423;
+}
+.pure-form input[type=text], .pure-form select {
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  box-shadow: none;
+  min-height: 44px;
 }
 input:focus,
 textarea:focus,
@@ -228,7 +239,7 @@ nav button.active {
   display: block;
 }
 .card {
-  background: linear-gradient(130deg, #152036, var(--panel));
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 11px;
   padding: 24px;
@@ -778,11 +789,16 @@ header > * {
 #workspace-pages button.active { border-color: var(--blue); background: #1a2e49; }
 select[size] { display: block; min-width: 0; }
 select[size] option { padding: 8px 10px; }
-#target[size] { height: auto; }
-#ftp-settings { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 300px),1fr)); gap: 18px; }
-#ftp-settings button { justify-self: start; align-self: end; }
-#ftp-settings .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-#ftp-settings .field { min-width: 0; }
+.header-actions, #docs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#docs { padding: 7px 12px; border: 1px solid var(--line2); border-radius: 8px; background: var(--panel2); color: var(--blue); }
+#docs:hover { border-color: currentColor; }
+#docsError { color: var(--amber); overflow-wrap: anywhere; }
+#servers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.server { display: grid; gap: 4px; padding: 12px; background: var(--panel2); border-radius: 8px; border-left: 3px solid var(--amber); }
+.server.ready { border-color: var(--green); }
+.server, .shipped { overflow-wrap: anywhere; }
+.server span { font-size: 13px; color: var(--amber); }
+.server.ready span { color: var(--green); }
 .operation-console { background: var(--panel); margin-top: 24px; padding: 24px; }
 .operation-console .console { border: 0; padding: 0; background: transparent; }
 #output { height: clamp(180px, 28vh, 420px); margin-bottom: 0; }
@@ -806,6 +822,12 @@ select[size] option { padding: 8px 10px; }
 }
 .sidebar-hidden #workbenchNav { display: none; }
 
+#fighterPresets { min-width: 0; margin-block: 16px; }
+#fighterPresets .row { margin-bottom: 10px; align-items: end; }
+#livePanel:not([hidden]) { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#liveStatus, #editorLoaded, #presetStatus { overflow-wrap: anywhere; }
+#sequenceBuilder details { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+#sequenceBuilder summary { cursor: pointer; color: var(--blue); overflow-wrap: anywhere; }
 #sequenceBuilder { min-width: 0; padding: 0; margin: 12px 0; border: 0; }
 #sequenceBuilder .actions { margin: 10px 0; align-items: end; }
 #sequenceBuilder label { display: grid; gap: 4px; min-width: 0; margin: 0; }

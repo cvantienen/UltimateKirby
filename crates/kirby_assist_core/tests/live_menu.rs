@@ -45,30 +45,36 @@ fn flat_pages_include_fighter_groups_and_telemetry_without_hold_to_enter() {
     let snapshot = view::build(profile, &selection, false, 0).unwrap();
     assert!(snapshot.telemetry);
     assert!(snapshot.values.is_empty());
-    for step in 1..=MenuSelection::TELEMETRY_SECTIONS.len() {
+    assert!(!selection.command_labels().iter().any(|s| s == "Assist decisions"));
+    selection.input(MAPPER_L, presets);
+    selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
+    assert_eq!(selection.telemetry_section, 0);
+    selection.input(MAPPER_L, presets);
+    selection.input(MAPPER_L | MAPPER_ZR, presets);
+    assert!(selection.diagnostics_page());
+    assert!(!selection.command_labels().iter().any(|s| s == "Toggle TCP telemetry"));
+    for report in [2, 1] {
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
         assert!(selection.telemetry_scroll > 0);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
-        assert_eq!(selection.telemetry_section, step % MenuSelection::TELEMETRY_SECTIONS.len());
+        assert_eq!(selection.telemetry_section, report);
         assert_eq!(selection.telemetry_scroll, 0);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MAPPER_DPAD_LEFT, presets);
-        assert_eq!(selection.telemetry_section, step - 1);
+        assert_eq!(selection.telemetry_section, 3 - report);
         selection.input(MAPPER_L, presets);
         selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
         selection.input(MAPPER_L, presets);
-        let report = step % MenuSelection::TELEMETRY_SECTIONS.len();
-        for _ in 0..report {
+        for _ in 1..report {
             selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
             selection.input(MAPPER_L, presets);
         }
         selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
         selection.input(MAPPER_L, presets);
         assert_eq!(selection.telemetry_section, report);
-        assert_eq!(selection.telemetry_scroll, 0);
-        assert!(selection.telemetry_page());
+        assert!(selection.diagnostics_page());
     }
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
@@ -196,7 +202,6 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     assert!(menu.manual_assist());
     assert!(menu.combo_assist());
     let posture = menu.posture_modes();
-    let reflect = menu.reflect_config(6).is_some();
     let damage = menu.damage_sticks(6, [false, false]);
     for _ in 0..8 {
         sample(&mut menu, MAPPER_L);
@@ -206,7 +211,6 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
         assert!(menu.auto_tech(false));
         assert!(menu.grab_dodge_enabled());
         assert_eq!(menu.posture_modes(), posture);
-        assert_eq!(menu.reflect_config(6).is_some(), reflect);
         assert_eq!(menu.damage_sticks(6, [false, false]), damage);
         sample(&mut menu, 0);
         sample(&mut menu, MAPPER_ZR);
@@ -263,12 +267,13 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
         (8, "Horizontal inset"), (9, "Vertical inset"),
         (10, "Corner rounding"), (11, "Background opacity")] {
         match &snapshot.body_widgets[row] {
-            PanelWidget::Choice { label: actual, value } => {
+            PanelWidget::Meter { label: actual, value, fraction } => {
+                assert!((0.0..=1.0).contains(fraction));
                 assert_eq!(actual.to_str().unwrap(), label);
                 assert!(!value.to_bytes().is_empty());
                 if row == 3 { assert_eq!(value.to_bytes(), b"240 px"); }
             }
-            _ => panic!("appearance row {row} must be a text choice"),
+            _ => panic!("appearance row {row} must be a meter"),
         }
     }
     assert!(matches!(&snapshot.body_widgets[5], PanelWidget::Choice { .. }));
@@ -497,4 +502,33 @@ fn invalid_authored_widget_text_keeps_its_row_and_focus() {
     assert_eq!(panel.focus, Some(1));
     assert!(matches!(&widgets[0], PanelWidget::Action { label } if label.to_str().unwrap() == "Invalid menu text (embedded NUL)"));
     assert!(matches!(&widgets[1], PanelWidget::Action { label } if label.to_str().unwrap() == "Valid option"));
+}
+
+#[test]
+fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    use kirby_assist_core::shared::native_input::*;
+    let profiles = FighterProfiles::default();
+    let presets = &profiles.profile(6).unwrap().menu_options;
+    let mut menu = MenuSelection::new(presets);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.menu_hidden = false;
+    menu.connected_players = 0b1001;
+    let click = |menu: &mut MenuSelection, key| {
+        menu.input(MAPPER_L | key, presets);
+        menu.input(MAPPER_L, presets);
+    };
+    menu.input(0, presets);
+    menu.input(MAPPER_L, presets);
+    click(&mut menu, MENU_STICK_CLICK);
+    let index = menu.command_labels().iter().position(|s| s == "Controller").unwrap();
+    for _ in 0..index { click(&mut menu, MAPPER_DPAD_DOWN); }
+    click(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.command_labels(), ["P1 - active", "P4"]);
+    click(&mut menu, MAPPER_DPAD_DOWN);
+    assert_eq!(menu.player_request, None);
+    click(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.player_request, Some(3));
+    menu.input(0, presets);
+    assert_eq!(menu.player_request, None);
 }

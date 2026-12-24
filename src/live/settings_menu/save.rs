@@ -1,4 +1,4 @@
-//! Explicit menu saves only. No SD work on the input/render/observation thread.
+//! Serialized menu and live editor saves. No SD work on the input/render/observation thread.
 use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, profile_name, FighterProfiles, PROFILE_NAMES};
 use kirby_assist_core::sequence_config::toml_format::{self, persist};
 use kirby_assist_core::config::document::{read_bounded_bytes, FIGHTERS_PATH};
@@ -14,7 +14,7 @@ use std::{
 };
 
 
-fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+pub(super) fn fighter_paths(kind: i32) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let name = profile_name(kind).ok_or("Unknown fighter profile")?;
     let (path, temp) = recovery_paths(name);
     let backup = path.with_extension("toml.menu.bak");
@@ -144,6 +144,29 @@ impl ResultMessage {
 // Switch worker. A second save waits until completion is consumed.
 /// Serializes explicit save requests across worker creation and result consumption.
 static ACTIVE_SAVE: AtomicBool = AtomicBool::new(false);
+static LIVE_SAVING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn live_saving() -> bool {
+    LIVE_SAVING.load(Ordering::Acquire)
+}
+
+pub(super) struct LiveAccess;
+
+impl LiveAccess {
+    pub(super) fn acquire() -> Result<Self, String> {
+        claim_worker(true)?;
+        LIVE_SAVING.store(true, Ordering::Release);
+        drop(UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner()));
+        Ok(Self)
+    }
+}
+
+impl Drop for LiveAccess {
+    fn drop(&mut self) {
+        LIVE_SAVING.store(false, Ordering::Release);
+        ACTIVE_SAVE.store(false, Ordering::Release);
+    }
+}
 /// Join handle and request identity retained until worker teardown.
 struct Worker {
     /// Join handle used to confirm worker termination without blocking on active work.
@@ -310,10 +333,35 @@ fn write_fighter(
     if let Some(saved) = super::super::SEQUENCES.get() {
         let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
         library.replace_fighter(kind, catalog);
-        kirby_assist_core::fighters::fighter_data::publish_reach(kind, library.tuning.get(&kind));
     }
     Ok(changed)
 }
+
+pub(super) fn live_source(path: &Path, temp: &Path) -> Result<Option<String>, String> {
+    recover_paths(path, temp)?;
+    if !exists(path)? {
+        return Ok(None);
+    }
+    String::from_utf8(read_bounded(path)?).map(Some).map_err(|e| e.to_string())
+}
+
+/// Live editors keep the submitted bytes (including comments) as their next edit base.
+pub(super) fn commit_live(
+    paths: &(PathBuf, PathBuf, PathBuf), expected: &str, updated: &str,
+) -> Result<(), String> {
+    let (path, temp, backup) = paths;
+    let original = live_source(path, temp)?;
+    if original.as_deref().unwrap_or_default() != expected {
+        return Err("Fighter TOML changed since loading; reload before saving".into());
+    }
+    if expected == updated {
+        return ensure_source_unchanged(path, original.as_deref());
+    }
+    ensure_parent_directory(path)?;
+    publish_file(path, temp, original.as_deref(), updated, backup)?;
+    verify_saved_bytes(path, updated)
+}
+
 /// Recover an interrupted save, then read the live file and apply `update`.
 fn read_updated(
     path: &Path,
@@ -321,12 +369,7 @@ fn read_updated(
     update: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<(Option<String>, String), String> {
     ensure_parent_directory(path)?;
-    recover_paths(path, temp)?;
-    let original = if exists(path)? {
-        Some(String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?)
-    } else {
-        None
-    };
+    let original = live_source(path, temp)?;
     let source = original.as_deref().unwrap_or("");
     let owner = path.file_stem().and_then(|name| name.to_str()).ok_or("Invalid fighter path")?;
     toml_format::validate_owner(source, Some(owner))?;
@@ -548,7 +591,7 @@ fn commit_candidate(
     Ok((candidate, true))
 }
 
-fn check_entry_limit(total: usize, old: usize, new: usize) -> Result<(), String> {
+pub(super) fn check_entry_limit(total: usize, old: usize, new: usize) -> Result<(), String> {
     if new > old && total - old + new > kirby_assist_core::sequence_config::MAX_ENTRIES {
         return Err("Save exceeds the startup recipe limit".into());
     }

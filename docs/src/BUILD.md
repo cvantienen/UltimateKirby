@@ -1,0 +1,44 @@
+# Build and release
+
+Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static shim. The build links the shim from `lib/libimgui_smash.a`.
+
+| Task | Local command |
+| --- | --- |
+| Host policy and adapter tests | `cargo test --manifest-path crates/kirby_assist_core/Cargo.toml` |
+| Switch-target compile checks | `cargo skyline check` and `(cd crates/game_reader && cargo skyline check)` |
+| Build and package both plugins | `python3 tools/release/build.py` |
+
+Standard is the only release. The packager builds `libkirby_assist.nro` from the project root (policy, menu and controller overlays) and `libgame_reader.nro` from `crates/game_reader` (native battle hooks and TCP). Running `cargo skyline build --release` at the root alone builds only the assist plugin.
+
+Each build creates a fresh `deployment/Standard/` with these paths relative to the SD root:
+
+- `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/` — both matching NROs.
+- `ultimate/kirby_assist/` — configuration copied from `deployment/ultimate/kirby_assist/`. The build leaves the source files untouched.
+
+`deployment/Standard/VALIDATION.json` is a local build record. Do not copy it to the SD card. Edit the source configuration, not the generated package: the next build replaces the package.
+
+Backups go directly in the checkout’s parent directory (`ROOT.parent`, here `/Users/bidoof/Documents/Development/AutoSmashMod/`). Run `python3 tools/release/build.py --no-backup` to skip the source backup ZIP. Back up private configuration separately.
+
+The pair uses compiled gameplay defaults. Only `fighters/*.toml` and optional `templates.toml` are deployed as configuration. The reader starts on; [TCP telemetry](TELEMETRY.md) is off by default. Use **TCP** to change either for the session.
+
+## Install or transfer
+
+Building does not deploy. Fully close Smash and back up both plugins and your SD configuration. Run `python3 tools/workbench.py`, select the named Switch MCP server for the destination, and deploy the Standard pair together. Review [configuration transfers](WORKBENCH.md#configuration-transfers) before replacing any saved recipes.
+
+For setup prerequisites, see [Install](INTEGRATION.md). Never mix releases. [Verify input in offline Training](DEVELOPMENT.md#verification) after installation.
+
+### Optional FTP fallback
+
+For anonymous FTP, choose **FTP · enter IP address** in Workbench, enter the Switch’s private IPv4 address and port (default `5000`), close Smash, confirm readiness and select **Build + Upload**. No JSON or MCP is required. Workbench remembers the address and port. For named devices or custom logins, use the configuration below.
+
+Keep MCP as the default. If MCP is unavailable, run an FTP server rooted at the SD card **only on a trusted private LAN**. FTP sends files and credentials in clear text. Never expose it to the internet. Create `~/.config/ultimatekirby/ftp.json` outside the checkout (or set `KIRBY_SWITCH_FTP_CONFIG` to another external file) and restrict it to your account (`chmod 600`):
+
+```json
+{
+  "ftp-desk": {"host": "192.168.1.42", "port": 5000}
+}
+```
+
+Use `ftp-` names and direct numeric IPv4 addresses in `10/8`, `172.16/12` or `192.168/16`. Port defaults to 5000; optional `user` and `password` fields override anonymous login. Restart Workbench. **Configured (FTP)** means the name is available, not that the console was contacted. Select the FTP name explicitly; there is no automatic failover. Close Smash completely and check the ready box before writing: FTP cannot verify game status.
+
+Use a server supporting passive binary transfers, `SIZE`, `NLST` and rename. Keep backups enabled to save the original files in a verified ZIP beside the checkout. Workbench stages the pair and selected configuration on the SD card, verifies by read-back and attempts rollback on failure. If recovery is incomplete, keep Smash closed and use the reported transaction suffix and backup to recover before retrying. Stop the FTP server when finished.

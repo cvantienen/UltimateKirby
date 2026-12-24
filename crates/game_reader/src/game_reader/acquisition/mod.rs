@@ -39,6 +39,7 @@ impl CaptureContext<'_> {
             position: self.reads.position(self.object),
             velocity: [self.reads.speed_x(self.object), self.reads.speed_y(self.object)],
             facing: self.reads.facing(self.object),
+            grab_scale: Some(self.reads.scale(self.object)),
             ..self.own.gameplay_context()
         };
         self.spatial.set(Some(context));
@@ -59,13 +60,12 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
     if own.native.status != local_status {
         return None;
     }
-    let flags = derive_automatic_flags(&reads, object, &config, fighter_kind, &own, &policy);
+    let flags = derive_automatic_flags(&reads, object, fighter_kind, &own, &policy);
     let tech_obs = observe_tech_state(
         &reads,
         object,
         own.native.stopped,
         &config,
-        policy.analysis_settings,
         policy.auto_tech_enabled,
         &mut policy.floor_history,
     );
@@ -149,7 +149,6 @@ unsafe fn observe_tech_state(
     object: *mut game::Object,
     stopped: bool,
     config: &Config,
-    tuning: kirby_assist_core::config::fighter::Tuning,
     auto_tech_enabled: bool,
     floor_history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechObservation {
@@ -165,7 +164,6 @@ unsafe fn observe_tech_state(
         (config.lookahead + input_delay).min(120.0),
         input_delay,
         stopped,
-        tuning.tech_body(),
         floor_history,
     );
     let tech = !clatter && assessment.contact_in.is_some();
@@ -180,7 +178,6 @@ unsafe fn observe_tech_state(
 pub(super) unsafe fn derive_automatic_flags(
     reads: &frame::FrameReads,
     object: *mut game::Object,
-    config: &Config,
     fighter_kind: i32,
     own: &NativeObservationBasics,
     policy: &ObservationPolicySnapshot,
@@ -196,7 +193,6 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_sequence_committed,
         up_b_receipt,
         analysis_settings,
-        automatic_limits,
         ..
     } = *policy;
     // Both acquisition and receipt tracking use the same scope. A held
@@ -228,13 +224,8 @@ pub(super) unsafe fn derive_automatic_flags(
             analysis_settings.get(kirby_assist_core::config::fighter::TRIP_FOLLOWUP) == 1.,
             fighter_kind,
         );
-    let fallback_grab_range = if oos_enabled && automatic_limits[1].is_none() {
-        let standing = if config.assist.fighter_kind == fighter_kind {
-            config.assist.fighter.grab.standing_range
-        } else {
-            0.
-        };
-        analysis_settings.live_auto_grab_range(fighter_kind, standing, reads.scale(object))
+    let fallback_grab_range = if oos_enabled {
+        kirby_assist_core::fighters::fighter_data::standing_reach(fighter_kind, reads.scale(object)).unwrap_or(0.)
     } else {
         0.
     };

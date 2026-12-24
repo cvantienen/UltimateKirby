@@ -3,7 +3,7 @@ use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog;
 
 fn roll_and_reaction_presets() -> MenuPresets {
-    bowser_presets("[bowser.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n")
+    fixture_presets("[fixture.roll.manual]\ndefault=true\nstart_delay=0\nactions=grab\n[fixture.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n")
 }
 
 fn configured_menu() -> (MenuPresets, MenuSelection) {
@@ -12,11 +12,13 @@ fn configured_menu() -> (MenuPresets, MenuSelection) {
     (presets, menu)
 }
 
-fn bowser_presets(source: &str) -> MenuPresets {
-    let catalog = Catalog::parse(source).unwrap();
+fn fixture_presets(source: &str) -> MenuPresets {
     let mut profiles = FighterProfiles::default();
+    let name = profiles.all_profiles().next().unwrap().name;
+    let catalog = Catalog::parse(&source.replace("[fixture.", &format!("[{name}."))).unwrap();
     profiles.add_sequence_choices(&catalog).unwrap();
-    profiles.profile(15).unwrap().menu_options
+    let presets = profiles.all_profiles().next().unwrap().menu_options;
+    presets
 }
 
 fn command_open(menu: &MenuSelection) -> bool {
@@ -52,15 +54,19 @@ fn tap(menu: &mut MenuSelection, presets: &MenuPresets, button: u32) {
 
 #[test]
 fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_manual_slot() {
-    for slot in PresetSlot::MANUAL {
+    let profiles = FighterProfiles::default();
+    for (slot, profile) in PresetSlot::MANUAL.into_iter().zip(profiles.all_profiles()) {
+        let kind = profile.fighter_kind;
         let slot_name = slot.token();
         let source =
-            format!("[bowser.{slot_name}.first]\nstart_delay=2\nactions=shield:4,wait:2,grab\n");
-        let presets = bowser_presets(&source);
+            format!("[{}.{slot_name}.first]\nstart_delay=2\nactions=shield:4,wait:2,grab\n", profile.name);
+        let presets = profile.menu_options;
         let mut menu = MenuSelection::new(&presets);
-        let key = (slot as usize, 0);
-        menu.choices[slot as usize] = 0;
-        let original = menu.choice(&presets, slot, 0).unwrap().sequence;
+        menu.load_saved_recipes(&presets, &Catalog::parse(&source).unwrap(), kind);
+        let index = slot.templates();
+        let key = (slot as usize, index);
+        menu.choices[slot as usize] = index;
+        let original = menu.choice(&presets, slot, index).unwrap().sequence;
         let mut editor = editor::RecipeEditor::default();
         editor.ensure(key, original);
         // Find and change Start delay through the actual editor field handler.
@@ -77,19 +83,19 @@ fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_man
         }
         let saved = changed.expect("start-delay field");
         menu.editor = Some(Box::new(editor));
-        assert!(menu.complete_recipe_save(&presets, slot, 0, saved, None));
+        assert!(menu.complete_recipe_save(&presets, slot, index, saved, None));
         menu.release_training_tools(&presets);
         assert!(menu.editor.is_none(), "saved editor retained for {slot:?}");
-        assert_eq!(menu.choice(&presets, slot, 0).unwrap().sequence, saved);
+        assert_eq!(menu.choice(&presets, slot, index).unwrap().sequence, saved);
         let mut reopened = editor::RecipeEditor::default();
-        reopened.ensure(key, menu.choice(&presets, slot, 0).unwrap().sequence);
+        reopened.ensure(key, menu.choice(&presets, slot, index).unwrap().sequence);
         assert_eq!(reopened.compiled(key), Some(saved));
         let text =
-            crate::sequence_config::persist::update(&source, 15, slot, "first", saved, false)
+            crate::sequence_config::persist::update(&source, kind, slot, "first", saved, false)
                 .unwrap();
         let mut next = MenuSelection::new(&presets);
-        next.load_saved_recipes(&presets, &Catalog::parse(&text).unwrap(), 15);
-        assert_eq!(next.recipe_snapshot(&presets, slot, 0), Some(saved));
+        next.load_saved_recipes(&presets, &Catalog::parse(&text).unwrap(), kind);
+        assert_eq!(next.recipe_snapshot(&presets, slot, index), Some(saved));
     }
 }
 
@@ -163,7 +169,7 @@ fn leaving_training_restores_manual_choices_and_closes_assist_editor_tools() {
     let presets = roll_and_reaction_presets();
     for tools in [false, true] {
         let mut menu = MenuSelection::new(&presets);
-        menu.y_fighter_kind = 15;
+        menu.y_fighter_kind = FighterProfiles::default().all_profiles().next().unwrap().fighter_kind;
         let original = menu.choices;
         menu.show_modes();
         tap(&mut menu, &presets, MENU_STICK_CLICK);
@@ -218,7 +224,7 @@ fn training_assist_sequence_lists_back_returns_to_the_same_modes_row() {
     let presets = roll_and_reaction_presets();
     for row in [MenuRow::OutOfShield, MenuRow::GrabDodge] {
         let mut menu = MenuSelection::new(&presets);
-        menu.y_fighter_kind = 15;
+        menu.y_fighter_kind = FighterProfiles::default().all_profiles().next().unwrap().fighter_kind;
         menu.show_modes();
         menu.row = row;
         tap(&mut menu, &presets, MENU_STICK_CLICK);
@@ -323,7 +329,7 @@ fn all_fighter_pages_survive_match_reset_navigation_and_compact_presentation() {
 #[test]
 fn leaving_training_rule_list_does_not_allocate_an_editor_or_leave_hidden_rule_rows() {
     let (presets, mut menu) = configured_menu();
-    menu.y_fighter_kind = 15;
+    menu.y_fighter_kind = FighterProfiles::default().all_profiles().next().unwrap().fighter_kind;
     menu.show_modes();
     tap(&mut menu, &presets, MENU_STICK_CLICK);
     assert!(menu.mode_rule_list);
@@ -514,7 +520,7 @@ fn add_blank_from_b_reverse_does_not_duplicate_the_template() {
 fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction() {
     use crate::assistance::reaction_rules::Trigger;
     use crate::sequence_config::{Action, Sequence};
-    let presets = bowser_presets("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n");
+    let presets = fixture_presets("[fixture.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[fixture.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n");
     let mut menu = MenuSelection::new(&presets);
     menu.show_modes();
     menu.open_mode_list(MenuRow::AutoReact);

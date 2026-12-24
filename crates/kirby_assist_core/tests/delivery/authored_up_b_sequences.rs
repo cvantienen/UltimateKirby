@@ -11,10 +11,16 @@ use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 fn recipe(event: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nground_only=true\nreaction={event}:30:12\nactions=up_special:4,drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    Sequence {
+        ground_only: true,
+        ..support::auto_recipe(event, 30., 12., "up_special:4,drift:opponent:1:69")
+    }
 }
 use crate::support;
-use support::bowser_settings as settings;
+fn settings() -> AssistSettings {
+    support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
+}
+
 fn history() -> ManualTakeover {
     let mut h = ManualTakeover::default();
     h.sample(0, [0.; 4]);
@@ -294,7 +300,7 @@ fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
             true,
             AssistSettings {
                 fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
-                ..settings()
+                ..Default::default()
             },
             GameplayContext {
                 status: if frame == 0 {
@@ -316,7 +322,7 @@ fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
             true,
             AssistSettings {
                 fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
-                ..settings()
+                ..Default::default()
             },
             GameplayContext {
                 status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
@@ -363,7 +369,7 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
     }
     // The extra action clock never changes literal shield-until-manual behavior.
     let seq =
-        Catalog::parse("[bowser.attack.literal]\nstart_delay=0\nactions=shield_until_manual\n")
+        Catalog::parse(&format!("[{}.attack.literal]\nstart_delay=0\nactions=shield_until_manual\n", support::FIXTURE_NAME))
             .unwrap()
             .entries()[0]
             .sequence;
@@ -385,8 +391,10 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
 
 #[test]
 fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
-    let catalog=Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\ntimeout=240\nreaction=auto_shield_backup:30:12\nactions=facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39\n").unwrap();
-    let b = catalog.entries()[0].sequence;
+    let b = support::auto_recipe(
+        "auto_shield_backup", 30., 12.,
+        "facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39",
+    );
     check_shield_drift(&b, 4);
 }
 
@@ -615,12 +623,10 @@ fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() 
 
 #[test]
 fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
-    let b = Catalog::parse(
-        "[bowser.auto_react.backup]\nstart_delay=0\ntimeout=120\nreaction=auto_shield_backup:22:35\nactions=up_special:4\n",
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
+    let b = Sequence {
+        timeout: 120,
+        ..support::auto_recipe("auto_shield_backup", 22., 35., "up_special:4")
+    };
     let cfg = AutomaticConfig {
         backup: Some(&b),
         ..Default::default()

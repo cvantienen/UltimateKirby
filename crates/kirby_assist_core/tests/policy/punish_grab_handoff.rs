@@ -34,7 +34,7 @@ fn threat(frame: f32) -> [Option<Target>; 8] {
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact((6. - frame).max(0.)),
         first: 6,
         last: 7,
         reach: 12.,
@@ -43,8 +43,11 @@ fn threat(frame: f32) -> [Option<Target>; 8] {
 }
 
 use crate::support;
+fn settings() -> kirby_assist_core::config::settings::AssistSettings {
+    support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
+}
 use support::{
-    actionable_context as own, bowser_settings as settings, dodge_followup as recipe,
+    actionable_context as own, dodge_followup as recipe,
     stationary_targets as targets, vulnerable_opponent as enemy,
 };
 fn accepted() -> SpotDodge {

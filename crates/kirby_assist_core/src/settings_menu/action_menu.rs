@@ -64,12 +64,13 @@ impl MenuSelection {
         let fighter_page = !appearance && !telemetry;
         let can_edit_fighter = fighter_page && self.editing_allowed();
         let has_slot = self.row.slot().is_some();
-        if telemetry {
-            actions.extend(Self::TELEMETRY_SECTIONS);
-            if !self.reader_unavailable {
-                actions.push("Toggle Native Reader");
-                if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
-            }
+        if self.diagnostics_page() {
+            actions.extend_from_slice(&Self::TELEMETRY_SECTIONS[1..]);
+        } else if self.tcp_page() && !self.reader_unavailable {
+            actions.push("Controller");
+            actions.push("Toggle Live Editor");
+            actions.push("Toggle Native Reader");
+            if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
         }
         if self.tuning_page {
             actions.push("Save fighter settings");
@@ -230,9 +231,9 @@ impl MenuSelection {
             return None;
         }
         if self.telemetry_page() {
-            if sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
-                let count = Self::TELEMETRY_SECTIONS.len();
-                self.telemetry_section = cycle(self.telemetry_section, count, sample.pad == DPAD_RIGHT);
+            if self.diagnostics_page() && sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
+                let count = Self::TELEMETRY_SECTIONS.len() - 1;
+                self.telemetry_section = 1 + cycle(self.telemetry_section.saturating_sub(1), count, sample.pad == DPAD_RIGHT);
                 self.telemetry_scroll = 0;
                 self.content_changed();
             }
@@ -275,7 +276,12 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
         self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
-        if self.telemetry_page() {
+        if self.tcp_page() {
+            if action == "Toggle Live Editor" && !self.menu_hidden {
+                self.editor_toggle_requested = true;
+                self.telemetry_scroll = 0;
+                return;
+            }
             if matches!(action, "Toggle Native Reader" | "Toggle TCP telemetry") && !self.menu_hidden {
                 self.reader_toggle_requested = action == "Toggle Native Reader";
                 self.telemetry_toggle_requested = action == "Toggle TCP telemetry";
@@ -283,8 +289,9 @@ impl MenuSelection {
                 self.telemetry_scroll = 0;
                 return;
             }
-            if let Some(section) = Self::TELEMETRY_SECTIONS.iter().position(|&name| action == name) {
-                self.telemetry_section = section;
+        } else if self.diagnostics_page() {
+            if let Some(section) = Self::TELEMETRY_SECTIONS[1..].iter().position(|&name| action == name) {
+                self.telemetry_section = section + 1;
                 self.telemetry_scroll = 0;
                 return;
             }

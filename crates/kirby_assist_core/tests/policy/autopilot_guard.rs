@@ -1,57 +1,8 @@
-use kirby_assist_core::assistance::autopilot_guard::approaching_active_attack;
 use kirby_assist_core::live_input::LiveConfig;
 
 #[test]
 fn ledge_mode_cannot_enable_shield_via_a_retired_setting() {
     assert!(LiveConfig::parse("autopilot_shield = true").is_err());
-}
-
-#[test]
-fn relative_motion_predicts_approach_from_either_side_but_not_distant_attacks() {
-    assert!(approaching_active_attack(
-        [0., 0.],
-        [1., 0.],
-        [29., 0.],
-        [-1., 0.]
-    ));
-    assert!(approaching_active_attack(
-        [0., 0.],
-        [-1., 0.],
-        [-29., 0.],
-        [1., 0.]
-    ));
-    assert!(!approaching_active_attack(
-        [0., 0.],
-        [1., 0.],
-        [29., 0.],
-        [1., 0.]
-    ));
-    assert!(!approaching_active_attack(
-        [0., 0.],
-        [0., 0.],
-        [0., 60.],
-        [0., -1.]
-    ));
-}
-
-#[test]
-fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
-    use kirby_assist_core::assistance::autopilot_guard::{Envelope, Hitbox, active_hitbox_threat_with};
-    let hit = Hitbox {
-        start: [-20., 10., 0.], end: [10., 40., 0.], radius: 1., velocity: [0.; 2],
-    };
-    let envelope = Envelope::default();
-    assert!(!active_hitbox_threat_with([0.; 3], [0.; 2], hit, envelope));
-    let overlap = Hitbox { start: [0., 8., 0.], end: [0., 8., 0.], ..hit };
-    assert!(active_hitbox_threat_with([0.; 3], [0.; 2], overlap, envelope));
-    for invalid in [
-        Envelope { half_width: f32::NAN, ..envelope },
-        Envelope { height: -1., ..envelope },
-        Envelope { forecast: f32::INFINITY, ..envelope },
-        Envelope { forecast: -1., ..envelope },
-    ] {
-        assert!(!active_hitbox_threat_with([0.; 3], [0.; 2], overlap, invalid));
-    }
 }
 
 #[test]

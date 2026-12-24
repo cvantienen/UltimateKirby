@@ -122,19 +122,12 @@ fn snapshot_observation_policy(
         .settings_menu
         .as_ref()
         .and_then(|menu| menu.for_fighter(fighter_kind));
-    let reflect_config = menu.and_then(|m| m.reflect_config(fighter_kind))
-        .and_then(|reflect| reflect.with_input_delay(config.sequence_input_delay_frames));
-    let counter_config = menu.and_then(|menu| menu.counter_config(fighter_kind)).map(|mut counter| {
-        counter.input_delay = f32::from(config.sequence_input_delay_frames);
-        counter
-    });
     let analysis_settings = menu.map_or(Default::default(), |menu| menu.fighter_tuning(fighter_kind));
     let modes = state.held_modes();
     let spacing_held = menu.is_some_and(|menu| menu.auto_spacing_held());
     // Ordinary helpers yield to playback. Keep priority observations
     // alive for this fighter so the controller can rank actual events.
     let current = state.session_route.fighter_kind == Some(fighter_kind);
-    let counter_held = current && modes.counter_watch;
     let automatic_suspended = !current || modes.automatic_suspended;
     let followups_blocked = state.delivery.action_owner.rules().blocks_new_offense();
     let reactions = menu.filter(|_| current);
@@ -196,8 +189,13 @@ fn snapshot_observation_policy(
         } else {
             (false, false)
         },
-        counter_config,
-        counter_held,
+        counter_config: None,
+        counter_held: false,
+        reflect_config: None,
+        reflect_targets: None,
+        reflect_allowed: false,
+        counter_allowed: false,
+        counter_aim_target: None,
         spacing_held,
         spacing_allowed: current && state.spacing_allowed(),
         oos_enabled: grabs_enabled,
@@ -227,17 +225,6 @@ fn snapshot_observation_policy(
         fair_pending: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Fair))
             && state.combat.kirby.fair_pending(),
         damage_geometry: state.survival.damage_geometry,
-        reflect_config,
-        reflect_targets: reflect_config.map(|_| state.combat.reflector.policy().targets()),
-        reflect_allowed: !automatic_suspended && state.delivery.action_owner.allows(Owner::Reflect),
-        counter_allowed: counter_held && state.delivery.action_owner.allows(Owner::Counter),
-        counter_aim_target: if counter_held && analysis_settings
-            .get(kirby_assist_core::config::fighter::COUNTER_AIM_AFTER_ACTIVATION) == 1.
-        {
-            state.combat.counter.policy().aim_target()
-        } else {
-            None
-        },
         self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
             || kirby_assist_core::assistance::out_of_shield::shielding(native_status),
     }
@@ -249,7 +236,7 @@ fn snapshot_observation_policy(
 pub(super) unsafe fn derive_automatic_flags(
     reads: &frame::FrameReads,
     object: *mut game::Object,
-    config: &Config,
+    _config: &Config,
     fighter_kind: i32,
     own: &NativeObservationBasics,
     policy: &ObservationPolicySnapshot,
@@ -265,7 +252,6 @@ pub(super) unsafe fn derive_automatic_flags(
         automatic_sequence_committed,
         up_b_receipt,
         analysis_settings,
-        automatic_limits,
         ..
     } = *policy;
     // Both acquisition and receipt tracking use the same scope. A held
@@ -297,13 +283,8 @@ pub(super) unsafe fn derive_automatic_flags(
             analysis_settings.get(kirby_assist_core::config::fighter::TRIP_FOLLOWUP) == 1.,
             fighter_kind,
         );
-    let fallback_grab_range = if oos_enabled && automatic_limits[1].is_none() {
-        let standing = if config.assist.fighter_kind == fighter_kind {
-            config.assist.fighter.grab.standing_range
-        } else {
-            0.
-        };
-        analysis_settings.live_auto_grab_range(fighter_kind, standing, reads.scale(object))
+    let fallback_grab_range = if oos_enabled {
+        kirby_assist_core::fighters::fighter_data::standing_reach(fighter_kind, reads.scale(object)).unwrap_or(0.)
     } else {
         0.
     };

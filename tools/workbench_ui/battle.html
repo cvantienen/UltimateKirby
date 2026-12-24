@@ -26,8 +26,7 @@
               <option value="size">Largest</option><option value="fighters">Fighter A–Z</option>
             </select></label>
             <label>Source<select id="archive-source">
-              <option value="">All sources</option><option value="switch1">Switch 1</option>
-              <option value="switch2">Switch 2</option><option value="local">Local</option>
+              <option value="">All sources</option><option value="local">Local</option>
             </select></label>
           </div>
           <label for="library" id="archive-count">Choose a recording</label>
@@ -44,13 +43,11 @@
         </section>
         <section>
           <h2>Live TCP telemetry</h2>
-          <p>Enable TCP telemetry on the game reader on a trusted LAN. Read-only, port 42420. Live view shows the latest sample. Recording saves every received packet on this Mac.</p>
+          <p>Enable TCP telemetry on the game reader on a trusted LAN. Read-only, port 42420. The inspector shows the latest sample; the canvas briefly buffers motion. Connect automatically records on this Mac. Disconnect to save and download.</p>
           <label>Switch private IPv4<input id="tcp-host" placeholder="192.168.1.10" /></label>
           <div class="controls"><button id="tcp-connect">Connect</button><button id="tcp-stop" disabled>Disconnect</button></div>
           <p id="tcp-status" role="status">Disconnected</p>
           <div class="controls">
-            <button id="record-start" disabled>Start recording</button>
-            <button id="record-stop" disabled>Stop recording</button>
             <button id="record-download" disabled>Download .kbtm</button>
           </div>
           <p id="record-status" role="status">Recordings stay in the Workbench state folder under battle-logs.</p>
@@ -130,6 +127,8 @@
             <label><input id="show-effects" type="checkbox" checked /> Combat cues</label>
             <label><input id="show-trails" type="checkbox" checked /> Trails</label>
             <label><input id="smooth-playback" type="checkbox" checked /> Smooth positions</label>
+            <label><input id="show-backdrop" type="checkbox" checked /> Decorative backdrop</label>
+            <label><input id="show-overlay" type="checkbox" checked /> Reported overlay</label>
           </fieldset>
           <div id="fighter-filters" class="controls" aria-label="Fighter visibility"></div>
           <div class="controls">

@@ -88,16 +88,28 @@ mod library {
         pub fn replace_fighter(&mut self, kind: i32, mut catalog: Catalog) {
             catalog.entries.retain(|entry| entry.fighter_kind == kind);
             catalog.tuning.retain(|fighter_kind, _| *fighter_kind == kind);
-            let mut replacement = Self::from_catalog(catalog);
-            if let Some(old) = self.fighters.remove(&kind) {
-                self.entries -= old.entries.len();
-            }
-            self.tuning.remove(&kind);
+            self.swap_fighter(kind, &mut Self::from_catalog(catalog));
+        }
+        /// Pack before entering the mapper fence and retire the old data after leaving it.
+        pub fn swap_fighter(&mut self, kind: i32, replacement: &mut Self) {
+            let old = self.fighters.remove(&kind);
+            let old_tuning = self.tuning.remove(&kind);
             if let Some(fighter) = replacement.fighters.remove(&kind) {
+                replacement.entries -= fighter.entries.len();
                 self.entries += fighter.entries.len();
                 self.fighters.insert(kind, fighter);
             }
-            self.tuning.extend(replacement.tuning);
+            if let Some(tuning) = replacement.tuning.remove(&kind) {
+                self.tuning.insert(kind, tuning);
+            }
+            if let Some(fighter) = old {
+                self.entries -= fighter.entries.len();
+                replacement.entries += fighter.entries.len();
+                replacement.fighters.insert(kind, fighter);
+            }
+            if let Some(tuning) = old_tuning {
+                replacement.tuning.insert(kind, tuning);
+            }
         }
         pub fn len(&self) -> usize {
             self.entries

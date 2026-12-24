@@ -146,7 +146,7 @@ fn panel_size_remains_independent_of_font_and_inside_screen() {
                 let size = v.panel_size(width, height);
                 assert!(size[0] >= previous[0] && size[1] >= previous[1]);
                 assert!(size[0] <= width && size[1] <= height);
-                assert_eq!(size, [(680.0 * width / 1280.0 * scale as f32 / 100.0).max(240.0_f32.min(width)).min(width), (560.0 * height / 720.0 * scale as f32 / 100.0).max(300.0_f32.min(height)).min(height)]);
+                assert_eq!(size, [(f32::from(v.width) * width / 1280.0 * scale as f32 / 100.0).max(240.0_f32.min(width)).min(width), (560.0 * height / 720.0 * scale as f32 / 100.0).max(300.0_f32.min(height)).min(height)]);
                 assert_eq!(v.font_size(height), (text_size as f32 * (height / 720.0).clamp(0.65, 3.0)).round().max(8.));
                 previous = size;
             }

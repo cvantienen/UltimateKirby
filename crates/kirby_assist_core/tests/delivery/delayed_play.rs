@@ -5,14 +5,13 @@ use crate::support;
 use kirby_assist_core::{
     fighters::{
         fighter_kinds,
-        fighter_tuning::Tuning,
-        game_and_watch as gw, kirby, lucina,
+        kirby,
         native_states::{
             situation::{AIR, GROUND},
             status,
         },
     },
-    assistance::{auto_spacing, counter, ledge_trump::LedgeTrump},
+    assistance::{auto_spacing, ledge_trump::LedgeTrump},
     shared::{
         native_input::{MAPPER_A, MAPPER_B},
         observations::gameplay::{GameplayContext, Opponent},
@@ -48,107 +47,9 @@ fn animation(frame: u8, status: i32) -> AnimationSample {
 }
 
 #[test]
-fn oil_panic_waits_for_delayed_turn_then_press_is_immediate_and_unique() {
-    let mut tuning = Tuning::default();
-    tuning.set("reflect_default", "true").unwrap();
-    let base = gw::Config::for_fighter(gw::GAMEWATCH, tuning).unwrap();
-    for link in links() {
-        let cfg = base.with_input_delay(link.delay).unwrap();
-        assert_eq!(cfg.with_input_delay(link.delay), Some(cfg));
-        let mut policy = gw::Reflector::new();
-        let mut pressed = false;
-        for (tick, frame) in link.polls() {
-            let facing = frame >= link.arrival();
-            let c = gw::Context {
-                kind: gw::GAMEWATCH,
-                situation: GROUND,
-                facing: if facing { -1. } else { 1. },
-                can_special: true,
-                gauge: 0.,
-                stopped: false,
-                animation: animation(frame, status::WAIT),
-            };
-            let shot = gw::Threat {
-                id: 2,
-                generation: 1,
-                direction: -1.,
-                in_frames: (cfg.horizon() - f32::from(frame)).max(0.),
-            };
-            let out = policy.sample(true, Some(cfg), c, Some(shot));
-            assert_eq!(
-                out.requested == MAPPER_B,
-                facing && !pressed,
-                "{link:?} frame {frame}"
-            );
-            if !facing {
-                assert_eq!(out.stick, Some([-0.6, 0.]), "{link:?} frame {frame}");
-            } else if !pressed {
-                policy.mapped(tick);
-                pressed = true;
-            }
-            policy.poll_receipt(tick);
-        }
-        assert!(pressed);
-    }
-}
-
-#[test]
-fn lucina_delayed_receipt_never_issues_a_second_special() {
-    for link in links() {
-        let mut cfg =
-            lucina::Config::for_fighter(fighter_kinds::LUCINA, Tuning::default()).unwrap();
-        cfg.input_delay = link.delay.into();
-        let mut policy = lucina::Counter::new();
-        for (tick, frame) in link.polls() {
-            let started = frame >= link.arrival();
-            let c = lucina::Context {
-                kind: fighter_kinds::LUCINA,
-                situation: GROUND,
-                recovery_input: false,
-                stopped: false,
-                can_special: !started,
-                animation: animation(
-                    frame,
-                    if started {
-                        status::SPECIAL_LW
-                    } else {
-                        status::WAIT
-                    },
-                ),
-            };
-            let attack = counter::Threat {
-                id: 2,
-                motion: 2,
-                status: status::ATTACK_AIR,
-                frame: frame.into(),
-                in_frames: (cfg.activation() - f32::from(frame)).max(0.),
-            };
-            let out = policy.sample(true, Some(cfg), c, Some(attack));
-            assert_eq!(
-                out.requested == MAPPER_B,
-                tick == 0,
-                "{link:?} frame {frame}"
-            );
-            if tick == 0 {
-                policy.mapped();
-            }
-            policy.poll_receipt(tick);
-            assert_eq!(
-                policy.awaiting_receipt(),
-                !started,
-                "{link:?} frame {frame}"
-            );
-            if started {
-                assert_eq!(policy.confirmed_target(), Some(2));
-            }
-        }
-    }
-}
-
-#[test]
 fn spacing_release_does_not_rearm_before_delivery_or_skip_first_legal_poke() {
     for link in links() {
-        let mut spacing = auto_spacing::Spacing::default();
+        let mut spacing = auto_spacing::Spacing::with_coverage(|_, _, _, _| Some([[0., 20.], [-1., 1.]]));
         let config = auto_spacing::Config {
             fighter_kind: fighter_kinds::LUCINA,
             ..Default::default()
@@ -427,9 +328,10 @@ fn stalled_clatter_and_guard_tail_only_advance_on_observed_progress() {
                 frame: frame.into(),
                 ..frozen
             };
-            let incoming = IncomingAssessment::PredictedStrike {
-                source: 2,
-                time: f32::from(link.delay) + 4.,
+            let incoming = IncomingAssessment::ObservedGeometry {
+                source: Some(2),
+                hit: true,
+                time: Some(f32::from(link.delay) + 4.),
             };
             let threat = frame == 0 && incoming.imminent(link.delay.into());
             assert_eq!(
@@ -475,7 +377,7 @@ fn delayed_grabs_block_competing_specials_but_never_block_safety() {
                 break;
             }
             assert_eq!(
-                control.select(true, &[intent(Owner::Reflect), intent(Owner::AutoReact)]),
+                control.select(true, &[intent(Owner::OptionRead), intent(Owner::AutoReact)]),
                 None
             );
             assert_eq!(
@@ -510,13 +412,10 @@ fn safety_preempts_every_owner_at_first_observation_and_releases_cleanly() {
         Turbo,
         Posture,
         OutOfShield,
-        Reflect,
-        Counter,
         Spacing,
     ] {
         for link in links() {
             let mut control = ActionOwnership::new();
-            control.set_counter_watch(true);
             for (_, frame) in link.polls() {
                 if frame < link.arrival() {
                     assert_eq!(control.select(true, &[intent(owner)]), Some(owner));
@@ -537,53 +436,3 @@ fn safety_preempts_every_owner_at_first_observation_and_releases_cleanly() {
         }
     }
 }
-
-#[test]
-fn rear_projectile_forecast_budgets_both_queued_reports_without_early_front_inputs() {
-    use kirby_assist_core::shared::observations::projectile_geometry::Hitbox;
-    let mut tuning = Tuning::default();
-    tuning.set("reflect_default", "true").unwrap();
-    let base = gw::Config::for_fighter(gw::GAMEWATCH, tuning).unwrap();
-    for delay in 1..=12 {
-        let cfg = base.with_input_delay(delay).unwrap();
-        let time = cfg.horizon() + f32::from(delay) - 0.25;
-        let predict = |facing, elapsed: f32| {
-            let point = [-(cfg.half_width + 1. + time - elapsed), 6., 0.];
-            let shot = Hitbox {
-                start: point,
-                end: point,
-                radius: 1.,
-                velocity: [1., 0.],
-            };
-            gw::predict(cfg, [0.; 3], [0.; 2], facing, 2, shot, true, false)
-        };
-        assert!(predict(-1., 0.).is_none());
-        let mut policy = gw::Reflector::new();
-        for frame in 0..=delay + 1 {
-            let turned = frame > delay;
-            let facing = if turned { -1. } else { 1. };
-            let context = gw::Context {
-                kind: gw::GAMEWATCH,
-                situation: GROUND,
-                facing,
-                can_special: true,
-                gauge: 0.,
-                stopped: false,
-                animation: animation(frame, status::WAIT),
-            };
-            let shot = predict(facing, frame.into());
-            let report = policy.sample(true, Some(cfg), context, shot);
-            if turned {
-                assert_eq!(report.requested, MAPPER_B);
-                assert!(shot.unwrap().in_frames >= cfg.startup + f32::from(delay));
-            } else {
-                assert_eq!(
-                    report.stick,
-                    Some([-0.6, 0.]),
-                    "delay {delay}, frame {frame}"
-                );
-            }
-        }
-    }
-}
-

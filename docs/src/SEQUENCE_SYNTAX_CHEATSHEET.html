@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequence syntax</title><style>*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#182c42;font:15px/1.6 system-ui,sans-serif}main{max-width:1500px;margin:28px auto;padding:28px;background:white;border:1px solid #d9e3ef;border-radius:16px}h1{font-size:30px;margin-top:0}h2{margin-top:32px;color:#174c68}h3{color:#235369}a{color:#006f87}code{background:#eaf2f6;border-radius:4px;padding:2px 5px;font:13px/1.6 ui-monospace,monospace}pre{background:#102a3c;color:#e7f5ff;padding:18px;overflow:auto;border-radius:10px}pre code{background:transparent;color:inherit;padding:0}table{width:100%;border-collapse:collapse;font-size:14px;margin:14px 0 26px}th{text-align:left;background:#123c52;color:white;padding:12px;vertical-align:top}td{border-bottom:1px solid #dbe6ed;padding:11px;vertical-align:top}tbody tr:nth-child(even){background:#f3f7fa}td:first-child{font-weight:600;min-width:165px}td code{overflow-wrap:anywhere}blockquote{border-left:4px solid #3b9aa4;margin-left:0;padding-left:16px;color:#43576b}.search{position:sticky;top:0;z-index:1;background:#edf2f7ed;backdrop-filter:blur(6px);padding:14px max(20px,calc((100vw - 1444px)/2));border-bottom:1px solid #c9d8e6;display:flex;align-items:center;gap:14px}input{width:min(700px,80vw);font:inherit;padding:10px 14px;border:1px solid #a6bece;border-radius:9px}.search span{font-size:13px;color:#38556c}tr[hidden]{display:none}@media(max-width:850px){main{padding:16px;margin:12px}table{display:block;overflow-x:auto}h1{font-size:24px}.search{padding:10px}td{min-width:180px}}@media print{body,main{background:white}main{border:0;padding:0;margin:0}.search{display:none}table{font-size:10px}td,th{padding:6px}pre{white-space:pre-wrap}h2{break-after:avoid}tr{break-inside:avoid}tr[hidden]{display:table-row}}</style></head><body><div class="search"><input id="query" type="search" aria-label="Filter reference rows" placeholder="Find a move, setting, syntax or example…"><span id="count"></span></div><main><h1>Sequence syntax</h1>
+<p>Recipes describe ordered controller inputs and checks. Use <a href="CONTROLS/#edit-and-save-a-recipe" data-source-href="CONTROLS.md#edit-and-save-a-recipe">Controls and editor</a> to author them in-game or edit the fighter TOML directly.</p>
+<pre><code class="language-toml">[kirby.neutral.practice_nair]
+name = &quot;Practice Nair&quot;
+start_delay = 0
+actions = &quot;short_hop:1, wait:5, neutral_air:4&quot;
+</code></pre>
+<p>Place fighter sections in <code>fighters/&lt;profile&gt;.toml</code> using the exact <a href="FIGHTERS/#roster" data-source-href="FIGHTERS.md#roster">profile ID</a>. Manual ledge rows are <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, and <code>drop</code>. Button rows are <code>x</code>, <code>y</code>, <code>l3</code>, <code>r3</code>, <code>dpad_up</code>, <code>dpad_down</code>, <code>dpad_left</code>, and <code>dpad_right</code>. Keep <code>actions</code> on one quoted line with comma-separated tokens. Use nonempty action tokens and keep <code>#</code> outside values.</p>
+<p>A press followed by the same held button is one continuous press unless a release separates them. For two distinct presses, use <code>press:a:1, wait:1, press:a:1</code>. Holds spend native progress and they do not encode move startup or recovery.</p>
+<h2>Sequence properties</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Accepted values / default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>Optional TOML string, 1–64 UTF-8 bytes</td>
+<td>Menu label; avoid control characters and <code>#</code></td>
+</tr>
+<tr>
+<td><code>start_delay</code></td>
+<td><strong>Required</strong> for action recipes/templates; integer 0–3600</td>
+<td>Explicit initial delay; 0 begins immediately</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>Required TOML string of comma-separated actions</td>
+<td>At most <strong>32 expanded actions</strong>; some actions expand into several steps</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td><code>true</code> / <code>false</code>; false</td>
+<td>Startup choice; at most one true per fighter/slot</td>
+</tr>
+<tr>
+<td><code>timeout</code></td>
+<td>Integer 1–3600; 3600</td>
+<td>Total native-progress sequence timeout</td>
+</tr>
+<tr>
+<td><code>spatial_timeout</code></td>
+<td>Integer 1–3600; 60</td>
+<td>Timeout for supported spatial/range steps</td>
+</tr>
+<tr>
+<td><code>ground_only</code></td>
+<td><code>true</code> / <code>false</code>; false</td>
+<td>Stop when airborne; automatic direct Up-B has its existing tracking exception</td>
+</tr>
+<tr>
+<td><code>while_held</code></td>
+<td><code>true</code> / <code>false</code>; false</td>
+<td>Supported held-button playback; Auto-react responses are one committed execution</td>
+</tr>
+<tr>
+<td><code>reaction</code></td>
+<td><code>EVENT:MAX_X:MAX_Y</code> for a supported event. Omit for a manual recipe</td>
+<td>Observation trigger and distance limits</td>
+</tr>
+<tr>
+<td><code>builtin</code></td>
+<td>See button assignments below</td>
+<td>Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay</td>
+</tr>
+<tr>
+<td><code>mode</code>, <code>activation</code></td>
+<td>Compatibility metadata</td>
+<td>Use current button built-ins or authored actions</td>
+</tr>
+</tbody>
+</table>
+<h2>Parameters</h2>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Meaning / valid values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>F</code></td>
+<td>Input-hold duration, normally integer 1–255. It is not move startup, recovery or guaranteed animation duration</td>
+</tr>
+<tr>
+<td><code>WAIT</code></td>
+<td>Integer 0–255; 0 checks immediately, positive values explicitly wait for a condition</td>
+</tr>
+<tr>
+<td><code>X</code>, <code>Y</code> / <code>LX</code>, <code>LY</code></td>
+<td>Left-stick axes −1 through 1; Y positive = up</td>
+</tr>
+<tr>
+<td><code>RX</code>, <code>RY</code></td>
+<td>Right-stick axes −1 through 1</td>
+</tr>
+<tr>
+<td><code>S</code></td>
+<td>Stick strength, not a native speed change. Decimal <code>0.5</code> or percentage <code>50%</code>; each action's bounds are listed below</td>
+</tr>
+<tr>
+<td><code>UNITS</code>, <code>GAP</code>, <code>OFFSET</code></td>
+<td>Game-world distances, not frames or pixels</td>
+</tr>
+<tr>
+<td><code>DIR</code></td>
+<td><code>opponent</code>, <code>away_from_opponent</code>, <code>facing</code>, <code>backward</code>, <code>ledge</code>, <code>inward</code>, <code>outward</code>, <code>saved_ledge</code>, <code>away_from_ledge</code></td>
+</tr>
+<tr>
+<td><code>REF</code></td>
+<td><code>screen</code>, <code>facing</code>, <code>opponent</code>; changes horizontal reference only</td>
+</tr>
+<tr>
+<td><code>BUTTONS</code></td>
+<td><code>none</code> for no buttons, or <code>a</code>, <code>b</code>, <code>x</code>, <code>y</code>, <code>l</code>, <code>r</code>, <code>zl</code>, <code>zr</code>; combine with <code>+</code>, e.g. <code>a+x</code></td>
+</tr>
+</tbody>
+</table>
+<h2>Literal inputs</h2>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Example</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>press:BUTTONS[:F]</code></td>
+<td><code>actions = "press:a+x:4"</code></td>
+<td>Buttons with neutral stick; default F=1</td>
+</tr>
+<tr>
+<td><code>a[:F]</code>, <code>b[:F]</code>, <code>x[:F]</code>, <code>y[:F]</code>, <code>l[:F]</code>, <code>r[:F]</code>, <code>zl[:F]</code>, <code>zr[:F]</code></td>
+<td><code>actions = "zr:4"</code></td>
+<td>Individual canonical button; default F=1</td>
+</tr>
+<tr>
+<td><code>input:BUTTONS:X:Y:F</code></td>
+<td><code>actions = "input:r:0:0:4"</code></td>
+<td>Absolute screen-relative left stick</td>
+</tr>
+<tr>
+<td><code>facing_input:BUTTONS:X:Y:F</code></td>
+<td><code>actions = "facing_input:a:1:0:4"</code></td>
+<td>X relative to facing at step entry</td>
+</tr>
+<tr>
+<td><code>opponent_input:BUTTONS:X:Y:F</code></td>
+<td><code>actions = "opponent_input:a:1:0:4"</code></td>
+<td>X relative to current target side at entry; needs a fresh target</td>
+</tr>
+<tr>
+<td><code>controller_input:BUTTONS:LX:LY:RX:RY:F[:LEFT_REF[:RIGHT_REF]]</code></td>
+<td><code>actions = "controller_input:a+b:0.5:0:-1:0:4:opponent:facing"</code></td>
+<td>Both sticks plus buttons; omitted references are <code>screen</code></td>
+</tr>
+<tr>
+<td><code>stick:X:Y:F</code></td>
+<td><code>actions = "stick:-0.5:0:4"</code></td>
+<td>Left stick only, absolute screen direction</td>
+</tr>
+<tr>
+<td><code>cstick:X:Y:F</code></td>
+<td><code>actions = "cstick:0:1:4"</code></td>
+<td>Right-stick input</td>
+</tr>
+<tr>
+<td><code>tap:BUTTONS:X:Y:HOLD:GAP:TOTAL</code></td>
+<td><code>actions = "tap:a:0:0:1:2:12"</code></td>
+<td>Repeated pulses; HOLD/GAP 1–255, TOTAL 1–3600</td>
+</tr>
+<tr>
+<td><code>wait[:F]</code></td>
+<td><code>actions = "wait:4"</code></td>
+<td>Neutral/released sequence input; default 1; 0 is accepted as an immediate step</td>
+</tr>
+<tr>
+<td><code>hold_until_manual:BUTTONS:X:Y</code></td>
+<td><code>actions = "hold_until_manual:a:0:0"</code></td>
+<td>Nonempty held buttons until manual takeover; no F parameter</td>
+</tr>
+<tr>
+<td><code>facing_hold_until_manual:BUTTONS:X:Y</code></td>
+<td><code>actions = "facing_hold_until_manual:a:1:0"</code></td>
+<td>Same, with facing-relative X</td>
+</tr>
+<tr>
+<td><code>shield_until_manual</code></td>
+<td><code>actions = "shield_until_manual"</code></td>
+<td>Grounded shield until manual takeover</td>
+</tr>
+<tr>
+<td><code>shield_until_block:F</code></td>
+<td><code>actions = "shield_until_block:90"</code></td>
+<td>Hold shield for the hit/block handoff, bounded by F</td>
+</tr>
+</tbody>
+</table>
+<p>Left and right stick horizontal references are independent. A zero-frame literal shield hold in compatibility input uses its existing until-manual behavior. Use the named <code>shield_until_manual</code> action for a new recipe.</p>
+<h2>Attacks, jumps, and dodges</h2>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Example</th>
+<th>Input / restriction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>jab</code></td>
+<td><code>actions = "jab:4"</code></td>
+<td>Neutral A</td>
+</tr>
+<tr>
+<td><code>forward_tilt</code></td>
+<td><code>actions = "forward_tilt:4"</code></td>
+<td>A with 0.6 forward stick before S scaling</td>
+</tr>
+<tr>
+<td><code>up_tilt</code></td>
+<td><code>actions = "up_tilt:4"</code></td>
+<td>A with 0.6 up stick</td>
+</tr>
+<tr>
+<td><code>down_tilt</code></td>
+<td><code>actions = "down_tilt:4"</code></td>
+<td>A with 0.6 down stick</td>
+</tr>
+<tr>
+<td><code>forward_smash</code></td>
+<td><code>actions = "forward_smash:4"</code></td>
+<td>A with full forward stick</td>
+</tr>
+<tr>
+<td><code>up_smash</code></td>
+<td><code>actions = "up_smash:4"</code></td>
+<td>A with full up stick</td>
+</tr>
+<tr>
+<td><code>down_smash</code></td>
+<td><code>actions = "down_smash:4"</code></td>
+<td>A with full down stick</td>
+</tr>
+<tr>
+<td><code>neutral_air</code></td>
+<td><code>actions = "neutral_air:4"</code></td>
+<td>Neutral A; requires appropriate airborne state for Nair</td>
+</tr>
+<tr>
+<td><code>forward_air</code></td>
+<td><code>actions = "forward_air:4"</code></td>
+<td>Forward A</td>
+</tr>
+<tr>
+<td><code>back_air</code></td>
+<td><code>actions = "back_air:4"</code></td>
+<td>Backward A</td>
+</tr>
+<tr>
+<td><code>up_air</code></td>
+<td><code>actions = "up_air:4"</code></td>
+<td>Up A</td>
+</tr>
+<tr>
+<td><code>down_air</code></td>
+<td><code>actions = "down_air:4"</code></td>
+<td>Down A</td>
+</tr>
+<tr>
+<td><code>neutral_special</code></td>
+<td><code>actions = "neutral_special:4"</code></td>
+<td>Neutral B</td>
+</tr>
+<tr>
+<td><code>side_special</code></td>
+<td><code>actions = "side_special:4"</code></td>
+<td>Forward B</td>
+</tr>
+<tr>
+<td><code>up_special</code></td>
+<td><code>actions = "up_special:4"</code></td>
+<td>Up B; native character/state determines the special</td>
+</tr>
+<tr>
+<td><code>down_special</code></td>
+<td><code>actions = "down_special:4"</code></td>
+<td>Down B</td>
+</tr>
+<tr>
+<td><code>short_hop</code></td>
+<td><code>actions = "short_hop:1"</code></td>
+<td>X pulse; actual jump height depends on native input duration/state</td>
+</tr>
+<tr>
+<td><code>full_hop</code></td>
+<td><code>actions = "full_hop:4"</code></td>
+<td>Explicit F is required; the name alone is invalid</td>
+</tr>
+<tr>
+<td><code>shield</code></td>
+<td><code>actions = "shield:4"</code></td>
+<td>ZR</td>
+</tr>
+<tr>
+<td><code>dash</code></td>
+<td><code>actions = "dash:1"</code></td>
+<td>Full forward stick, no attack</td>
+</tr>
+<tr>
+<td><code>crouch</code></td>
+<td><code>actions = "crouch:4"</code></td>
+<td>Down stick; fast-fall requires native aerial eligibility</td>
+</tr>
+<tr>
+<td><code>roll_forward</code></td>
+<td><code>actions = "roll_forward:4"</code></td>
+<td>Shield + forward stick</td>
+</tr>
+<tr>
+<td><code>roll_backward</code></td>
+<td><code>actions = "roll_backward:4"</code></td>
+<td>Shield + backward stick</td>
+</tr>
+<tr>
+<td><code>spot_dodge</code></td>
+<td><code>actions = "spot_dodge:4"</code></td>
+<td>Shield + down stick</td>
+</tr>
+<tr>
+<td><code>air_dodge</code></td>
+<td><code>actions = "air_dodge:4"</code></td>
+<td>Neutral shield input; requires appropriate airborne state</td>
+</tr>
+<tr>
+<td><code>dash_attack:DASH_F[:ATTACK_F]</code></td>
+<td><code>actions = "dash_attack:1:4"</code></td>
+<td>Two expanded steps: dash then forward A; default durations 1 / 1</td>
+</tr>
+<tr>
+<td><code>short_hop_neutral_air</code>, <code>short_hop_forward_air</code>, <code>short_hop_back_air</code>, <code>short_hop_up_air</code>, <code>short_hop_down_air</code></td>
+<td><code>actions = "short_hop_back_air:4"</code></td>
+<td>Simultaneous X + directional A, not a separate delayed aerial</td>
+</tr>
+<tr>
+<td><code>turnaround_ACTION</code></td>
+<td><code>actions = "turnaround_short_hop_neutral_air:4"</code></td>
+<td>Prepends <code>face:backward</code> to a supported shortcut; consumes another expanded step</td>
+</tr>
+</tbody>
+</table>
+<h2>Facing, movement, and range</h2>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Example</th>
+<th>Limits / behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>face:DIR</code></td>
+<td><code>actions = "face:away_from_opponent"</code></td>
+<td>Instant if already facing correctly; otherwise inputs a turn until facing matches or spatial timeout</td>
+</tr>
+<tr>
+<td><code>walk:DIR:UNITS:S[:GAP]</code></td>
+<td><code>actions = "walk:opponent:8:50%:1"</code></td>
+<td>UNITS 0–100; S 0.1–0.95; optional GAP 0–60 only with <code>opponent</code></td>
+</tr>
+<tr>
+<td><code>run:DIR:UNITS</code></td>
+<td><code>actions = "run:opponent:8"</code></td>
+<td>UNITS 0–100; distance completion, not a frame count</td>
+</tr>
+<tr>
+<td><code>drift:DIR:S:F</code></td>
+<td><code>actions = "drift:opponent:1:69"</code></td>
+<td>S 0–1; timed horizontal stick, not a distance target</td>
+</tr>
+<tr>
+<td><code>walk_to_opponent:S:F:GAP</code></td>
+<td><code>actions = "walk_to_opponent:50%:30:10"</code></td>
+<td>S 0.1–0.95; GAP 0–60; stops on reaching the gap or duration</td>
+</tr>
+<tr>
+<td><code>drift_to_opponent:S:F:GAP</code></td>
+<td><code>actions = "drift_to_opponent:0.5:12:3"</code></td>
+<td>Air approach; S 0.1–1; GAP 0–60</td>
+</tr>
+<tr>
+<td><code>chase_if_far:GAP:S:F</code></td>
+<td><code>actions = "chase_if_far:10:1:14"</code></td>
+<td>GAP 0–100, S 0–1; skip if already near, otherwise timed chase</td>
+</tr>
+<tr>
+<td><code>run_to_ledge:OFFSET:S[:TOLERANCE[:BRAKE[:MAX_F]]]</code></td>
+<td><code>actions = "run_to_ledge:15:1:1:6:180"</code></td>
+<td>OFFSET 0–200 inward; S 0.3–1; tolerance 0–20 (default 1); brake 0–100 (default 6); MAX_F 1–3600 (default 180)</td>
+</tr>
+<tr>
+<td><code>range:ignore</code></td>
+<td><code>actions = "range:ignore, press:r:4"</code></td>
+<td>No distance restriction</td>
+</tr>
+<tr>
+<td><code>range:N</code></td>
+<td><code>actions = "range:12, press:r:4"</code></td>
+<td>N 0–60 horizontal units; can wait up to spatial timeout</td>
+</tr>
+<tr>
+<td><code>range:fighter_range</code></td>
+<td><code>actions = "range:fighter_range, press:r:4"</code></td>
+<td>Can wait for this fighter's configured standing grab reach</td>
+</tr>
+<tr>
+<td><code>range:fighter_range_instant</code></td>
+<td><code>actions = "range:fighter_range_instant, press:r:4"</code></td>
+<td>Fresh target required; cancel immediately if outside standing reach</td>
+</tr>
+<tr>
+<td><code>grab</code> / <code>grab:ignore</code></td>
+<td><code>actions = "grab"</code></td>
+<td>One-frame R input, no range check</td>
+</tr>
+<tr>
+<td><code>grab:N</code></td>
+<td><code>actions = "grab:12"</code></td>
+<td>Waiting horizontal range check (0–60), then one-frame R</td>
+</tr>
+<tr>
+<td><code>grab:fighter_range</code></td>
+<td><code>actions = "grab:fighter_range"</code></td>
+<td>Waiting fighter-range check, then one-frame R</td>
+</tr>
+<tr>
+<td><code>grab:fighter_range_instant</code></td>
+<td><code>actions = "grab:fighter_range_instant"</code></td>
+<td>Immediate fighter-range check, then one-frame R</td>
+</tr>
+</tbody>
+</table>
+<h2>Conditions and waits</h2>
+<table>
+<thead>
+<tr>
+<th>Syntax</th>
+<th>Example</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check:CONDITION[:WAIT]</code></td>
+<td><code>actions = "check:enemy_in_front:0, press:r:4"</code></td>
+<td>Boolean condition; WAIT omitted = 0</td>
+</tr>
+<tr>
+<td><code>check:enemy_within:DISTANCE[:WAIT]</code></td>
+<td><code>actions = "check:enemy_within:20:0, press:r:4"</code></td>
+<td>Horizontal separation at most DISTANCE, 0–100</td>
+</tr>
+<tr>
+<td><code>check:enemy_outside:DISTANCE[:WAIT]</code></td>
+<td><code>actions = "check:enemy_outside:20:0, shield:4"</code></td>
+<td>Horizontal separation at least DISTANCE; 0–100 (inclusive)</td>
+</tr>
+<tr>
+<td><code>enemy_y_within</code> / <code>enemy_y_outside</code></td>
+<td><code>actions = "check:enemy_y_within:12:0, shield:4"</code></td>
+<td>Absolute vertical gap at most / at least the threshold</td>
+</tr>
+<tr>
+<td><code>enemy_next_x_within</code> / <code>enemy_next_x_outside</code></td>
+<td><code>actions = "check:enemy_next_x_outside:10:0, shield:4"</code></td>
+<td>Absolute horizontal gap after one frame of relative motion, including crossovers</td>
+</tr>
+</tbody>
+</table>
+<p>Boolean conditions are <code>self_grounded</code>, <code>self_airborne</code>, <code>enemy_grounded</code>, <code>enemy_airborne</code>, <code>enemy_shielding</code>, <code>enemy_not_shielding</code>, <code>enemy_in_front</code>, and <code>enemy_behind</code>. A failed immediate check cancels the remaining tape. A positive wait spends up to the specified native frames.</p>
+<h2>Facing branches</h2>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>if_facing_opponent</code></td>
+<td>Execute the block when facing the observed opponent</td>
+</tr>
+<tr>
+<td><code>if_back_to_opponent</code></td>
+<td>Execute the block when facing away from the opponent</td>
+</tr>
+<tr>
+<td><code>if_facing_ledge</code></td>
+<td>Execute when facing the saved ledge at sequence start; needs a ledge anchor</td>
+</tr>
+<tr>
+<td><code>if_back_to_ledge</code></td>
+<td>Execute when facing away from the saved ledge at sequence start</td>
+</tr>
+<tr>
+<td><code>else_facing</code></td>
+<td>Optional opposite branch; at most one per block</td>
+</tr>
+<tr>
+<td><code>end_facing</code></td>
+<td>Required closing token</td>
+</tr>
+</tbody>
+</table>
+<p>Use one optional else per block. Blocks cannot nest. Branches choose inputs without turning the fighter. Use <code>face:DIR</code> for an explicit turn.</p>
+<pre><code class="language-toml">actions = &quot;if_facing_opponent, press:r:4, else_facing, up_special:4, end_facing&quot;
+</code></pre>
+<h2>Reaction recipes</h2>
+<p>Add <code>reaction = "EVENT:MAX_X:MAX_Y"</code> to associate one tape with a supported automatic event. See <a href="ASSISTS/#reaction-rules" data-source-href="ASSISTS.md#reaction-rules">reaction rules</a> for the six events and their admission. Omit <code>reaction</code> for manual choices.</p>
+<pre><code class="language-toml">[bowser.auto_react.practice_reaction]
+name = &quot;Practice roll response&quot;
+start_delay = 0
+reaction = &quot;auto_roll:40:12&quot;
+actions = &quot;up_special:4, drift:opponent:1:69&quot;
+</code></pre>
+<p>The editor exposes the selected event's maximum X distance, height, and response tape. Legacy priority, side, minimum-range, and long-form reaction fields are rejected.</p>
+<h2>Button assignments and templates</h2>
+<pre><code class="language-toml">[yoshi.x.practice_hop]
+name = &quot;Short hop&quot;
+start_delay = 0
+actions = &quot;short_hop:1&quot;
+default = true
+</code></pre>
+<p>A button recipe can set <code>while_held = true</code> to repeat its tape. For a built-in, use <code>builtin = "normal"</code>, <code>"ledge_trump"</code>, or <code>"l_mode_swap"</code>. Default uses stable ID <code>__normal_button</code>. Omit actions and active reaction/loop settings from a built-in entry. Older <code>ledge_assist</code> and <code>turbo_teabag</code> entries still load. <code>counter_hold</code> and <code>counter_toggle</code> are retired and inert. A manual <code>actions = "down_special:4"</code> recipe still works. <a href="CONTROLS/#controller-layouts" data-source-href="CONTROLS.md#controller-layouts">Controls</a></p>
+<p>Put generic recipe starters in optional <code>templates.toml</code>. Use <strong>Actions → Use sequence or template</strong> to apply one to a fighter. Templates can hold timings, actions and <code>ground_only</code>. Keep default, mode, built-in, active reaction, and held-loop out of a template.</p>
+<pre><code class="language-toml">[template.quick_shield]
+name = &quot;Four-frame shield&quot;
+start_delay = 0
+actions = &quot;shield:4&quot;
+</code></pre>
+<h2>Migrating older recipes</h2>
+<p>Use independent TOML files. The workbench import page, <code>--import-file</code>, and Rust <code>legacy_to_toml</code> and <code>toml_to_legacy</code> converters have been removed. Back up older files and move only template tables into <code>templates.toml</code> and fighter tables into <code>fighters/&lt;profile&gt;.toml</code>. Shared settings and menu preferences are retired. Quote action strings. The CLI check does not rewrite files.</p>
+<p>Use <code>name</code> instead of <code>label</code>. Replace <code>neutral_getup</code>, <code>jump_getup</code>, <code>roll_getup</code>, <code>getup_attack</code>, <code>ledge_drop</code>, <code>button_x</code> and <code>button_y</code> with <code>neutral</code>, <code>jump</code>, <code>roll</code>, <code>attack</code>, <code>drop</code>, <code>x</code> and <code>y</code>. Use the lowercase tokens above; do not append unit or frame words.</p>
+<table>
+<thead>
+<tr>
+<th>Retired syntax</th>
+<th>Replacement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hold</code>, <code>release</code>, <code>require</code>, <code>drift_for</code></td>
+<td><code>press</code>, <code>wait</code>, <code>check</code>, <code>drift</code></td>
+</tr>
+<tr>
+<td><code>wait_3_frames</code>, <code>face_opponent</code></td>
+<td><code>wait:3</code>, <code>face:opponent</code></td>
+</tr>
+<tr>
+<td><code>enemy</code>, <code>toward</code>, <code>towards</code> and their opponent variants; <code>away</code>, <code>away_from_enemy</code></td>
+<td><code>opponent</code>; <code>away_from_opponent</code></td>
+</tr>
+<tr>
+<td><code>forward</code>, <code>back</code>, <code>toward_saved_ledge</code>, <code>away_from_saved_ledge</code></td>
+<td><code>facing</code>, <code>backward</code>, <code>saved_ledge</code>, <code>away_from_ledge</code></td>
+</tr>
+<tr>
+<td><code>nair</code>, <code>fair</code>, <code>bair</code>, <code>uair</code>, <code>dair</code> and <code>_aerial</code> forms</td>
+<td><code>neutral_air</code>, <code>forward_air</code>, <code>back_air</code>, <code>up_air</code>, <code>down_air</code>, including after <code>short_hop_</code></td>
+</tr>
+<tr>
+<td><code>jump</code>, <code>shorthop</code>, <code>fullhop</code>, <code>turn_around_</code>, <code>dashattack</code>, <code>fast_fall</code></td>
+<td><code>short_hop</code>, <code>short_hop</code>, <code>full_hop</code>, <code>turnaround_</code>, <code>dash_attack</code>, <code>crouch</code></td>
+</tr>
+<tr>
+<td><code>attack</code>, abbreviated tilts and smashes</td>
+<td><code>jab</code>, full names such as <code>forward_tilt</code> and <code>down_smash</code></td>
+</tr>
+<tr>
+<td><code>special</code>, <code>neutral_b</code>, <code>side_b</code>, <code>up_b</code>, <code>down_b</code>, <code>final_cutter</code>, <code>stone</code></td>
+<td><code>neutral_special</code>, <code>side_special</code>, <code>up_special</code> or <code>down_special</code> as appropriate</td>
+</tr>
+<tr>
+<td>Button names <code>attack</code>, <code>special</code>, <code>jump</code>, <code>grab</code>, <code>shield</code>, <code>0</code></td>
+<td><code>a</code>, <code>b</code>, <code>x</code>, <code>r</code>, <code>zr</code>, <code>none</code></td>
+</tr>
+<tr>
+<td><code>grab_no_range_check</code>, <code>grab:unverified</code>, <code>grab_range_verified</code>, <code>grab:verified</code></td>
+<td><code>grab:ignore</code> or <code>grab:fighter_range</code></td>
+</tr>
+</tbody>
+</table>
+<p>The reaction tokens are <code>off</code>, <code>auto_roll</code>, <code>auto_spot_dodge</code>, <code>auto_air_dodge</code>, <code>auto_shield_grab</code>, <code>auto_grab_dodged</code>, <code>auto_shield_backup</code>. Omit <code>reaction</code> for a manual entry, or use <code>reaction = "off:30:12"</code>. Every explicit reaction value requires an event and horizontal and vertical limits, including <code>off</code>. See <a href="ASSISTS/#reaction-rules" data-source-href="ASSISTS.md#reaction-rules">reaction rules</a>.</p>
+<h2>Fighter setting bounds</h2>
+<p>Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Legacy <code>counter_*</code> and <code>reflect_*</code> settings still parse but have no effect. Check <a href="SETTINGS_REFERENCE/#fighter-overrides" data-source-href="SETTINGS_REFERENCE.md#fighter-overrides">settings</a> for defaults and selector numbers.</p>
+<table>
+<thead>
+<tr>
+<th>Fighter key</th>
+<th>Accepted range</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>grab_range</code></td>
+<td>1–60</td>
+<td>Grab reach estimate</td>
+</tr>
+<tr>
+<td><code>grab_dodge_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Grab avoidance at startup</td>
+</tr>
+<tr>
+<td><code>out_of_shield_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Out of Shield at startup</td>
+</tr>
+<tr>
+<td><code>grab_dodge_lookahead</code></td>
+<td>1–8</td>
+<td>Grab dodge forecast frames</td>
+</tr>
+<tr>
+<td><code>shield_warning_x</code></td>
+<td>0–100</td>
+<td>Shield — horizontal warning gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_warning_y</code></td>
+<td>0–100</td>
+<td>Shield — vertical warning gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_body_half_width</code></td>
+<td>0–40</td>
+<td>Shield — body half-width</td>
+</tr>
+<tr>
+<td><code>shield_body_height</code></td>
+<td>0–60</td>
+<td>Shield — body height</td>
+</tr>
+<tr>
+<td><code>shield_body_half_depth</code></td>
+<td>0–40</td>
+<td>Shield — body half-depth</td>
+</tr>
+<tr>
+<td><code>shield_forecast</code></td>
+<td>0–10</td>
+<td>Shield — forecast frames</td>
+</tr>
+<tr>
+<td><code>shield_hold</code></td>
+<td>0–20</td>
+<td>Shield — release-tail frames</td>
+</tr>
+<tr>
+<td><code>grab_dodge_padding</code></td>
+<td>0–30</td>
+<td>Grab dodge — body padding</td>
+</tr>
+<tr>
+<td><code>grab_dodge_height</code></td>
+<td>0–60</td>
+<td>Grab dodge — height tolerance</td>
+</tr>
+<tr>
+<td><code>tech_half_width</code></td>
+<td>0–30</td>
+<td>Tech probes — half-width</td>
+</tr>
+<tr>
+<td><code>tech_floor_origin</code></td>
+<td>0–40</td>
+<td>Tech probes — floor origin Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_low</code></td>
+<td>0–40</td>
+<td>Tech probes — low wall Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_mid</code></td>
+<td>0–40</td>
+<td>Tech probes — middle wall Y</td>
+</tr>
+<tr>
+<td><code>tech_wall_high</code></td>
+<td>0–60</td>
+<td>Tech probes — high wall Y</td>
+</tr>
+<tr>
+<td><code>tech_ceiling_origin</code></td>
+<td>0–60</td>
+<td>Tech probes — ceiling origin Y</td>
+</tr>
+<tr>
+<td><code>tech_floor_padding</code></td>
+<td>0–15</td>
+<td>Tech probes — floor extra reach</td>
+</tr>
+<tr>
+<td><code>tech_ceiling_padding</code></td>
+<td>0–15</td>
+<td>Tech probes — ceiling extra reach</td>
+</tr>
+<tr>
+<td><code>crouch_range</code></td>
+<td>0–150</td>
+<td>Idle crouch — horizontal opponent gap (units)</td>
+</tr>
+<tr>
+<td><code>crouch_height</code></td>
+<td>0–100</td>
+<td>Idle crouch — vertical opponent gap (units)</td>
+</tr>
+<tr>
+<td><code>shield_scan_y</code></td>
+<td>1–300</td>
+<td>Shield — recovery depth below you (units)</td>
+</tr>
+<tr>
+<td><code>auto_grab_close_range</code></td>
+<td>0–150</td>
+<td>Shield grab — fallback range</td>
+</tr>
+<tr>
+<td><code>tilt_turn_down</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — down</td>
+</tr>
+<tr>
+<td><code>tilt_turn_forward</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — forward</td>
+</tr>
+<tr>
+<td><code>tilt_turn_up</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Tilt face — up</td>
+</tr>
+<tr>
+<td><code>auto_di_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto DI (experimental)</td>
+</tr>
+<tr>
+<td><code>auto_sdi_default</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Auto SDI (experimental)</td>
+</tr>
+<tr>
+<td><code>auto_spacing_engagement_range</code></td>
+<td>0–150</td>
+<td>Spacing — estimated attack reach (units)</td>
+</tr>
+<tr>
+<td><code>trip_followup</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Kirby: confirmed trip follow-up</td>
+</tr>
+<tr>
+<td><code>fair_followup</code></td>
+<td><code>true</code> / <code>false</code></td>
+<td>Kirby: first-hit forward air follow-up</td>
+</tr>
+<tr>
+<td><code>auto_spacing_engagement_height</code></td>
+<td>0–100</td>
+<td>Spacing — estimated cross-axis coverage (units)</td>
+</tr>
+<tr>
+<td><code>auto_spacing_poke</code></td>
+<td>0–3</td>
+<td>Spacing — ground attack</td>
+</tr>
+<tr>
+<td><code>auto_spacing_aerial</code></td>
+<td>0–5</td>
+<td>Spacing — air attack</td>
+</tr>
+</tbody>
+</table>
+<h2>Validate a file</h2>
+<pre><code class="language-sh">python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist/fighters/bowser.toml
+python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
+</code></pre>
+<p>The first checks one fighter. The second checks optional templates and the fighter catalog with the same parser. Use <a href="SETTINGS_REFERENCE/" data-source-href="SETTINGS_REFERENCE.md">Settings</a> for fighter overrides and runtime appearance controls.</p></main><script>const input=document.getElementById('query'),rows=[...document.querySelectorAll('tbody tr')],count=document.getElementById('count');function filter(){const terms=input.value.toLowerCase().trim().split(/\s+/).filter(Boolean);let visible=0;for(const row of rows){const text=row.textContent.toLowerCase();row.hidden=!terms.every(term=>text.includes(term));if(!row.hidden)visible++;}count.textContent=visible+' / '+rows.length+' rows';}input.addEventListener('input',filter);filter();
+if (window.location.protocol === 'file:') {
+  for (const link of document.querySelectorAll('[data-source-href]')) {
+    link.href = link.dataset.sourceHref;
+  }
+}
+</script></body></html>

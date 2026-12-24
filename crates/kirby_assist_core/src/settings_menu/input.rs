@@ -530,7 +530,6 @@ impl MenuSelection {
         if !self.tuning_visible(i) { return; }
         use crate::config::fighter::Tuning;
         let (lo, hi, step) = Tuning::bounds(i);
-        let lo = if Tuning::body_dimension(i) { step } else { lo };
         let value = self.resolved_tuning_value(i);
         self.tuning.0[i] = Some((value + if increase { step } else { -step }).clamp(lo, hi));
         self.tuning_edited();

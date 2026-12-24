@@ -1,14 +1,13 @@
 //! Dormant fighter definitions are compact; only a requested identity expands.
-use kirby_assist_core::assistance::reaction_rules::{Candidate, Resolved};
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use kirby_assist_core::fighters::{fighter_profiles::presets::PresetSlot, fighter_tuning::Tuning};
 use kirby_assist_core::sequence_config::{Catalog, MAX_ACTIONS, SequenceLibrary, layout, persist};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 
 #[test]
 fn whole_roster_round_trips_one_fighter_at_a_time_without_static_menu_publication() {
-    let source = include_str!("../fixtures/legacy_sequences.txt");
     let profiles = FighterProfiles::default();
-    let catalog = Catalog::parse(source).unwrap();
+    let catalog = crate::support::roster_catalog();
     let library = SequenceLibrary::from_catalog(catalog.clone());
     assert_eq!(library.len(), catalog.len());
     assert_eq!(library.templates, catalog.templates);
@@ -77,12 +76,12 @@ fn test_prefixed_ids_and_test_names_remain_available_in_library_and_menus() {
 
 #[test]
 fn compact_storage_preserves_all_timing_binding_and_reaction_fields() {
-    let source="[template.held]\nname=Generic press\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nauto_spacing_engagement_range=30\n[bowser.settings]\nauto_spacing_engagement_range=40\n";
+    let source=&format!("[template.held]\nname=Generic press\nstart_delay=3\nactions=hold_until_manual:a:0:0\n[kirby.x.track]\nname=Custom\nstart_delay=4\ntimeout=99\nspatial_timeout=13\nground_only=true\nwhile_held=true\nactions=controller_input:a:0.2:0.6:1:0:4:opponent:facing,wait:2\n[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[kirby.y.normal]\nbuiltin=normal\ndefault=true\n[kirby.dpad_up.mode]\nmode=ledge_trap\nactivation=toggle\n[kirby.settings]\nauto_spacing_poke=1\n[{FIXTURE_NAME}.settings]\nauto_spacing_poke=2\n");
     let catalog = Catalog::parse(source).unwrap();
     let library = SequenceLibrary::from_catalog(catalog.clone());
     for kind in [
         kirby_assist_core::fighters::fighter_kinds::KIRBY,
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        FIXTURE_KIND,
     ] {
         let active = library.for_fighter(kind);
         assert_eq!(
@@ -128,7 +127,7 @@ fn replacing_one_fighter_retains_other_fighters_and_shared_templates() {
     let templates = "[template.shared_wait]\nstart_delay=0\nactions='wait:1'\n";
     let mut merged = Catalog::parse_templates(templates).unwrap();
     for fighter in ["kirby", "mario"] {
-        let source = format!("[{fighter}.settings]\nauto_spacing_engagement_range=50\n\
+        let source = format!("[{fighter}.settings]\nauto_spacing_poke=3\n\
                               [{fighter}.neutral.first]\nstart_delay=0\nactions='wait:2'\n");
         validate_owner(&source, Some(fighter)).unwrap();
         let catalog = Catalog::parse_toml(&source).unwrap();
@@ -142,7 +141,7 @@ fn replacing_one_fighter_retains_other_fighters_and_shared_templates() {
     let mario = kirby_assist_core::fighters::fighter_kinds::MARIO;
     let other = library.for_fighter(mario);
     let templates = library.templates.clone();
-    let replacement = Catalog::parse_toml("[kirby.x.saved]\nstart_delay=0\nactions=\"wait:3\"\n[kirby.settings]\nauto_spacing_engagement_range=40\n").unwrap();
+    let replacement = Catalog::parse_toml("[kirby.x.saved]\nstart_delay=0\nactions=\"wait:3\"\n[kirby.settings]\nauto_spacing_poke=2\n").unwrap();
     library.replace_fighter(kirby, replacement.clone());
     assert_eq!(library.for_fighter(kirby), replacement);
     assert_eq!(library.for_fighter(mario), other);
@@ -162,7 +161,7 @@ fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
         "shield_pressure_vulnerable",
     ] {
         let source = format!(
-            "[bowser.auto_react.old_pressure]\nstart_delay=0\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
+            "[{FIXTURE_NAME}.auto_react.old_pressure]\nstart_delay=0\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
         );
         assert!(Catalog::parse(&source).is_err(), "accepted {token}");
     }
@@ -171,11 +170,11 @@ fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
 #[test]
 fn authored_shield_checks_remain_saveable_without_pressure_rules() {
     let source =
-        "[bowser.attack.authored]\nstart_delay=0\nactions=check:enemy_shielding,press:r:1\n";
+        &format!("[{FIXTURE_NAME}.attack.authored]\nstart_delay=0\nactions=check:enemy_shielding,press:r:1\n");
     let catalog = Catalog::parse(source).unwrap();
     let entry = &catalog.entries()[0];
     let saved =
-        persist::update(source, 15, entry.slot, &entry.choice, entry.sequence, false).unwrap();
+        persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, entry.sequence, false).unwrap();
     let parsed = Catalog::parse(&saved).unwrap();
     assert_eq!(parsed.entries()[0].sequence, entry.sequence);
 }
@@ -212,7 +211,7 @@ fn saves_create_rename_settings_delete_in_fighter_group() {
     assert!(added.find("[kirby.roll.new]").unwrap() < added.find("[yoshi.neutral.first]").unwrap());
     assert!(added.contains("# ---- New recipe | kirby.roll.new ----"));
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_engagement_range", "12").unwrap();
+    tuning.set("auto_spacing_poke", "2").unwrap();
     let tuned = persist::update_tuning(&added, 6, tuning).unwrap();
     assert!(tuned.find("[kirby.settings]").unwrap() < tuned.find("[kirby.neutral.first]").unwrap());
     let removed = persist::delete(&tuned, 6, PresetSlot::Roll, "new", false).unwrap();
@@ -249,28 +248,26 @@ fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
     );
 }
 
-fn bowser_recipes() -> String {
-    let mut source = String::from("[bowser.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[bowser.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
+fn manual_and_automatic_recipes() -> String {
+    let mut source = format!("[{FIXTURE_NAME}.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[{FIXTURE_NAME}.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
-        source.push_str(&format!("[bowser.auto_react.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=up_special:4,drift:opponent:1:30\n"));
+        source.push_str(&format!("[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=input:a:0:0:2\n"));
     }
     source
 }
 #[test]
-fn bowser_current_assists_resolve_one_sequence_per_event() {
-    let catalog = Catalog::parse(&bowser_recipes()).unwrap();
+fn authored_dodge_events_resolve_one_sequence_per_event() {
+    let catalog = Catalog::parse(&manual_and_automatic_recipes()).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.validate().unwrap();
-    let mut rules = Resolved::default();
-    for entry in catalog.entries().iter().filter(|entry| entry.sequence.reaction.active()) {
-        rules.add(Candidate { slot: entry.slot as usize, index: 0, sequence: entry.sequence }).unwrap();
-    }
+    let menu = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+    let rules = kirby_assist_core::settings_menu::MenuSelection::new(&menu)
+        .resolve_reactions(&menu).unwrap();
     assert_eq!(rules.len, 3);
-    for event in 0..3 {
-        assert!(rules.simple_sequence(event).is_some());
+    for (index, event) in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"].into_iter().enumerate() {
+        assert_eq!(rules.simple_sequence(index).copied(), catalog.find(FIXTURE_KIND, PresetSlot::AutoReact, event));
     }
-    let menu = profiles.profile(15).unwrap().menu_options;
     for slot in [PresetSlot::Neutral, PresetSlot::Y] {
         let list = menu.list(slot);
         assert_eq!(list.options[list.selected].id, "keep");
@@ -278,12 +275,12 @@ fn bowser_current_assists_resolve_one_sequence_per_event() {
 }
 #[test]
 fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {
-    let source = bowser_recipes();
+    let source = manual_and_automatic_recipes();
     let catalog = Catalog::parse(&source).unwrap();
-    let sequence = catalog.find(15, PresetSlot::AutoReact, "auto_roll").unwrap();
+    let sequence = catalog.find(FIXTURE_KIND, PresetSlot::AutoReact, "auto_roll").unwrap();
     let saved = persist::update_named(
         &source,
-        15,
+        FIXTURE_KIND,
         PresetSlot::AutoReact,
         "auto_roll",
         sequence,
@@ -293,6 +290,6 @@ fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {
     .unwrap();
     let after = Catalog::parse(&saved).unwrap();
     for slot in [PresetSlot::Neutral, PresetSlot::Y] {
-        assert_eq!(after.find(15, slot, "keep"), catalog.find(15, slot, "keep"));
+        assert_eq!(after.find(FIXTURE_KIND, slot, "keep"), catalog.find(FIXTURE_KIND, slot, "keep"));
     }
 }

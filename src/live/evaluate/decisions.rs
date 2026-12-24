@@ -82,38 +82,6 @@ fn sample_kirby(state: &mut State, snapshot: &BattleSnapshot) {
     }
 }
 
-pub(super) fn sample_counter(state: &mut State, snapshot: &BattleSnapshot) {
-    if snapshot.policy.counter_held
-        && state.delivery.action_owner.current_owner() == Some(Owner::GrabDodge)
-    {
-        state.combat.counter.clear_output();
-        return;
-    }
-    let allowed = snapshot.policy.counter_held
-        && snapshot.allows_response(state, Owner::Counter);
-    state.combat.counter.sample_counter(
-        allowed,
-        snapshot.facts.counter_observation,
-        &snapshot.facts.counter_attacker_poses,
-        snapshot.facts.counter_aim_direction,
-    );
-    let reserved = snapshot.policy.counter_held && state.combat.counter.reserves_input();
-    state.delivery.action_owner.set_counter_hold(reserved);
-    if !reserved {
-        state.delivery.action_owner.release(Owner::Counter);
-    }
-}
-
-/// Other new proposals compete with reflection at the shared selector.
-pub(super) fn sample_reflect(state: &mut State, snapshot: &BattleSnapshot) {
-    let allowed = snapshot.allows_response(state, Owner::Reflect)
-        && !state.combat.grab_handoff.pending();
-    state.combat.reflector.sample_reflect(allowed, snapshot.facts.reflect_observation);
-    if !state.combat.reflector.reserves_input() {
-        state.delivery.action_owner.release(Owner::Reflect);
-    }
-}
-
 /// Mash and tech sampling. Returns the policy tick, absent during hitstop.
 ///
 pub(super) fn sample_tech_and_mash(state: &mut State, snapshot: &BattleSnapshot) -> Option<i64> {
@@ -260,7 +228,7 @@ pub(super) fn evaluate(
     let handoff = &mut state.combat.grab_handoff;
     handoff.observe_native(true, Some(context));
     handoff.observe_enemy_progress(context, snapshot.grab_clock_opponent);
-    release_completed_owners(state, snapshot);
+    release_completed_owners(state);
     state.delivery.action_owner.set_grab_wait(state.combat.grab_handoff.pending());
     publish_damage_contexts(state, snapshot, tick);
     let policy_tick = sample_tech_and_mash(state, snapshot);
@@ -281,8 +249,6 @@ pub(super) fn evaluate(
         state.delivery.action_owner.set_guard_threat(true);
     }
     sample_spacing(state, snapshot, tick);
-    sample_reflect(state, snapshot);
-    sample_counter(state, snapshot);
     state.delivery.mash_stick = if policy_tick.is_none() {
         None
     } else {
@@ -294,26 +260,12 @@ pub(super) fn evaluate(
 
 // Release completed reservations before sampling new candidates, so a finished
 // tape cannot reject the next legal action or add an unnecessary release frame.
-pub(super) fn release_completed_owners(state: &mut State, snapshot: &BattleSnapshot) {
-    if state.combat.reflector.release_if_finished(
-        snapshot.own.native,
-        snapshot.tech_obs.reaction_remaining,
-        snapshot.flags.capture_link || snapshot.tech_obs.clatter,
-    ) {
-        state.delivery.action_owner.release(Owner::Reflect);
-    }
+pub(super) fn release_completed_owners(state: &mut State) {
     if !state.combat.reactions.policy().is_some_and(|engine| engine.committed()) {
         state.delivery.action_owner.release(Owner::AutoReact);
     }
     if state.survival.oos.policy().target().is_none() {
         state.delivery.action_owner.release(Owner::OutOfShield);
-    }
-    if state.combat.counter.policy_mut().finished(
-        snapshot.tech_obs.assessment.status,
-        snapshot.own.native.motion_frame,
-    ) {
-        state.combat.counter.clear_output();
-        state.delivery.action_owner.release(Owner::Counter);
     }
 }
 
@@ -322,18 +274,6 @@ pub(super) fn release_completed_owners(state: &mut State, snapshot: &BattleSnaps
 // no roster pass or native queries and prevents duplicate/stale reads.
 /// Feeds cached status transitions into policies without repeating native reads.
 pub(super) fn observe_known_statuses(state: &mut State, snapshot: &BattleSnapshot) {
-    use kirby_assist_core::fighters::native_states::{airborne_damage, DAMAGE_INPUT_BUFFER_FRAMES};
-    // A missing threat or lost arbitration can cancel a proposal in the same
-    // recovery. Only observed fighter progress can rearm the next recovery.
-    let pose = snapshot.own.native;
-    if !airborne_damage(pose.status, pose.situation)
-        || snapshot.tech_obs.reaction_remaining.is_some_and(|frames| {
-            frames.is_finite() && frames > DAMAGE_INPUT_BUFFER_FRAMES
-        })
-    {
-        state.combat.reflector.end_recovery();
-        state.combat.counter.policy_mut().end_recovery();
-    }
     let known_statuses = &snapshot.known_statuses;
     if let Some(engine) = state.combat.reactions.policy_mut() {
         engine.observe_statuses(known_statuses);
@@ -545,7 +485,7 @@ pub(super) fn admit_automatic(state: &mut State, snapshot: &BattleSnapshot) {
     let ledge = &state.combat.ledge;
     let reserved = state.combat.ledge_active && (ledge.output().owned != 0
         || ledge.policy().is_some_and(LedgeTrap::committed_input_pending));
-    let finished = state.combat.ledge_active && !reserved && !snapshot.policy.counter_held
+    let finished = state.combat.ledge_active && !reserved
         && ledge.policy().is_some_and(LedgeTrap::manual_after_response)
         && ledge.output().requested == 0
         && ledge.output().stick.is_none_or(|stick| stick == [0.; 2]);
@@ -697,7 +637,7 @@ pub(super) fn sample_grab(state: &mut State, snapshot: &BattleSnapshot) {
             oos_follow,
             policy.self_shielded,
             snapshot.flags.fallback_grab_range,
-            Some(f32::from(assist.fighter.grab.shield_startup)),
+            Some(f32::from(assist.fighter.grab.shield_startup)).filter(|v| *v > 0.),
             assist,
             sequences,
         ));

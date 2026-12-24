@@ -13,7 +13,7 @@ mod frame_clock {
     thread_local! { pub static TICK: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) }; }
     pub fn counter() -> Option<u32> { TICK.get() }
 }
-#[path = "../../../tests/unit/game_reader/capture_transport.rs"]
+#[path = "../../game_reader/tests/support/capture_transport.rs"]
 mod transport;
 #[path = "../../../crates/game_reader/src/game_reader/recorder.rs"]
 mod recorder;

@@ -17,7 +17,7 @@ pub mod button_bindings {
     //! Its serialized token, visible menu offset and native activation path
     //! must stay aligned when adding a helper. Do not rename saved tokens to
     //! improve display wording, or expose a mode by changing this enum alone.
-    //! See `docs/CONTROLS.md` and `docs/SETTINGS_REFERENCE.md` for user workflows.
+    //! See `docs/src/CONTROLS.md` and `docs/src/SETTINGS_REFERENCE.md` for user workflows.
     use crate::fighters::fighter_profiles::presets::PresetSlot;
 
     named_enum! {
@@ -33,8 +33,7 @@ pub mod button_bindings {
     }
     impl Mode {
         pub fn supports(self, kind: i32) -> bool {
-            use crate::fighters::capabilities::{supports, Capability};
-            self != Self::IdleCrouch || supports(kind, Capability::IdleCrouch)
+            crate::fighters::fighter_profiles::profile_name(kind).is_some()
         }
     }
     named_enum! {
@@ -67,10 +66,9 @@ pub mod button_bindings {
     }
     impl Builtin {
         /// Selectable native helpers; other saved helpers remain loadable only.
-        pub const MENU: [Self; 4] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap, Self::Counter];
-        pub fn supported_by(self, kind: i32) -> bool {
+        pub const MENU: [Self; 3] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap];
+        pub fn active(self) -> bool {
             !matches!(self, Self::Counter | Self::CounterToggle)
-                || crate::fighters::lucina::supports(kind)
         }
         pub fn choice_id(self) -> &'static str {
             match self {
@@ -120,9 +118,9 @@ pub mod settings {
     impl Default for AssistSettings {
         fn default() -> Self {
             Self {
-                fighter_kind: crate::fighters::fighter_kinds::KIRBY,
+                fighter_kind: -1,
                 sequence_overrides: [None; PresetSlot::COUNT],
-                fighter: FighterGrabData::from_kind(crate::fighters::fighter_kinds::KIRBY),
+                fighter: FighterGrabData::from_kind(-1),
                 enabled: false,
                 drop_defense: true,
             }

@@ -4,7 +4,8 @@ const BattleObjects = (() => {
     return Array.isArray(object?.position) && Number.isFinite(object.position[0]) && Number.isFinite(object.position[1]);
   }
   function interpolate(before, after, amount) {
-    if (!position(before) || !position(after) || before.id !== after.id || before.kind !== after.kind || before.owner !== after.owner)
+    if (!position(before) || !position(after) || before.id !== after.id || before.kind !== after.kind || before.owner !== after.owner ||
+        Math.hypot(before.position[0]-after.position[0], before.position[1]-after.position[1]) > 40)
       return before;
     amount = Number.isFinite(amount) ? Math.max(0,Math.min(1,amount)) : 0;
     return {...before,position:before.position.map((value,index) => index < 2 ? value + (after.position[index] - value)*amount : value)};

@@ -7,11 +7,11 @@ fn removed_tuning_keys_are_rejected_and_spacing_settings_round_trip() {
         "horizontal_range", "follow_range", "use_range_limits", "auto_position", "counter_default", "auto_grab_dash_range"] {
         assert!(Catalog::parse(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
     }
-    let source = "[lucina.settings]\nauto_spacing_engagement_range=35.5\n";
+    let source = "[lucina.settings]\nauto_spacing_poke=2\n";
     let mut tuning = Catalog::parse(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
-    assert_eq!(tuning.0[AUTO_SPACING_ENGAGEMENT_RANGE], Some(35.5));
+    assert_eq!(tuning.0[AUTO_SPACING_POKE], Some(2.));
     assert!(!KEYS.contains(&"auto_walk_spacing_percent"));
-    tuning.set("auto_spacing_engagement_height", "6").unwrap();
+    tuning.set("auto_spacing_aerial", "1").unwrap();
     let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
     assert_eq!(Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA], tuning);
 }

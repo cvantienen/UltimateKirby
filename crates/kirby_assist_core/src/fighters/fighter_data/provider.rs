@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 pub type Provider = unsafe extern "C" fn(u32, i32, u32, *mut u8, usize) -> usize;
 const VERSION: u32 = 1;
 const MOTIONS: u32 = 1;
-const REACH: u32 = 2;
 const GRAB: u32 = 3; // plus standing, dash or pivot index
 const MAX_BYTES: usize = 2048;
 
@@ -71,7 +70,6 @@ pub unsafe extern "C" fn provide(
     let out = unsafe { std::slice::from_raw_parts_mut(output, capacity) };
     match query {
         MOTIONS => motions(&rows[index]).and_then(|facts| bridge::encode(&facts, out)),
-        REACH => bridge::encode(&super::reach(kind), out),
         _ => query
             .checked_sub(GRAB)
             .and_then(|slot| GRAB_STATUSES.get(slot as usize))
@@ -85,7 +83,6 @@ pub unsafe extern "C" fn provide(
 mod reader {
     use super::super::{GrabReference, MoveData};
     use super::*;
-    type Reach = (Option<f32>, Option<f32>);
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         OnceLock,
@@ -118,13 +115,6 @@ mod reader {
             && grab.last <= 120
             && grab.reach.is_none_or(|value| (1.0..=60.0).contains(&value)))
         .then_some(grab)
-    }
-
-    // Tuning changes during play, so unlike motion windows it must not be cached.
-    pub(crate) fn reach(kind: i32) -> Reach {
-        let (poke, grab) = request::<Reach, 16>(kind, REACH).unwrap_or_default();
-        let valid = |v: &f32| v.is_finite() && *v > 0.;
-        (poke.filter(valid), grab.filter(valid))
     }
 
     fn load(kind: i32) -> Option<FighterData> {
@@ -174,8 +164,6 @@ mod reader {
     }
 }
 
-#[cfg(feature = "reader")]
-pub(super) use reader::reach;
 #[cfg(feature = "reader")]
 pub use reader::{fighter, install_provider, ordinary_grab};
 

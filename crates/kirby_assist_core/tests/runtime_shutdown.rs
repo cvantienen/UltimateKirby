@@ -42,9 +42,6 @@ struct Menu {
 impl Menu {
     fn auto_mash(&self, startup_default: bool) -> bool { startup_default }
     fn reserves_automatic_modes(&self) -> bool { false }
-    fn counter_held(&self) -> bool {
-        self.selection_state == usize::MAX - 1
-    }
     fn auto_spacing_held(&self) -> bool {
         self.selection_state == usize::MAX
     }
@@ -428,34 +425,6 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
 }
 
 #[test]
-fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
-    use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
-    use kirby_assist_core::assistance::counter::{Config, Context, Threat};
-    use kirby_assist_core::shared::timing::AnimationSample;
-    let mut state = State::new();
-    let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
-    let context = Context {
-        kind: fighter_kinds::LUCINA, situation: 0, recovery_input: false,
-        can_special: true, stopped: false,
-        animation: AnimationSample { object: 7, status: status::WAIT, kind: 1,
-            frame: 0., auxiliary: 0. },
-    };
-    state.combat.counter.evaluate(|counter| counter.sample(true, Some(config), context,
-        Some(Threat { id: 8, motion: 2, status: status::ATTACK, frame: 1., in_frames: 1. })));
-    state.combat.counter.policy_mut().mapped();
-    assert!(state.combat.counter.policy_mut().finished(status::SPECIAL_LW, 0.));
-    state.combat.counter.evaluate(|_| ControllerOutput {
-        owned: 1, stick: Some([1., 0.]), ..ControllerOutput::NONE
-    });
-    state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX - 1, ledge_held: false });
-    state.cancel_non_owner(Some(Owner::Spacing));
-    assert_eq!(state.combat.counter.output(), ControllerOutput::NONE);
-    assert_eq!(state.combat.counter.policy().confirmed_target(), Some(8));
-    state.cancel_non_owner(Some(Owner::Safety));
-    assert_eq!(state.combat.counter.policy().confirmed_target(), None);
-}
-
-#[test]
 fn recovery_bindings_follow_this_status_not_last_polls_safety_packet() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::assistance::controller::action_owner::Intent;
@@ -535,15 +504,15 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
     state.delivery.manual_overlay = Some(Default::default());
     state.presentation.menu_fighter_kind = Some(15);
     state.presentation.menu_battle_active = true;
-    state.combat.counter.evaluate(|_| ControllerOutput {
+    state.survival.guard.evaluate(|_| ControllerOutput {
         requested: 1,
         owned: 1,
         ..ControllerOutput::NONE
     });
-    state.cancel_non_owner(Some(Owner::Counter));
-    assert_eq!(state.combat.counter.output().owned, 1);
+    state.cancel_non_owner(Some(Owner::Defense));
+    assert_eq!(state.survival.guard.output().owned, 1);
     state.cancel();
-    assert_eq!(state.combat.counter.output().owned, 0);
+    assert_eq!(state.survival.guard.output().owned, 0);
     assert_eq!(state.session_route.observation_sequence, 91);
     assert_eq!(state.session_route.associated_object, Some(7));
     assert!(state.session_route.session.accepts(ticket));
@@ -781,13 +750,13 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
 #[test]
 fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() {
     use kirby_assist_core::assistance::controller::action_owner::Intent;
-    for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::AutoReact,
+    for owner in [Owner::Trip, Owner::Fair, Owner::AutoReact,
                   Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead] {
         let mut state = State::new();
         let intent = Intent { owner, present: true, committed: true };
         assert_eq!(state.delivery.action_owner.select(true, &[intent]), Some(owner));
         state.suspend_automatic_punishes();
-        let cancelled = matches!(owner, Owner::Reflect | Owner::Trip | Owner::Fair);
+        let cancelled = matches!(owner, Owner::Trip | Owner::Fair);
         assert_eq!(state.delivery.action_owner.current_owner(), (!cancelled).then_some(owner));
         if cancelled {
             assert!(state.delivery.action_owner.allows(Owner::Defense));
@@ -928,7 +897,6 @@ fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
         state.survival.oos.evaluate(|_| packet);
         state.survival.spot_dodge.evaluate(|_| packet);
         state.combat.ledge.evaluate(|_| packet);
-        state.combat.counter.evaluate(|_| packet);
         for _ in 0..2 {
             state.cancel_non_owner(Some(winner));
             assert_eq!(state.survival.guard.guarding(), winner == Owner::Defense);
@@ -936,7 +904,6 @@ fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
             assert_eq!(state.survival.spot_dodge.output().owned != 0, winner == Owner::GrabDodge);
             assert_eq!(state.survival.oos.output().owned, 0);
             assert_eq!(state.combat.ledge.output().owned, 0);
-            assert_eq!(state.combat.counter.output().owned, 0);
         }
     }
 }

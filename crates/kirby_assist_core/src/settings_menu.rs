@@ -128,7 +128,7 @@ macro_rules! menu_rows {
         }
 
         impl MenuSelection {
-            pub const ASSIST_ROWS: [MenuRow; 19] = [$(MenuRow::$setting),+];
+            pub const ASSIST_ROWS: [MenuRow; [$(MenuRow::$setting),+].len()] = [$(MenuRow::$setting),+];
 
             pub fn tuning_toggle_index(row: MenuRow) -> Option<usize> {
                 match row {
@@ -144,13 +144,13 @@ macro_rules! menu_rows {
                 }
             }
 
-            // The three opt-out flags store the inverse of the displayed value.
+            // The two opt-out flags store the inverse of the displayed value.
             pub fn mode_enabled(&self, row: MenuRow) -> Option<bool> {
                 let stored = match row {
                     $($(MenuRow::$setting => self.$flag,)?)+
                     _ => return self.tuning_toggle(row),
                 };
-                let inverted = matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing | MenuRow::AutoCounter);
+                let inverted = matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing);
                 Some(stored != inverted)
             }
 
@@ -205,14 +205,11 @@ menu_rows! {
         AutoSdi = 37 => "Auto SDI (experimental)" => AUTO_SDI_DEFAULT,
         AutoMash = 11 => "Auto-mash",
         ManualAssist = 49 => "Manual tools": manual_assist,
+        IdleCrouch = 12 => "Idle crouch": idle_crouch,
         TiltTurn = 13 => "Auto Tilt": tilt_turn,
         ComboAssist = 48 => "Combo follow-ups": combo_assist,
         TripFollowup = 50 => "Trip follow-up" => TRIP_FOLLOWUP,
         FairFollowup = 51 => "Fair follow-up" => FAIR_FOLLOWUP,
-        IdleCrouch = 12 => "Idle crouch": idle_crouch,
-        AutoCounter = 45 => "Counter bindings": counter_disabled,
-        CounterAim = 42 => "Aim confirmed counter" => COUNTER_AIM_AFTER_ACTIVATION,
-        AutoReflect = 34 => "Auto-reflect" => REFLECT_DEFAULT,
     }
 }
 
@@ -303,9 +300,6 @@ pub struct MenuSelection {
     l_swap_sources: u32,
     /// False selects ledge trap; true selects spacing for the physical L hold.
     l_spacing_selected: bool,
-    counter_sources: u32,
-    counter_toggle_sources: u32,
-    counter_toggled: bool,
     pub builtin_consumed: u32,
     binding_sources: u32,
     recipe_sources: u32,
@@ -315,7 +309,6 @@ pub struct MenuSelection {
     pub auto_react: bool,
     pub held_ledge_disabled: bool,
     pub spacing_disabled: bool,
-    pub counter_disabled: bool,
     pub combo_assist: bool,
     pub manual_assist: bool,
     pub y_fighter_kind: i32,
@@ -352,10 +345,14 @@ pub struct MenuSelection {
     pub modes_menu: bool,
     /// Selected Training category: ledge, buttons, reactions, assists, or fighter.
     pub training_category: u8,
+    pub active_player: u8,
+    pub connected_players: u8,
+    pub player_request: Option<u8>,
     pub reader_toggle_requested: bool,
     pub reader_disabled: bool,
     pub reader_unavailable: bool,
     pub telemetry_toggle_requested: bool,
+    pub editor_toggle_requested: bool,
     pub telemetry_section: usize,
     pub telemetry_scroll: u8,
     /// Category navigation is suspended while browsing reaction rules.
@@ -371,7 +368,7 @@ pub struct MenuSelection {
     select_pending: bool,
     pub menu_action_cursor: Option<usize>,
     navigation_blocked: u32,
-    page_rows: [Option<MenuRow>; 6],
+    page_rows: [Option<MenuRow>; MenuSelection::TRAINING_CATEGORIES.len()],
     page_tuning_row: usize,
 
     /// One input-sample event. The adapter owns the shared mash toggle so it
@@ -382,7 +379,6 @@ pub struct MenuSelection {
     pub auto_tech: bool,
 
     pub auto_shield: bool,
-    pub reflect_unavailable: bool,
     /// Keep fallback dimensions in saved configurations on native layouts.
     pub native_body_available: bool,
     previous: Option<u32>,
@@ -408,8 +404,7 @@ impl MenuSelection {
             auto_react: true,
             combo_assist: true,
             manual_assist: true,
-            y_fighter_kind: crate::fighters::fighter_kinds::KIRBY,
-            idle_crouch: true,
+            y_fighter_kind: -1,
             tilt_turn: true,
             auto_tech: false,
             menu_hidden: true,
@@ -439,7 +434,6 @@ impl MenuSelection {
     }
     fn focused_assistance_editable(&self) -> bool {
         self.row.slot().is_none()
-            && (self.row != MenuRow::AutoReflect || !self.reflect_unavailable)
             && self.row_visible(self.row)
     }
 
@@ -456,13 +450,8 @@ impl MenuSelection {
             self.toggle_mash = true;
         } else if let Some(flag) = self.mode_flag(row) {
             *flag = !*flag;
-            match row {
-                MenuRow::HeldLedge | MenuRow::AutoSpacing => self.binding_roles_stamp = None,
-                MenuRow::AutoCounter => {
-                    self.counter_toggled = false;
-                    self.binding_roles_stamp = None;
-                }
-                _ => {}
+            if matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing) {
+                self.binding_roles_stamp = None;
             }
         } else {
             return;
@@ -472,7 +461,7 @@ impl MenuSelection {
     /// Returns the current settings view.
     pub fn settings(&self, presets: &MenuPresets, base: AssistSettings) -> AssistSettings {
         // Cache selected file timelines. There is no fighter-function fallback.
-        let mut s = self.tuning.apply(base);
+        let mut s = base;
         s.enabled = base.enabled || self.preview_slot.is_some();
         s.sequence_overrides = [None; PresetSlot::COUNT];
         for slot in PresetSlot::ALL {
@@ -503,17 +492,11 @@ impl MenuSelection {
     }
 
     pub fn setting_value(&self, tuning: &crate::config::fighter::Tuning, index: usize) -> f32 {
-        use crate::config::fighter::{AUTO_GRAB_CLOSE, GRAB_RANGE};
-        if index == AUTO_GRAB_CLOSE {
-            tuning.auto_grab_range(self.y_fighter_kind, self.tuning_values[GRAB_RANGE])
-        } else {
-            tuning.value(index, self.tuning_values[index])
-        }
+        tuning.value(index, self.tuning_values[index])
     }
 
     fn tuning_visible(&self, i: usize) -> bool {
-        !(self.native_body_available && crate::config::fighter::Tuning::body_dimension(i))
-            && self.tuning.editable_number(self.y_fighter_kind, i, !self.reflect_unavailable)
+        self.tuning.editable_number(self.y_fighter_kind, i)
     }
 
     /// Retain the focused row, or its header when a section is collapsed.
@@ -584,7 +567,7 @@ impl MenuSelection {
             && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
             && buttons & blocked == 0
     }
-    /// Merely watching for a ledge option or a counter does not reserve a packet.
+    /// Merely watching for a ledge option does not reserve a packet.
     pub fn reserves_automatic_modes(&self) -> bool {
         self.preview_slot.is_some()
     }
@@ -680,8 +663,10 @@ impl MenuSelection {
         self.default_requested = false;
         self.tuning_save_requested = false;
         self.save_all_requested = false;
+        self.player_request = None;
         self.reader_toggle_requested = false;
         self.telemetry_toggle_requested = false;
+        self.editor_toggle_requested = false;
     }
 
     /// Resets the inputs.
@@ -693,7 +678,6 @@ impl MenuSelection {
         self.menu_preview_active = false;
         self.l_spacing_selected = false;
         self.binding_roles_stamp = None;
-        self.counter_toggled = false;
         self.restore_mode_choices();
         self.tuning_page = false;
         self.close_tools();

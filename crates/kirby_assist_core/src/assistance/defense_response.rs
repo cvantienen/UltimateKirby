@@ -43,9 +43,9 @@ pub fn defense_horizon(lead_frames: f32, input_delay: f32) -> Option<f32> {
 
 /// Scale a root-relative body estimate without treating size changes as immunity.
 pub fn scaled_body(
-    mut body: crate::assistance::counter::Config,
+    mut body: crate::assistance::attack_forecast::Config,
     scale: f32,
-) -> Option<crate::assistance::counter::Config> {
+) -> Option<crate::assistance::attack_forecast::Config> {
     [body.half_width, body.height, body.half_depth] =
         crate::shared::observations::projectile_geometry::scaled_body_dimensions(
             [body.half_width, body.height, body.half_depth],

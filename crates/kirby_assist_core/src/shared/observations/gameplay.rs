@@ -339,8 +339,8 @@ pub struct GameplayContext {
     pub retreat_stick: Option<f32>,
     /// Native body scale for projecting measured standing grab capsules.
     pub grab_scale: Option<f32>,
-    /// Scaled reach of the selected spacing opponent.
-    pub spacing_reach: Option<f32>,
+    /// Target ID, bottom relative to the target's floor, depth relative to us, and measured dimensions.
+    pub spacing_body: Option<(u32, f32, f32, [f32; 3])>,
     /// Facing uses its sign (+right/-left); position/velocity remain absolute
     /// world axes. Multiplying dx by facing asks if the target is in front.
     pub facing: f32,

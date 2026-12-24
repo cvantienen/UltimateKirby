@@ -315,35 +315,32 @@ fn match_entry_selection_and_reset_fit_the_native_callback_stack() {
 
 #[test]
 fn defensive_switches_round_trip_between_live_fighter_selections() {
-    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, MR_GAME_AND_WATCH};
     use kirby_assist_core::sequence_config::SequenceLibrary;
     let profiles = FighterProfiles::default();
     let saved = std::sync::Mutex::new(SequenceLibrary::default());
     let mut menu = SettingsMenu::default();
-    let kind = MR_GAME_AND_WATCH;
+    let mut roster = profiles.all_profiles().map(|p| p.fighter_kind);
+    let kind = roster.next().unwrap();
+    let other = roster.next().unwrap();
     let mut values = kirby_assist_core::config::fighter::Tuning::default();
     values.set("grab_dodge_default", "false").unwrap();
     values.set("out_of_shield_default", "false").unwrap();
-    values.set("reflect_default", "true").unwrap();
     saved.lock().unwrap().tuning.insert(kind, values);
-    for id in [kind, KIRBY, kind] {
+    for id in [kind, other, kind] {
         let selection = new_selection_from_library(
             profiles.profile(id).unwrap(), id, &AssistSettings::default(), true, true, Some(&saved),
         ).unwrap();
         menu.kind = Some(id);
         menu.scope = true;
         menu.selections.insert(id, selection);
-        assert_eq!(menu.grab_dodge_enabled(), id == KIRBY);
-        assert_eq!(menu.out_of_shield_enabled(), id == KIRBY);
-        assert_eq!(menu.reflect_config(kind).is_some(), id == kind);
+        assert_eq!(menu.grab_dodge_enabled(), id == other);
+        assert_eq!(menu.out_of_shield_enabled(), id == other);
         if id == kind {
             let selection = menu.current_mut().unwrap();
             selection.tuning = Default::default();
             assert!(menu.grab_dodge_enabled() && menu.out_of_shield_enabled());
-            assert!(menu.reflect_config(kind).is_none());
             let selection = menu.current_mut().unwrap();
             selection.tuning = selection.saved_tuning;
-            assert!(menu.reflect_config(kind).is_some());
         }
     }
 }
@@ -377,24 +374,20 @@ fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
 }
 
 #[test]
-fn missing_sequence_library_preserves_r3_mode_swap_for_counter_fighters() {
-    let profiles = FighterProfiles::default();
-    let kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
-    let profile = profiles.profile(kind).unwrap();
-    let mut selection =
-        new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None)
-            .unwrap();
-    let presets = &profile.menu_options;
-    selection.menu_hidden = true;
-    selection.input(0, presets);
-    selection.input(MENU_STICK_CLICK, presets);
-    assert!(selection.l_spacing_selected());
-    selection.input(MAPPER_L, presets);
-    assert!(selection.auto_spacing_held());
-    assert!(!selection.counter_held());
-    selection.input(0, presets);
-    assert_eq!(selection.input(MAPPER_Y, presets) & MAPPER_Y, 0);
-    assert!(!selection.counter_held());
+fn missing_sequence_library_preserves_r3_and_physical_y_for_every_fighter() {
+    for profile in FighterProfiles::default().all_profiles() {
+        let mut selection = new_selection_from_library(
+            profile, profile.fighter_kind, &AssistSettings::default(), true, true, None,
+        ).unwrap();
+        let presets = &profile.menu_options;
+        selection.input(0, presets);
+        selection.input(MENU_STICK_CLICK, presets);
+        assert!(selection.l_spacing_selected(), "{}", profile.name);
+        selection.input(MAPPER_L, presets);
+        assert!(selection.auto_spacing_held(), "{}", profile.name);
+        selection.input(0, presets);
+        assert_eq!(selection.input(MAPPER_Y, presets) & MAPPER_Y, 0, "{}", profile.name);
+    }
 }
 
 fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) {
@@ -523,26 +516,25 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
 }
 
 #[test]
-fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
-    use kirby_assist_core::fighters::fighter_kinds;
+fn every_fighter_keeps_its_own_recipe_and_l_mode_switching() {
     use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_X};
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../deployment/ultimate/kirby_assist");
+    let profiles = FighterProfiles::default();
     let mut catalog = Catalog::default();
-    for name in ["lucina", "kirby"] {
-        catalog.merge(Catalog::parse_toml(&std::fs::read_to_string(
-            root.join(format!("fighters/{name}.toml")),
-        ).unwrap()).unwrap()).unwrap();
+    for profile in profiles.all_profiles() {
+        let name = profile.name;
+        let source = format!("[{name}.neutral.{name}]\nstart_delay=0\nactions='wait:1'\n");
+        catalog.merge(Catalog::parse_fighter_toml(&source, name).unwrap()).unwrap();
     }
-    let mut profiles = FighterProfiles::default();
     catalog.validate(&profiles).unwrap();
-    profiles.add_sequence_templates(&catalog.templates);
-    profiles.add_sequence_choices(&catalog).unwrap();
-    for kind in [fighter_kinds::LUCINA, fighter_kinds::KIRBY] {
-        let profile = profiles.profile(kind).unwrap();
+    for profile in profiles.all_profiles() {
+        let kind = profile.fighter_kind;
         let presets = &profile.menu_options;
         let mut selection = MenuSelection::new(presets);
+        selection.load_saved_recipes(presets, &catalog, kind);
+        let slot = PresetSlot::Neutral;
+        let choice = selection.choice(presets, slot, selection.choices[slot as usize]).unwrap();
+        assert_eq!(choice.id, profile.name);
         let sample = |selection: &mut MenuSelection, buttons| {
             route_input(selection, presets, routed_input(buttons, false, false))
         };
@@ -566,14 +558,8 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
         assert!(!selection.auto_spacing_held());
         sample(&mut selection, MAPPER_R_STICK);
         assert!(!selection.l_spacing_selected());
-        if kind == fighter_kinds::LUCINA {
-            sample(&mut selection, 0);
-            assert_eq!(
-                sample(&mut selection, MAPPER_X) & MAPPER_X,
-                0,
-                "X keeps its normal input"
-            );
-        }
+        sample(&mut selection, 0);
+        assert_eq!(sample(&mut selection, MAPPER_X) & MAPPER_X, 0, "{}", profile.name);
         let resolved = profiles.settings_for_fighter(Some(kind), AssistSettings::default());
         assert_eq!(resolved.fighter_kind, kind);
     }
@@ -1161,7 +1147,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     selection.input_with_editing(0, presets, true);
     selection.show();
     selection.set_training_category(3);
-    selection.tuning.set("auto_spacing_engagement_range", "40").unwrap();
+    selection.tuning.set("auto_spacing_poke", "2").unwrap();
     let mut menu = SettingsMenu {
         kind: Some(15),
         selections: [(15, selection)].into(),
@@ -1252,7 +1238,9 @@ fn controller_only_telemetry_can_restart_reader_without_restarting_tcp() {
     menu.input(input(0));
     menu.input(input(MAPPER_MINUS));
     tap(&mut menu, MAPPER_ZL);
-    assert!(menu.current().unwrap().telemetry_page());
+    assert!(menu.current().unwrap().diagnostics_page());
+    tap(&mut menu, MAPPER_ZL);
+    assert!(menu.current().unwrap().tcp_page());
     assert!(transport::reader_enabled());
     choose(&mut menu, "Toggle TCP telemetry");
     assert!(transport::status().enabled);
@@ -1316,7 +1304,7 @@ fn batch_completion_preserves_newer_recipe_edits_before_tuning_completion() {
     for newer in [false, true] {
         let (profiles, mut menu, result, sequence) = prepared();
         let selection = menu.current_mut().unwrap();
-        selection.tuning.set("auto_spacing_engagement_range", "40").unwrap();
+        selection.tuning.set("auto_spacing_poke", "2").unwrap();
         let tuning = selection.tuning;
         if newer {
             tap(selection, &profiles, kirby_assist_core::manual_controls::DPAD_RIGHT);

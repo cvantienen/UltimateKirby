@@ -7,6 +7,7 @@ macro_rules! skyline_log {
 }
 
 mod config;
+mod live_editor;
 mod evaluate;
 mod mapper;
 use evaluate::refresh_selected_fighter;
@@ -28,7 +29,7 @@ use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, I
 
 use state::{MapperPublication, State};
 
-use crate::game_reader as game;
+use crate::reader_client as game;
 use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
 
 use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
@@ -272,9 +273,6 @@ fn initialize_configuration() -> Result<(), String> {
         .get()
         .ok_or_else(|| "Configuration publication failed".to_owned())?;
     let _ = PROFILES.set(profiles);
-    for (&kind, tuning) in &sequences.tuning {
-        kirby_assist_core::fighters::fighter_data::publish_reach(kind, Some(tuning));
-    }
     let _ = SEQUENCES.set(Mutex::new(sequences));
     Ok(())
 }

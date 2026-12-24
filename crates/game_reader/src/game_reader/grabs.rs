@@ -195,7 +195,6 @@ impl Snapshot {
     /// Grab collision endpoints and radius are already in world units.
     pub(crate) fn forecast(
         &self,
-        startup: bool,
         velocity: [f32; 2],
         defender: impl FnOnce() -> Option<(
             kirby_assist_core::shared::observations::projectile_geometry::BodyBounds,
@@ -209,7 +208,7 @@ impl Snapshot {
             return NoContact;
         }
         if !slots.iter().flatten().any(|g| g.active) {
-            return if startup { Estimate } else { NoContact };
+            return NoContact;
         }
         let Some((body, own_velocity)) = defender() else {
             return NoContact;

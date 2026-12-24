@@ -1,4 +1,5 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
@@ -24,7 +25,7 @@ fn enemy(frame: f32) -> Opponent {
 }
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nactions={actions}\n"
+        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -33,7 +34,7 @@ fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
 #[test]
 fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_polls() {
     let cat = Catalog::parse(
-        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n",
+        &format!("[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n"),
     )
     .unwrap();
     let rules = support::auto_react_rules(cat.entries()[0].sequence);
@@ -47,10 +48,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
         let out = engine.sample_simple(
             true,
             &rules,
-            AssistSettings {
-                fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                ..Default::default()
-            },
+            crate::support::fixture_settings(),
             context(
                 frame,
                 if frame == 0. {
@@ -247,7 +245,7 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
         let mut native = Context {
             can_up_special: false,
             ..support::shield_context(
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::status::GUARD,
                 0.,
             )

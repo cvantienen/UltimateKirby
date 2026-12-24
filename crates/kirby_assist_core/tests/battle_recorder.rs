@@ -11,7 +11,7 @@ mod frame_clock;
 mod transport;
 #[path = "../../../crates/game_reader/src/game_reader/recorder.rs"]
 mod recorder;
-#[path = "../../../tests/unit/game_reader/recorder_loss.rs"]
+#[path = "../../game_reader/tests/support/recorder_loss.rs"]
 mod loss_tests;
 
 #[path = "../../../crates/game_reader/src/game_reader/controller.rs"]
@@ -25,8 +25,21 @@ thread_local! {
     static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 fn recording_packet_fence() -> Option<(u64, u64)> { CAPTURE_GENERATION.get() }
-fn local_packet(packet: LocalPacket, _: Option<u32>) { PACKET.set(Some(packet)); }
+fn local_packet(packet: LocalPacket) { PACKET.set(Some(packet)); }
 fn local_packet_dropped() { LOST.set(true); }
+
+#[test]
+fn unchanged_reports_do_not_trigger_native_restoration_even_with_nan_axes() {
+    use kirby_assist_core::bridge::api::Report;
+    let physical = Report { left_trigger: f32::NAN, ..Report::default() };
+    let mut proposed = physical;
+    assert!(!controller::overlay_changed(&physical, &proposed));
+    proposed.just_release = 1;
+    assert!(controller::overlay_changed(&physical, &proposed));
+    proposed = physical;
+    proposed.right_stick_y = 0.5;
+    assert!(controller::overlay_changed(&physical, &proposed));
+}
 
 #[test]
 fn standalone_recorder_copies_both_sides_of_mapping_and_rejects_changed_generation() {

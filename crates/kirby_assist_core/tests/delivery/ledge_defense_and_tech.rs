@@ -2,7 +2,7 @@
 use crate::mapper_model;
 use mapper_model::{mapped_guard};
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
-use kirby_assist_core::assistance::autopilot_guard::{Envelope, GuardClock, GuardHold, recovery_warning};
+use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold, IncomingAssessment};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::settings_menu::MenuSelection;
@@ -99,95 +99,23 @@ fn acquired_ledge_reserves_new_work_while_safety_and_shield_still_win() {
     assert!(owners.allows(Owner::GrabDodge));
 }
 #[test]
-fn rising_up_b_warning_covers_startup_and_first_character_continuation_without_reacting_to_idle() {
-    for (kind, status, previous) in [
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-            0,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-            0,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::KIRBY,
-            kirby_assist_core::fighters::native_states::fighter_status::KIRBY_SPECIAL_HI2,
-            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-        ),
-    ] {
-        assert!(recovery_warning(
-            kind,
-            status,
-            previous,
-            [0.; 2],
-            [0.; 2],
-            [0., -40.],
-            [0., 8.],
-            Envelope::default()
-        ));
-        assert!(
-            recovery_warning(
-                kind,
-                status,
-                previous,
-                [0.; 2],
-                [0.; 2],
-                [0., -40.],
-                [0., 0.],
-                Envelope::default()
-            ),
-            "prepare before startup accelerates upward"
-        );
-        assert!(!recovery_warning(
-            kind,
-            status,
-            previous,
-            [0.; 2],
-            [0.; 2],
-            [160., -40.],
-            [0., 8.],
-            Envelope::default()
-        ));
-    }
-    assert!(
-        !recovery_warning(
-            6,
-            0x1e6,
-            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-            [0.; 2],
-            [0.; 2],
-            [0., -40.],
-            [0., 8.],
-            Envelope::default()
-        ),
-        "Kirby inhale is not a Final Cutter continuation"
-    );
-    assert!(!recovery_warning(
-        15,
-        0,
-        0,
-        [0.; 2],
-        [0.; 2],
-        [0., -10.],
-        [0., 2.],
-        Envelope::default()
-    ));
-    assert!(!recovery_warning(
-        6,
-        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-        0,
-        [0.; 2],
-        [0.; 2],
-        [0., -80.],
-        [0., -8.],
-        Envelope::default()
-    ));
+fn recovery_startup_alone_cannot_arm_guard_or_hide_measured_contact() {
+    let startup = IncomingAssessment::PredictedStrike { source: 2, time: 0. };
+    let hit = IncomingAssessment::ObservedGeometry { source: Some(3), time: Some(2.), hit: true };
+    let mut guard = GuardHold::default();
+    assert!(!guard.sample(true, startup.imminent(0.), clock(1.)));
+    let observed = startup.merge(hit);
+    assert_eq!(observed.source(), Some(3));
+    assert!(!observed.contact_within(0., 1.));
+    assert!(guard.sample(true, observed.contact_within(1., 1.), clock(2.)));
 }
+
 #[test]
 fn rising_below_stage_and_crossing_weapon_geometry_requests_defense() {
-    use kirby_assist_core::assistance::autopilot_guard::{Hitbox, active_hitbox_threat};
+    use kirby_assist_core::shared::observations::projectile_geometry::{Hitbox, body_contact};
+    let active_hitbox_threat = |position, velocity, hitbox| {
+        body_contact(hitbox, position, velocity, [3., 10., 3.], 5., [None; 2]).is_some()
+    };
     assert!(active_hitbox_threat(
         [0.; 3],
         [0.; 2],

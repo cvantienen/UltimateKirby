@@ -265,9 +265,9 @@ fn removed_fighter_settings_are_rejected_in_both_formats() {
 fn direct_defaults_deletion_and_tuning_keep_extension_values_and_order() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    let source = "[kirby.settings]\nauto_spacing_engagement_range = 50\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nname = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
+    let source = "[kirby.settings]\nauto_spacing_poke = 2\nfuture = { value = [1, 2] }\n[kirby.neutral.second]\nname = 'Second'\nstart_delay = 0\ndefault = true\nactions = 'wait:1'\n[kirby.neutral.first]\nstart_delay = 0\nactions = 'wait:2'\nfuture = 1979-05-27\n";
     let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&KIRBY];
-    tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] = Some(0.75);
+    tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_POKE] = Some(1.);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
     let saved = persist::set_default(&saved, KIRBY, PresetSlot::Neutral, "first").unwrap();
     let catalog = Catalog::parse_toml(&saved).unwrap();
@@ -330,19 +330,19 @@ fn direct_toml_rejects_semantic_alias_duplicates_and_universal_line_injection() 
 fn saves_keep_existing_table_and_property_case_without_creating_parallel_tables() {
     use crate::fighters::fighter_kinds::KIRBY;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::config::fighter::{Tuning, GRAB_RANGE};
+    use crate::config::fighter::{Tuning, GRAB_DODGE_LOOKAHEAD};
 
-    let source = "[kirby.Settings]\nGrab_Range=12\n\
+    let source = "[kirby.Settings]\nGrab_Dodge_Lookahead=2\n\
                   [kirby.Neutral.first]\nstart_delay=0\nactions='wait:1'\n\
                   [kirby.Neutral.second]\nstart_delay=0\nactions='wait:2'\n";
     let mut tuning = Tuning::default();
-    tuning.0[GRAB_RANGE] = Some(14.);
+    tuning.0[GRAB_DODGE_LOOKAHEAD] = Some(3.5);
     let saved = persist::update_tuning(source, KIRBY, tuning).unwrap();
     let saved = persist::set_default(&saved, KIRBY, PresetSlot::Neutral, "second").unwrap();
     let value = saved.parse::<Value>().unwrap();
     let fighter = value["kirby"].as_table().unwrap();
     assert_eq!(fighter.len(), 2);
-    assert_eq!(fighter["Settings"]["Grab_Range"].as_float(), Some(14.));
+    assert_eq!(fighter["Settings"]["Grab_Dodge_Lookahead"].as_float(), Some(3.5));
     assert_eq!(fighter["Neutral"]["first"]["default"].as_bool(), Some(false));
     assert_eq!(fighter["Neutral"]["second"]["default"].as_bool(), Some(true));
 }
@@ -357,7 +357,7 @@ fn toml_requires_native_scalar_types_and_separate_shared_settings() {
     for source in [
         "[universal.settings]\nenabled=true",
         "[kirby.settings]\nauto_di_default='false'",
-        "[kirby.settings]\nauto_spacing_engagement_range='50'",
+        "[kirby.settings]\nauto_spacing_poke='2'",
     ] {
         assert!(Catalog::parse_toml(source).is_err(), "{source}");
     }

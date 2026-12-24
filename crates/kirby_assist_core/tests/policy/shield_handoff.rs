@@ -1,4 +1,5 @@
 //! Shield release is shared by every file-authored sequence consumer.
+use crate::support::FIXTURE_NAME;
 use crate::support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -7,7 +8,6 @@ use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponen
 use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::config::settings::AssistSettings;
 
 #[test]
 fn kirby_ledge_attack_rear_crossup_cancels_guard_on_recovery() {
@@ -31,7 +31,7 @@ fn kirby_ledge_attack_rear_crossup_cancels_guard_on_recovery() {
         kirby.position[0] = if tick < 373 { 77.16 } else { 73.73 };
         kirby.motion_rate = if status == status::GUARD_DAMAGE { 2. } else { 1. };
         if tick >= 381 { mario.position[0] = 72.59; }
-        let out = tape.sample(AssistSettings::default(), kirby, Some(mario), None, 0.);
+        let out = tape.sample(support::fighter_settings(KIRBY), kirby, Some(mario), None, 0.);
         if tick < 382 {
             assert_ne!(out.requested & MAPPER_ZR, 0, "{tick} {:?}", tape.completion_reason());
         } else {
@@ -48,7 +48,7 @@ fn context(status: i32, frame: f32) -> GameplayContext {
 }
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[bowser.attack.test]\nstart_delay=0\ntimeout=60\nactions={actions}\n"
+        "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\ntimeout=60\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -62,7 +62,7 @@ fn block_to_down_smash_releases_shield_then_buffers_during_guard_off_with_full_d
     );
     let sample = |t: &mut InputTimeline, status, frame| {
         t.sample(
-            AssistSettings::default(),
+            support::fixture_settings(),
             context(status, frame),
             None,
             None,
@@ -125,7 +125,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         );
         assert_eq!(
             t.sample(
-                AssistSettings::default(),
+                support::fixture_settings(),
                 context(kirby_assist_core::fighters::native_states::GUARD, 0.),
                 None,
                 None,
@@ -137,7 +137,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
         );
         assert_eq!(
             t.sample(
-                AssistSettings::default(),
+                support::fixture_settings(),
                 context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
                 None,
                 None,
@@ -148,7 +148,7 @@ fn direct_oos_inputs_do_not_gain_an_extra_release_frame() {
             "{action}: shield hit"
         );
         let o = t.sample(
-            AssistSettings::default(),
+            support::fixture_settings(),
             GameplayContext {
                 can_grab: true,
                 ..context(kirby_assist_core::fighters::native_states::GUARD, 2.)
@@ -168,7 +168,7 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
         t.allow_continuous_progress();
         let sample = |t: &mut InputTimeline, status, frame| {
             t.sample(
-                AssistSettings::default(),
+                support::fixture_settings(),
                 context(status, frame),
                 None,
                 None,
@@ -218,7 +218,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
             let out = engine.sample_simple_ready(
                 true,
                 &rules,
-                AssistSettings::default(),
+                support::fixture_settings(),
                 context(kirby_assist_core::fighters::native_states::GUARD, 0.),
                 [Some(target), None, None, None, None, None, None, None],
                 None,
@@ -229,7 +229,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
                 let out = engine.sample_simple_ready(
                     true,
                     &rules,
-                    AssistSettings::default(),
+                    support::fixture_settings(),
                     context(kirby_assist_core::fighters::native_states::GUARD_OFF, 1.),
                     [None; 8],
                     Some(Opponent {
@@ -262,7 +262,7 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
         (0, 6., 0),
     ] {
         let out = t.sample(
-            AssistSettings::default(),
+            support::fixture_settings(),
             context(status, frame),
             None,
             None,
@@ -272,7 +272,7 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
         assert_eq!(out.requested & SEQUENCE_GUARD_INPUTS, 0);
         if status == kirby_assist_core::fighters::native_states::GUARD_OFF {
             let stopped = t.sample(
-                AssistSettings::default(),
+                support::fixture_settings(),
                 GameplayContext {
                     stopped: true,
                     status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
@@ -315,9 +315,9 @@ fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() 
         (0, 10., 0),
     ] {
         let c = context(status, frame);
-        let reaction = engine.sample_simple_ready(true, &rules, AssistSettings::default(), c,
+        let reaction = engine.sample_simple_ready(true, &rules, support::fixture_settings(), c,
             [Some(target), None, None, None, None, None, None, None], Some(enemy), [true; 3]);
-        let response = defense.sample(true, AssistSettings::default(), c, Some(enemy));
+        let response = defense.sample(true, support::fixture_settings(), c, Some(enemy));
         for out in [reaction, response] {
             assert_eq!(out.requested, requested, "status {status}, frame {frame}");
             if requested != 0 { assert_eq!(out.stick, Some([0., -1.])); }
@@ -352,7 +352,7 @@ fn shared_response_and_movement_cannot_feed_directions_into_shield() {
         ] {
             let o = r.sample(
                 true,
-                AssistSettings::default(),
+                support::fixture_settings(),
                 context(status, frame),
                 Some(enemy),
             );

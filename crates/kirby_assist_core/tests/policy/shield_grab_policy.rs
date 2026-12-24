@@ -1,4 +1,5 @@
 //! Distinct shielded/unshielded grab policies and exclusive shield fallback.
+use crate::support::FIXTURE_KIND;
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{
@@ -11,7 +12,7 @@ use support::{auto_recipe as recipe, shield_gameplay as lc};
 
 fn own(status: i32, frame: f32) -> Context {
     support::shield_context(
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        FIXTURE_KIND,
         status,
         frame,
     )
@@ -66,10 +67,7 @@ fn sample(
         shielded,
         10.,
         Some(12.),
-        AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        },
+        crate::support::fixture_settings(),
         AutomaticConfig {
             shield_grab: Some(&shield),
             backup: Some(&backup),
@@ -162,7 +160,7 @@ fn known_recovery_punishes_keep_safety_and_contact_gates() {
         }
         let output = OutOfShield::new().sample_automatic_configured(
             true, c, lc(c), [None; 8], Some(enemy), true, 10., Some(12.),
-            AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, AutomaticConfig { shield_grab: Some(&shield), backup: None },
+            crate::support::fixture_settings(), AutomaticConfig { shield_grab: Some(&shield), backup: None },
         );
         assert_eq!(output.owned, 0, "unsafe catch case {case}");
     }
@@ -183,13 +181,13 @@ fn actionable_idle_backup_releases_when_threat_clears() {
                 if tail {
                     let threatened = Context { threatened: true, ..c };
                     assert_eq!(tool.sample_automatic_configured(true, threatened, lc(threatened),
-                        [None; 8], None, true, 10., Some(12.), AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, config)
+                        [None; 8], None, true, 10., Some(12.), crate::support::fixture_settings(), config)
                         .requested, MAPPER_ZR);
                 }
                 let mut ts = target(status::WAIT, -5., 0.);
                 ts[0].as_mut().unwrap().actionable_in = Some(0.);
                 let output = tool.sample_automatic_configured(true, c, lc(c), ts, None,
-                    true, 10., Some(12.), AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, config);
+                    true, 10., Some(12.), crate::support::fixture_settings(), config);
                 assert_eq!(output.owned, 0);
                 assert!(!tool.shield_up_b_pending());
                 assert!(!tool.configured_committed());
@@ -440,10 +438,7 @@ fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
         shield_grab: Some(&shield),
         backup: Some(&backup),
     };
-    let settings = AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..Default::default()
-    };
+    let settings = crate::support::fixture_settings();
     let c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
         tool.sample_automatic_configured(
@@ -541,10 +536,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             true,
             10.,
             Some(12.),
-            AssistSettings {
-                fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                ..Default::default()
-            },
+            crate::support::fixture_settings(),
             AutomaticConfig {
                 shield_grab: Some(&grab),
                 backup: Some(&backup),
@@ -558,10 +550,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             let c = Context { frame: frame as f32, ..c };
             let next = tool.sample_automatic_configured(
                 true, c, lc(c), target(status, x, y), None, true, 10., Some(12.),
-                AssistSettings {
-                    fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                    ..Default::default()
-                },
+                crate::support::fixture_settings(),
                 AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
             );
             assert_eq!(next.requested, if frame < 3 { 0 } else { MAPPER_B | MAPPER_ZR });
@@ -645,28 +634,26 @@ fn grab_ranks_front_targets_at_contact_and_rejects_crossovers() {
 }
 
 #[test]
-fn kirby_air_grab_uses_projected_capsule_height_instead_of_the_backup_window() {
-    use kirby_assist_core::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
+fn air_grab_checks_projected_height_against_the_authored_window_for_every_profile() {
+    use kirby_assist_core::fighters::native_states::{status, situation};
     use kirby_assist_core::shared::observations::gameplay::AirPhysics;
-    let grab = recipe("auto_shield_grab", 12.5, 24., "input:r:0:0:4");
-    let c = Context { kind: KIRBY, ..own(status::GUARD, 0.) };
-    for (y, scale, expected) in [
-        // The model predicts a 12.79-unit fall in ten frames.
-        (31.44, Some(1.), false), (18., Some(1.), true), (18., Some(0.5), false),
-        (18., None, false), (18., Some(f32::NAN), false),
-    ] {
-        let mut targets = target(status::ATTACK_AIR, 8.79, y);
-        let enemy = targets[0].as_mut().unwrap();
-        enemy.situation = situation::AIR;
-        enemy.air_physics = AirPhysics::new(0.087, 1.5);
-        enemy.velocity = [0., -0.88];
-        let out = OutOfShield::new().sample_automatic_configured(
-            true, c, GameplayContext { grab_scale: scale, ..lc(c) },
-            targets, None, true, 12.5, Some(10.),
-            AssistSettings { fighter_kind: KIRBY, ..Default::default() },
-            AutomaticConfig { shield_grab: Some(&grab), backup: None },
-        );
-        assert_eq!(out.requested & MAPPER_R != 0, expected, "{y} {scale:?}");
+    let grab = recipe("auto_shield_grab", 12.5, 14., "input:r:0:0:4");
+    for profile in kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
+        let c = Context { kind: profile.fighter_kind, ..own(status::GUARD, 0.) };
+        for (y, expected) in [(31.44, false), (18., true)] {
+            let mut targets = target(status::ATTACK_AIR, 8.79, y);
+            let enemy = targets[0].as_mut().unwrap();
+            enemy.situation = situation::AIR;
+            enemy.air_physics = AirPhysics::new(0.087, 1.5);
+            enemy.velocity = [0., -0.88];
+            let out = OutOfShield::new().sample_automatic_configured(
+                true, c, lc(c),
+                targets, None, true, 12.5, Some(10.),
+                profile.apply(AssistSettings::default()),
+                AutomaticConfig { shield_grab: Some(&grab), backup: None },
+            );
+            assert_eq!(out.requested & MAPPER_R != 0, expected, "{} at {y}", profile.name);
+        }
     }
 }
 

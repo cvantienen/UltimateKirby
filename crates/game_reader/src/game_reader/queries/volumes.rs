@@ -74,16 +74,6 @@ pub(crate) unsafe fn guard_bubble(object: *mut native::Object)
     })?
 }
 
-#[cfg(not(test))]
-pub(crate) unsafe fn bucket_inactive(object: *mut native::Object) -> bool {
-    // Both selectors must be clear on one pose. An active slot vetoes the
-    // input even before its world transform is published.
-    super::geometry::collision_sample(object, |_| {
-        matches!(first_active(object, Defense::Reflector), Ok(None))
-            && matches!(first_active(object, Defense::Absorber), Ok(None))
-    }) == Some(true)
-}
-
 fn record_query(id: u32, update: u64, query: Query, args: [u64; 5], value: u64) {
     observe_query(Key { id, query, args }, value, update);
 }

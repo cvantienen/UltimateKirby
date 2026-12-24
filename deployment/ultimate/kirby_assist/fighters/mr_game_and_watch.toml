@@ -150,12 +150,3 @@ start_delay = 0
 timeout = 240
 ground_only = true
 actions = "opponent_input:a:0:-0.6:1"
-
-[mr_game_and_watch.settings]
-reflect_default = true
-reflect_startup = 6
-reflect_margin = 8
-# Shared defense dimensions at normal fighter scale.
-shield_body_half_width = 15
-shield_body_height = 16
-shield_body_half_depth = 15

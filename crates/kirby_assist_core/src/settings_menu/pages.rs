@@ -9,10 +9,10 @@ impl MenuSelection {
     pub const TRAINING_BUTTON_ROWS: [MenuRow; PresetSlot::BUTTONS.len()] =
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
-    pub const TRAINING_CATEGORIES: [&'static str; 6] =
-        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "Telemetry"];
+    pub const TRAINING_CATEGORIES: [&'static str; 7] =
+        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "TCP", "Diagnostics"];
     // Page IDs are also used by saved menu state. Navigation has its own order.
-    pub const PAGE_ORDER: [u8; 6] = [0, 1, 2, 3, 4, 5];
+    pub const PAGE_ORDER: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 
     pub fn page_position(category: u8) -> usize {
         Self::PAGE_ORDER.iter().position(|&page| page == category).unwrap_or(0)
@@ -23,12 +23,21 @@ impl MenuSelection {
     }
 
     pub const TELEMETRY_CATEGORY: u8 = 5;
+    pub const DIAGNOSTICS_CATEGORY: u8 = 6;
     pub const TELEMETRY_SCROLL_STEPS: u8 = 8;
     pub const TELEMETRY_SECTIONS: [&'static str; 3] = [
         "Overview", "Assist decisions", "Training diagnostics",
     ];
 
     pub fn telemetry_page(&self) -> bool {
+        self.tcp_page() || self.diagnostics_page()
+    }
+
+    pub fn diagnostics_page(&self) -> bool {
+        self.training_categories_active && self.training_category == Self::DIAGNOSTICS_CATEGORY
+    }
+
+    pub fn tcp_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::TELEMETRY_CATEGORY
     }
 
@@ -47,7 +56,7 @@ impl MenuSelection {
     }
 
     pub const FIGHTER_ROWS: [MenuRow; 1] = [MenuRow::FighterSettings];
-    pub const TUNING_SECTIONS: [&'static str; 8] = crate::config::fighter::SECTIONS;
+    pub const TUNING_SECTIONS: &'static [&'static str] = &crate::config::fighter::SECTIONS;
 
     pub fn tuning_section_index(setting: usize) -> usize {
         Tuning::section(setting)
@@ -155,7 +164,7 @@ impl MenuSelection {
         self.popup_scroll = 0;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
-        self.telemetry_section = 0;
+        self.telemetry_section = usize::from(self.diagnostics_page());
         self.telemetry_scroll = 0;
         self.button_menu = self.training_category == 1;
         self.modes_menu = self.training_category == 2;
@@ -195,7 +204,6 @@ impl MenuSelection {
             return Tuning::visible(self.y_fighter_kind, index);
         }
         match row {
-            MenuRow::AutoCounter => crate::fighters::lucina::supports(self.y_fighter_kind),
             MenuRow::IdleCrouch => {
                 crate::config::button_bindings::Mode::IdleCrouch.supports(self.y_fighter_kind)
             }

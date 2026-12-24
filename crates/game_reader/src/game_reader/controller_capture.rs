@@ -60,7 +60,7 @@ pub(crate) unsafe fn begin(
     output: *const c_void,
 ) -> RecordingLease {
     let fence = super::recording_packet_fence();
-    let counter = super::frame_clock::counter();
+    let counter = fence.and_then(|_| super::frame_clock::counter());
     let mut npad = None;
     let physical = fence.is_some()
         .then(|| controller::local_controller(wrapper, index)).flatten()
@@ -131,13 +131,12 @@ impl Drop for RecordingLease {
             && self.output.cast::<MappedInputs>().is_aligned())
         .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
         let mapped_captured = mapped.map(|_| Instant::now());
-        let same_counter = self.counter.filter(|&tick| super::frame_clock::counter() == Some(tick));
         let observation = ControllerObservation {
             detached: true, mapped_captured, index: self.index, object: 0, update: 0,
             captured, current: false, physical: Some(physical), mapped,
         };
         if let Some(fence) = self.fence {
-            super::local_packet(super::LocalPacket { fence, observation }, same_counter);
+            super::local_packet(super::LocalPacket { fence, observation });
         }
     }
 }

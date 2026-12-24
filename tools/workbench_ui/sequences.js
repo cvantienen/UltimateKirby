@@ -49,26 +49,24 @@ const SequenceEditor = (() => {
     if (value.startsWith('"')) return JSON.parse(value);
     return value === "true" || value === "false" ? value === "true" : Number(value.replaceAll("_", ""));
   }
-  function tables(text, includeBuiltins = false) {
+  function sections(text) {
     const headers = [...text.matchAll(/^[ \t]*\[([^\]\n]+)\][ \t]*(?:#.*)?$/gm)];
-    return headers
-      .map((h, i) => {
-        const start = h.index + h[0].length,
-          end = headers[i + 1]?.index ?? text.length;
-        const body = text.slice(start, end),
-          id = h[1],
-          [, slot, choice] = id.split("."),
-          reaction = read(body, "reaction", "").split(":");
+    return headers.map((h, i) => {
+      const start = h.index + h[0].length,
+        end = headers[i + 1]?.index ?? text.length;
+      return { id: h[1], start, end, body: text.slice(start, end) };
+    });
+  }
+  function tables(text, includeBuiltins = false) {
+    return sections(text)
+      .filter(({ id }) => id.split(".").length === 3)
+      .map((section) => {
+        const [, slot, choice] = section.id.split("."),
+          reaction = read(section.body, "reaction", "").split(":");
         return {
-          id,
-          slot,
-          reaction,
+          ...section, slot, choice, reaction,
           automatic: slot === "auto_react" || !["", "off"].includes(reaction[0]),
-          choice,
-          start,
-          end,
-          body,
-          actions: read(body, "actions", null),
+          actions: read(section.body, "actions", null),
         };
       })
       .filter((t) => t.choice && (typeof t.actions === "string" ||
@@ -120,7 +118,8 @@ const SequenceEditor = (() => {
       ? "check:" + c.condition + ":" + c.wait
       : ["check", "enemy_" + c.measure + c.comparison, c.limit, c.wait].join(":");
   }
-  let presets = [],
+  let settingsSchema = [],
+    presets = [],
     localTemplates = {},
     canonical = new Map(),
     selected = "",
@@ -191,6 +190,7 @@ const SequenceEditor = (() => {
       .filter(Boolean);
   }
   function load(result) {
+    settingsSchema = result.settings || [];
     presets = result.presets || [];
     localTemplates = result.templates || {};
     canonical = new Map(
@@ -421,8 +421,75 @@ const SequenceEditor = (() => {
       host.replaceChildren(el("p", "Check the raw TOML draft. " + e.message));
     }
   }
+  function fighterSettings(host, sequences) {
+    host.append(el("h3", "Fighter settings"));
+    const groups = sections(draft()).filter((section) => !sequences.some((t) => t.id === section.id));
+    const tableId = `${editorFighter}.settings`;
+    const settings = groups.find(group => group.id === tableId);
+    const inherited = settingsSchema.filter(({key}) => !property(key).test(settings?.body || ""));
+    if (inherited.length) {
+      const panel = el("details");
+      panel.append(el("summary", `Inherited settings (${inherited.length})`));
+      host.append(panel);
+      const grids = new Map();
+      for (const item of inherited) {
+        if (!grids.has(item.group)) {
+          const grid = el("div");
+          grid.className = "seq-grid";
+          grids.set(item.group, grid);
+          panel.append(el("h4", item.group), grid);
+        }
+        const grid = grids.get(item.group);
+        const override = (value) => {
+          const text = draft();
+          const current = sections(text).find(s => s.id === tableId);
+          commit(current ? patch(text, current, {[item.key]: value}) :
+            `${text.trimEnd()}\n\n[${tableId}]\n${item.key} = ${JSON.stringify(value)}\n`);
+        };
+        const control = item.toggle ? el("select") : el("input");
+        if (item.toggle) {
+          for (const value of [true, false]) control.add(new Option(value ? "On" : "Off", String(value)));
+          control.value = String(!!item.base);
+        } else {
+          Object.assign(control, {type: "number", min: item.min, max: item.max, step: "any", value: item.base, required: true});
+        }
+        field(grid, item.label, control);
+        control.title = item.hint;
+        button(control.parentElement, "Override", () => {
+          if (control.reportValidity()) override(item.toggle ? control.value === "true" : control.valueAsNumber);
+        });
+      }
+    } else if (!groups.length) host.append(el("p", "No separate settings. Add settings in raw fighter TOML."));
+    for (const group of groups) {
+      const builtin = read(group.body, "builtin", null);
+      if (["counter_hold", "counter_toggle"].includes(builtin)) continue;
+      const panel = el("details"), grid = el("div");
+      panel.open = group.id.endsWith(".settings");
+      grid.className = "seq-grid";
+      panel.append(el("summary", group.id), grid);
+      host.append(panel);
+      for (const [, key] of group.body.matchAll(/^[ \t]*([a-zA-Z0-9_-]+)[ \t]*=/gm)) {
+        if (group.id === tableId && /^(counter_|reflect_)/.test(key)) continue;
+        const value = read(group.body, key, null);
+        const update = (v) => {
+          const current = sections(draft()).find((s) => s.id === group.id);
+          commit(patch(draft(), current, { [key]: v }), false);
+          $("sequenceUndo").hidden = !undo;
+        };
+        if (typeof value === "boolean") toggle(grid, title(key), value, update);
+        else if (Number.isFinite(value)) number(grid, title(key), value, "", "", update, "any");
+        else if (typeof value === "string") {
+          const input = field(grid, title(key), el("input"));
+          input.value = value;
+          input.oninput = () => update(input.value);
+        } else grid.append(el("span", title(key) + " · edit in raw TOML"));
+      }
+    }
+  }
   function workspace(host) {
     const all = tables(draft());
+    fighterSettings(host, all);
+    host.append(el("h3", "Sequences"));
     const t =
       all.find((t) => t.id === selected) ||
       all.find((t) => !t.automatic && !["neutral", "jump", "roll", "attack", "drop"].includes(t.slot)) ||
@@ -492,6 +559,7 @@ const SequenceEditor = (() => {
       editorInvalidate();
       render();
     });
+    undoButton.id = "sequenceUndo";
     undoButton.hidden = !undo;
     if (!t) return;
     const actions = steps(t),

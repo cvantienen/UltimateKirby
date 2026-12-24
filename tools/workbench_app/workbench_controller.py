@@ -11,7 +11,8 @@ from pathlib import Path
 import fighter_editor
 import sequence_sources as sources
 import sequence_transfer as transfer
-import upload_switch
+import tool_paths
+import switch_mcp
 import workbench
 from workbench import HELPERS, helper, version
 
@@ -64,9 +65,9 @@ class Controller:
             for row in self.rows:
                 if row.get('action') == 'upload' and row.get('status') == 'success' and row.get('receipt', {}).get('verified_deployment'):
                     target = row.get('details', {}).get('target')
-                    if isinstance(target, str) and target in {'switch1', 'switch2'}:
+                    if isinstance(target, str):
                         shipped[target] = compact(row)
-            return {"busy": self.busy, "status": self.status, "output": self.output.value(),
+            return {"servers": self.app.servers.status.copy(), "busy": self.busy, "status": self.status, "output": self.output.value(),
                     "result": self.result, "result_id": self.result_id, "action": self.action,
                     "preview": self.preview, "plan_id": self.plan_id,
                     "editor": self.editor.metadata(), "editor_fighter": self.editor_fighter,
@@ -77,9 +78,8 @@ class Controller:
         if self.app.offline_smoke:
             raise RuntimeError('Offline smoke mode blocks workbench operations')
         if not isinstance(data, dict) or not isinstance(data.get('action'), str) or data['action'] not in {
-            'ship', 'build', 'upload', 'verify', 'validate', 'preview', 'commit', 'helper', 'connection-settings',
-            'editor-load', 'editor-fighter', 'editor-preview', 'editor-commit', 'editor-discard',
-            'lan-editor-configure'}:
+            'ship', 'build', 'upload', 'verify', 'validate', 'preview', 'commit', 'helper',
+            'editor-load', 'editor-fighter', 'editor-preview', 'editor-commit', 'editor-discard'}:
             raise ValueError('Unknown operation')
         with self.lock:
             if self.busy:
@@ -118,25 +118,21 @@ class Controller:
             if not path or not str(path).strip():
                 raise ValueError('Choose a local sequence file')
             return transfer.Endpoint('local', str(path))
-        if kind not in {'switch1', 'switch2'}:
-            raise ValueError('Choose a configuration endpoint; legacy staging is unsupported')
-        return transfer.Endpoint(kind, str(path or '').strip() or transfer.ACTIVE, self.app.port(kind), self.app.host(kind))
+        return transfer.Endpoint(kind, str(path or '').strip() or transfer.ACTIVE, self.app.servers.get(kind))
 
     def perform(self, data):
+        with switch_mcp.confirm_game_closed(data.get('ready')):
+            return self._perform(data)
+
+    def _perform(self, data):
         if self.app.offline_smoke:
             raise RuntimeError('Offline smoke mode blocks workbench operations')
         action = data['action']
-        if action == 'lan-editor-configure':
-            return self.app.configure_lan_editor(data.get('lan_host'), data.get('lan_port'))
         if action.startswith('lan-editor-'):
             raise ValueError('Use the dedicated LAN request endpoint')
         if action in {'ship', 'upload'} and data.get('ready') is not True:
-            raise ValueError('Close Smash and open FTP on the selected Switches. Then check the ready box')
+            raise ValueError('Close Smash on the selected Switches. Then check the ready box')
         updated = dict(self.app.preferences)
-        for name in ('switch1', 'switch2'):
-            host, port = workbench.lan_endpoint(data[name + '_host'] if name + '_host' in data else self.app.host(name),
-                                              data[name + '_port'] if name + '_port' in data else self.app.port(name))
-            updated[name + '_host'], updated[name + '_port'] = host, port
         cache = str(data.get('cargo_home', self.app.preferences.get('cargo_home', ''))).strip()
         updated['cargo_home'] = cache
         previous = self.app.preferences
@@ -146,8 +142,6 @@ class Controller:
         except OSError:
             self.app.preferences = previous
             raise
-        if action == 'connection-settings':
-            return {'saved': True}
         if action in {'ship', 'build', 'upload', 'verify'}:
             if any(key.startswith('diagnostic') for key in data):
                 raise ValueError('Only the standard two-plugin release is supported')
@@ -158,15 +152,22 @@ class Controller:
                 raise ValueError('Backup must be a boolean')
             if not backup:
                 mode['backup'] = False
-            release = upload_switch.release_version(str(data.get('version', '')).strip())
+            release = tool_paths.release_version(str(data.get('version', '')).strip())
             target = data.get('target', 'all')
-            if target not in {'all', 'switch1', 'switch2'}:
-                raise ValueError('Choose Both, Switch 1 or Switch 2')
-            targets = [t for t in self.app.targets() if target == 'all' or t[1] == target]
+            targets = []
+            direct_ftp = None
             if action != 'build':
-                self.app.validate_release_targets(targets)
-            self.app.preferences['gui_target'] = target
-            self.app.save_preferences()
+                if target == 'direct':
+                    import ftp_device
+                    host, port = data.get('ftp_host'), data.get('ftp_port', 5000)
+                    name = f"ftp-{str(host).replace('.', '-')}-{port}"
+                    direct_ftp = ftp_device.FTPDevice(name, {'host': host, 'port': port})
+                    targets = [name]
+                    self.app.preferences.update(ftp_host=host, ftp_port=port)
+                else:
+                    targets = self.app.targets(target)
+                self.app.preferences['gui_target'] = target
+                self.app.save_preferences()
             if action in {'ship', 'build'}:
                 if version() != release:
                     raise ValueError('Choose the current project version; builds do not change versions')
@@ -174,16 +175,19 @@ class Controller:
                 if version() != release:
                     raise RuntimeError('Source version changed during build; upload cancelled')
             if action in {'ship', 'upload', 'verify'}:
-                for host, name in targets:
-                    self.app.run('upload-preview', helper('upload_switch.py', host, '-v', release,
-                        '--port', self.app.port(name), '--target', name, '--dry-run'),
-                        {'version': release, 'build': label, 'target': name, 'host': host})
                 config_parts = [part for part in ('fighters', 'config')
                                 if action != 'verify' and data.get('replace_' + part) is True]
-                if not self.app.upload_release(release, targets, verify=action == 'verify', **mode,
-                                               **({'config_parts': config_parts} if config_parts else {})):
-                    raise RuntimeError('Some Switches failed; inspect individual upload results')
-            return {'version': release, 'build': label, 'targets': [name for _, name in targets]}
+                if direct_ftp:
+                    mode['direct_ftp'] = direct_ftp
+                if config_parts:
+                    mode['config_parts'] = config_parts
+                try:
+                    if not self.app.upload_release(release, targets, verify=action == 'verify', **mode):
+                        raise RuntimeError('Some Switches failed; inspect individual upload results')
+                finally:
+                    if direct_ftp:
+                        direct_ftp.close()
+            return {'version': release, 'build': label, 'targets': targets}
         if action == 'validate':
             path = Path(data.get('file', '')).expanduser().resolve()
             self.app.preferences['sequences'] = str(path)
@@ -195,7 +199,7 @@ class Controller:
             if target == 'both' and source.kind != 'local':
                 raise ValueError('Choose Computer as the source when syncing both Switches')
             destinations = [self.endpoint(name, data.get('destination_file'))
-                            for name in (('switch1', 'switch2') if target == 'both' else (target,))]
+                            for name in (self.app.targets() if target == 'both' else (target,))]
             fighter = str(data.get('fighter', '')).strip() or None
             scope = data.get('scope', 'fighter' if fighter else 'all')
             if scope == 'all' and not transfer.folder(source) and 'scope' in data:
@@ -224,15 +228,15 @@ class Controller:
                 raise ValueError('Preview the transfer and confirm its replacement first')
             plan = self.plan
             if (isinstance(plan, transfer.SwitchPair) or plan.source.kind != 'local' or plan.destination.kind != 'local') and data.get('ready') is not True:
-                raise ValueError('Close Smash on involved Switches and open FTP first')
+                raise ValueError('Close Smash on involved Switches first')
             if self.preview:
                 for pair in plan.plans if isinstance(plan, transfer.SwitchPair) else [plan]:
                     for endpoint in (pair.source, pair.destination):
-                        if endpoint.kind != 'local' and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
+                        if endpoint.kind not in ('local', 'live') and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
                             raise ValueError('Switch connection changed. Preview the transfer again.')
             self.plan = self.plan_id = self.preview = None
             return self.app.history.perform('sequence-transfer', plan.details(),
-                lambda: transfer.commit(plan, self.app.history.directory / 'sequence-backups'))
+                lambda: transfer.commit(plan))
         if action.startswith('editor-'):
             return self.edit(action, data)
         if action == 'helper':
@@ -240,15 +244,6 @@ class Controller:
             if name not in HELPERS:
                 raise ValueError('Unknown original helper')
             args = shlex.split(str(data.get('arguments', '--help')))
-            readonly = args in (['-h'], ['--help'])
-            writes = not readonly and (name.startswith('upload') or name == 'sync_sequences.py'
-                or name == 'build.py' and any(
-                    len(a) > 1 and a.startswith('-') and any(flag.startswith(a) for flag in ('--upload', '-upload'))
-                    for a in args))
-            if writes and data.get('ready') is not True:
-                raise ValueError('Close Smash and open FTP first')
-            if writes and name == 'sync_sequences.py' and data.get('confirmed') is not True:
-                raise ValueError('Confirm sequence transfer/replacement before running this helper')
             return self.app.run('advanced', helper(name, *args), {'helper': name})
         raise ValueError('Unknown action')
 
@@ -262,7 +257,10 @@ class Controller:
             print('Pending fighter edit discarded; the loaded file is unchanged.')
             return {'discarded': True}
         if action == 'editor-load':
-            endpoint = self.endpoint(data.get('editor_endpoint'), data.get('editor_file'))
+            if data.get('editor_endpoint') == 'live':
+                endpoint = self.app.lan.endpoint(data.get('editor_file'), data.get('live_session'))
+            else:
+                endpoint = self.endpoint(data.get('editor_endpoint'), data.get('editor_file'))
             for key in ('editor_endpoint', 'editor_file'):
                 self.app.preferences['gui_' + key] = data.get(key, '')
             self.app.save_preferences()
@@ -297,7 +295,7 @@ class Controller:
             return preview
         if action == 'editor-commit':
             endpoint = self.editor.destination
-            if endpoint.kind != 'local' and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
+            if endpoint.kind not in ('local', 'live') and self.endpoint(endpoint.kind, endpoint.path) != endpoint:
                 raise ValueError('Switch connection changed. Reload the fighter before saving.')
             if not self.editor.preview:
                 raise ValueError('Preview the fighter edit before confirming')

@@ -1,7 +1,16 @@
 """Independent folder/fighter transfers preserve unselected files."""
 from pathlib import Path
+from unittest.mock import Mock
+from zipfile import ZipFile
+
 import pytest
+import tool_paths
 import sequence_transfer as transfer
+
+
+@pytest.fixture(autouse=True)
+def backup_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(tool_paths, 'backup_root', lambda: tmp_path / 'backups')
 
 
 def catalog(root, enabled):
@@ -20,9 +29,11 @@ def test_whole_folder_preserves_unselected_fighters_and_legacy(tmp_path):
     (destination / 'sequences.txt').write_text('legacy untouched')
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
     assert set(plan.source_files) == {'templates.toml', 'fighters/kirby.toml'}
-    result = transfer.commit(plan, tmp_path / 'backups')
+    result = transfer.commit(plan)
     assert result['verified']
-    assert (Path(result['backup']) / 'before/templates.toml').read_text().startswith('[template.example]\nactions="wait:2"\n')
+    assert Path(result['backup']).parent == tmp_path / 'backups'
+    with ZipFile(result['backup']) as archive:
+        assert archive.read('templates.toml') == b'[template.example]\nactions="wait:2"\n'
     assert (destination / 'unrelated.json').read_text() == '{"page": 2}'
     assert (destination / 'fighters/yoshi.toml').exists()
     assert (destination / 'sequences.txt').read_text() == 'legacy untouched'
@@ -39,7 +50,7 @@ def test_selected_fighter_no_templates_read_and_source_recheck(tmp_path):
     assert list(plan.source_files) == ['fighters/kirby.toml']
     (origin / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=false\n')
     with pytest.raises(RuntimeError, match='Source changed'):
-        transfer.commit(plan, tmp_path / 'backups')
+        transfer.commit(plan)
     assert not (tmp_path / 'backups').exists()
 
 
@@ -50,11 +61,11 @@ def test_destination_change_and_new_source_file_invalidate_preview(tmp_path):
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
     (destination / 'templates.toml').write_text('[settings]\nchanged=true\n')
     with pytest.raises(RuntimeError, match='Destination changed'):
-        transfer.commit(plan, tmp_path / 'backups')
+        transfer.commit(plan)
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
     (origin / 'fighters/yoshi.toml').write_text('[yoshi.settings]\nenabled=true\n')
     with pytest.raises(RuntimeError, match='selection changed'):
-        transfer.commit(plan, tmp_path / 'backups')
+        transfer.commit(plan)
 
 
 def test_full_transfer_without_templates_leaves_destination_templates_and_legacy_alone(tmp_path):
@@ -67,7 +78,7 @@ def test_full_transfer_without_templates_leaves_destination_templates_and_legacy
     before = (destination / 'templates.toml').read_bytes()
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
     assert list(plan.source_files) == ['fighters/kirby.toml']
-    transfer.commit(plan, None)
+    transfer.commit(plan, backup=False)
     assert (destination / 'templates.toml').read_bytes() == before
     assert (destination / 'configs.toml').read_text() == 'legacy'
 
@@ -86,133 +97,93 @@ def test_templates_only_transfer(tmp_path):
     catalog(destination, False)
     plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)), parts=('config',))
     assert set(plan.source_files) == {'templates.toml'}
-    transfer.commit(plan, tmp_path / 'backups')
+    transfer.commit(plan)
     assert (destination / 'templates.toml').read_bytes() == (origin / 'templates.toml').read_bytes()
 
 
 def test_remote_legacy_and_staged_paths_rejected():
     for path in ('/ultimate/kirby_assist/sequences.txt', '/ultimate/kirby_assist/sequences.upload.txt', '/ultimate/kirby_assist/config.txt', '/ultimate/kirby_assist/configs.toml', '/ultimate/kirby_assist/config.toml', '/ultimate/kirby_assist/menu.json'):
         with pytest.raises(ValueError):
-            transfer.Endpoint('switch1', path)
+            transfer.Endpoint('switch', path, Mock())
 
 
-def test_host_backups_all_verified_before_first_config_overwrite(tmp_path, monkeypatch):
+def test_mcp_rejects_unsafe_listing_before_reading():
+    device = Mock()
+    device.names.return_value = ['../kirby.toml']
+    source = transfer.Endpoint('switch', transfer.ACTIVE, device)
+    with pytest.raises(ValueError, match='Invalid remote fighter'):
+        transfer.file_names(source)
+    device.read.assert_not_called()
+
+
+def test_mcp_transfer_reuses_devices_and_publishes_only_changes(tmp_path):
     origin = tmp_path / 'repo'
     catalog(origin, True)
-    events = []
-    originals = {'templates.toml': b'[template.example]\nactions="wait:2"\n',
-                 'fighters/kirby.toml': b'[kirby.settings]\nenabled=false\n'}
-    source = transfer.Endpoint('local', str(origin))
-    target = transfer.Endpoint('switch1', transfer.ACTIVE)
-    plan = transfer.FolderPlan(source, target, None,
-                              {name: (origin / name).read_bytes() for name in originals}, originals, 'test')
-    files = {transfer.ACTIVE + '/' + name: raw for name, raw in originals.items()}
-    class Peer:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def cwd(self, path): pass
-        def rename(self, source, destination):
-            files[destination] = files.pop(source)
-        def delete(self, path):
-            del files[path]
-        def storbinary(self, command, handle):
-            path = command[5:]
-            backups = list((tmp_path / 'backups').iterdir())
-            assert len(backups) == 1
-            for name, raw in originals.items():
-                assert (backups[0] / 'before' / name).read_bytes() == raw
-            events.append(('write', path))
-            files[path] = handle.read()
-        def retrbinary(self, command, consume):
-            path = command[5:]
-            events.append(('read', path))
-            consume(files[path])
-    monkeypatch.setattr(transfer, 'connect', lambda endpoint: Peer())
-    result = transfer.commit(plan, tmp_path / 'backups')
-    assert result['verified']
-    assert all(not path.endswith('.bak') for _, path in events)
-    writes = [path for operation, path in events if operation == 'write']
-    assert len(writes) == len(originals) and all(path.endswith('.pending') for path in writes)
-    assert files == {transfer.ACTIVE + '/' + name: raw for name, raw in plan.source_files.items()}
+    files = {transfer.ACTIVE + '/' + name: (origin / name).read_bytes()
+             for name in ('templates.toml', 'fighters/kirby.toml')}
+    source, target = Mock(), Mock()
+    source.names.side_effect = lambda path: [key.split('/')[-1] for key in files if key.rsplit('/', 1)[0] == path]
+    source.read.side_effect = lambda path, limit: files.get(path)
+    config = transfer.ACTIVE + '/templates.toml'
+    target.read.side_effect = lambda path, limit: None if path == config else files.get(path)
+    target.publish.return_value = None
+    plan = transfer.prepare(transfer.Endpoint('switch-alpha', transfer.ACTIVE, source),
+                            transfer.Endpoint('switch-beta', transfer.ACTIVE, target))
+    with pytest.raises(TypeError):
+        plan.source_files['templates.toml'] = b'changed'
+    target.publish.assert_not_called()
+    result = transfer.commit(plan, backup=False)
+    assert result['verified'] and result['backup'] is None
+    target.publish.assert_called_once_with({config: files[config]}, {config: None}, backup=False)
+    assert not (tmp_path / 'backups').exists()
 
 
-@pytest.mark.parametrize('failure', ['stage', 'publish', 'conflict', 'lost_reply'])
-def test_remote_failure_preserves_originals_and_concurrent_edits(monkeypatch, failure):
-    before = {'/a': b'old', '/b': b'prior', '/new': None}
-    files = {'/a': b'old', '/b': b'prior'}
-    monkeypatch.setattr(transfer, 'remote_read', lambda ftp, path: files.get(path))
-
-    class Peer:
-        def cwd(self, path): pass
-        def storbinary(self, command, handle):
-            path = command[5:]
-            files[path] = handle.read()
-            if path.startswith('/b.'):
-                if failure == 'stage':
-                    files[path] = b'torn'
-                if failure == 'conflict':
-                    files['/b'] = b'external edit'
-        def rename(self, source, destination):
-            if failure == 'publish' and source.endswith('.pending') and destination == '/b':
-                raise OSError('rename refused')
-            assert destination not in files
-            files[destination] = files.pop(source)
-            if failure == 'lost_reply' and source == '/b':
-                raise OSError('lost rename reply')
-        def delete(self, path):
-            del files[path]
-
-    with pytest.raises((RuntimeError, OSError)):
-        transfer.publish_remote(Peer(), {'/a': b'one', '/new': b'two', '/b': b'three'}, before)
-    assert files == {'/a': b'old', '/b': b'external edit' if failure == 'conflict' else b'prior'}
-
-
-def test_host_backup_failure_prevents_all_configuration_overwrites(tmp_path, monkeypatch):
+def test_mcp_pair_preflights_both_devices_before_publishing(tmp_path):
     origin = tmp_path / 'repo'
     catalog(origin, True)
-    original = b'[template.example]\nactions="wait:2"\n'
-    (origin / 'fighters/kirby.toml').unlink()
-    source = transfer.Endpoint('local', str(origin))
-    target = transfer.Endpoint('switch1', transfer.ACTIVE)
-    data = {'templates.toml': (origin / 'templates.toml').read_bytes()}
-    plan = transfer.FolderPlan(source, target, None, data, {'templates.toml': original}, 'test')
-    events = []
-    class Peer:
-        def __enter__(self): return self
-        def __exit__(self, *args): pass
-        def storbinary(self, command, handle):
-            events.append(command)
-        def retrbinary(self, command, consume):
-            consume(b'corrupt backup' if command.endswith('.bak') else original)
-    monkeypatch.setattr(transfer, 'connect', lambda endpoint: Peer())
-    from unittest.mock import patch
-    with patch.object(transfer, 'write_generated', side_effect=OSError('backup failed')):
-        with pytest.raises(OSError, match='backup failed'):
-            transfer.commit(plan, tmp_path / 'backups')
-    assert not events
+    first, second = Mock(), Mock()
+    first.read.return_value = second.read.return_value = None
+    second.require_closed.side_effect = RuntimeError('Close Smash')
+    targets = [transfer.Endpoint('switch-alpha', transfer.ACTIVE, first), transfer.Endpoint('switch-beta', transfer.ACTIVE, second)]
+    pair = transfer.SwitchPair(transfer.prepare_many(transfer.Endpoint('local', str(origin)), targets))
+    with pytest.raises(RuntimeError, match='Close Smash'):
+        transfer.commit(pair)
+    first.publish.assert_not_called()
+    second.publish.assert_not_called()
 
 
-def test_explicit_direction_target_confirmation_required_before_connection():
-    from unittest.mock import patch
-    import sync_sequences as sync
-    with patch('sequence_transfer.connect') as connection:
-        for args in ([], ['--direction', 'repo-to-switch', '--target', 'switch1'],
-                     ['--direction', 'repo-to-switch', '--target', 'switch1', '--confirm']):
-            with pytest.raises(SystemExit):
-                sync.main(args)
-        connection.assert_not_called()
+def test_editor_rechecks_mcp_original_and_reports_device_backup(tmp_path):
+    from fighter_editor import Session
+    path = transfer.ACTIVE + '/fighters/kirby.toml'
+    device = Mock()
+    original = b'[kirby.neutral.test]\nactions="wait:1"\n'
+    updated = original.replace(b'wait:1', b'wait:2')
+    device.read.return_value = original
+    device.publish.return_value = tmp_path / 'device.zip'
+    editor = Session(tmp_path / 'editor')
+    editor.load(transfer.Endpoint('switch-alpha', path, device))
+    preview = editor.prepare_text('kirby', updated.decode(), editor.load_id, 'request')
+    device.read.return_value = b'concurrent edit'
+    with pytest.raises(RuntimeError, match='Destination changed'):
+        editor.commit(preview['plan_id'], confirmed=True, ready=True)
+    device.publish.assert_not_called()
+    device.read.return_value = original
+    result = editor.commit(preview['plan_id'], confirmed=True, ready=True)
+    device.publish.assert_called_once_with({path: updated}, {path: original}, backup=True)
+    assert result['backup'] == str(device.publish.return_value)
+    assert not (tmp_path / 'backups').exists()
 
 
-def test_cli_preview_uses_saved_switch_route(tmp_path, monkeypatch):
-    import sync_sequences as sync
-    from unittest.mock import patch
-    monkeypatch.setenv("KIRBY_ASSIST_STATE_DIR", str(tmp_path))
-    (tmp_path / "preferences.json").write_text('{"switch2_host":"10.0.0.8","switch2_port":5100}')
-    with patch.object(transfer, "prepare") as prepare, patch.object(transfer, "commit") as commit:
-        sync.main(["--direction", "repo-to-switch", "--target", "switch2", "--dry-run"])
-        destination = prepare.call_args.args[1]
-        assert (destination.host, destination.port) == ("10.0.0.8", 5100)
-        commit.assert_not_called()
+def test_local_backup_failure_prevents_overwrites(tmp_path, monkeypatch):
+    origin, destination = tmp_path / 'repo', tmp_path / 'device'
+    catalog(origin, True)
+    catalog(destination, False)
+    original = (destination / 'templates.toml').read_bytes()
+    plan = transfer.prepare(transfer.Endpoint('local', str(origin)), transfer.Endpoint('local', str(destination)))
+    monkeypatch.setattr(transfer.switch_mcp, 'backup_files', Mock(side_effect=OSError('backup failed')))
+    with pytest.raises(OSError, match='backup failed'):
+        transfer.commit(plan)
+    assert (destination / 'templates.toml').read_bytes() == original
 
 
 def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path):
@@ -231,25 +202,29 @@ def test_two_targets_recheck_before_any_write_and_skip_identical_files(tmp_path)
     original = (roots[1] / 'templates.toml').read_bytes()
     (roots[2] / 'templates.toml').write_text('[menu]\nscale=85\n')
     with pytest.raises(RuntimeError, match='Destination changed'):
-        transfer.commit(pair, backup)
+        transfer.commit(pair)
     assert (roots[1] / 'templates.toml').read_bytes() == original
     assert not backup.exists()
     fighter = roots[1] / 'fighters/kirby.toml'
     before = fighter.stat()
     plans = transfer.prepare_many(source, [first, second])
-    result = transfer.commit(transfer.SwitchPair(plans), backup)
+    result = transfer.commit(transfer.SwitchPair(plans))
     assert len(result['destinations']) == 2
     for item, root in zip(result['destinations'], roots[1:]):
         assert item['verified']
         assert (root / 'templates.toml').read_bytes() == (roots[0] / 'templates.toml').read_bytes()
-        assert not (Path(item['backup']) / 'before/fighters/kirby.toml').exists()
+    archive, = backup.iterdir()
+    assert all(item['backup'] == str(archive) for item in result['destinations'])
+    with ZipFile(archive) as saved:
+        assert sorted(saved.namelist()) == ['1/templates.toml', '2/templates.toml']
     assert fighter.stat().st_mtime_ns == before.st_mtime_ns
     assert fighter.stat().st_ino == before.st_ino
 
 
-def test_duplicate_switch_addresses_are_rejected_before_reading(tmp_path):
+def test_duplicate_switch_devices_are_rejected_before_reading(tmp_path):
     local = transfer.Endpoint('local', str(tmp_path))
-    switches = [transfer.Endpoint(name, transfer.ACTIVE, 5000, '192.168.1.7')
+    device = Mock()
+    switches = [transfer.Endpoint(name, transfer.ACTIVE, device)
                 for name in ('switch1', 'switch2')]
     with pytest.raises(ValueError, match='distinct'):
         transfer.prepare_many(local, switches)

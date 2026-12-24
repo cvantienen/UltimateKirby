@@ -1,4 +1,5 @@
 //! Native-input scheduling, spatial ledge placement and zero-frame branches.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::config::settings::AssistSettings;
@@ -8,7 +9,7 @@ use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPP
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 fn recipe(actions: &str) -> Sequence {
     Catalog::parse(&format!(
-        "[bowser.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
+        "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\ntimeout=3600\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -40,7 +41,7 @@ fn sample(
     inward: f32,
 ) -> ControllerOutput {
     t.sample(
-        AssistSettings::default(),
+        support::fixture_settings(),
         c,
         Some(enemy(c.motion_frame, x)),
         anchor,
@@ -321,11 +322,11 @@ fn positioning_cancels_on_air_unsafe_floor_missing_ledge_or_timeout_without_foll
 }
 #[test]
 fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
-    let text="[bowser.attack.test]\nstart_delay=0\nactions=run_to_ledge:12:0.8:1.5:8:240,if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n";
+    let text=&format!("[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=run_to_ledge:12:0.8:1.5:8:240,if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n");
     let first = Catalog::parse(text).unwrap();
     let saved = persist::update(
         text,
-        15,
+        FIXTURE_KIND,
         kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Attack,
         "test",
         first.entries()[0].sequence,
@@ -348,7 +349,7 @@ fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
     ] {
         assert!(
             Catalog::parse(&format!(
-                "[bowser.attack.test]\nstart_delay=0\nactions={actions}\n"
+                "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions={actions}\n"
             ))
             .is_err(),
             "{actions}"

@@ -197,7 +197,7 @@ const workspaceSections = {
     pages: [
       ["editor", "Fighter editor"],
       ["sequences", "TOML transfers"],
-      ["lanEditor", "Training connection"],
+      ["lanEditor", "Live Editor"],
     ],
   },
   releases: {
@@ -255,10 +255,10 @@ function navigateWorkspace(name) {
     localStorage.setItem("wb-tab", page);
   } catch (_) {}
 }
-function openFtpSettings() {
+function openServerReadiness() {
   tab("ship");
-  $("switch1Host").focus();
-  $("ftp-operations").scrollIntoView?.({ block: "nearest" });
+  $("ready").focus();
+  $("server-readiness").scrollIntoView?.({ block: "nearest" });
 }
 function buildSidebar() {
   for (const [section, info] of Object.entries(workspaceSections)) {
@@ -301,9 +301,9 @@ function showOfflineSmoke() {
 function updateHome(state) {
   $("home-operation").textContent =
     `${state.busy ? "Operation running" : "No operation running"} · ${state.status}`;
-  $("home-training").textContent = state.lan_editor?.connected
-    ? "Training connection: connected"
-    : "Training connection: disconnected";
+  $("home-live").textContent = state.lan_editor?.connected
+    ? (state.lan_editor.editing ? "Live Editor: connected · editing" : "Live Editor: connected · editor closed")
+    : "Live Editor: disconnected";
   const rows = state.history || [];
   const failed = rows.filter((row) => row.status === "failed").length;
   $("home-activity-summary").textContent = rows.length
@@ -325,10 +325,17 @@ function updateHome(state) {
   }
 }
 function initDashboard() {
+  if (INITIAL.docs_url && /^https?:\/\//i.test(INITIAL.docs_url)) {
+    $("docs").href = INITIAL.docs_url;
+    $("docs").hidden = false;
+  } else if (INITIAL.docs_error) {
+    $("docsError").textContent = "Docs unavailable: " + INITIAL.docs_error;
+    $("docsError").hidden = false;
+  }
   for (const button of document.querySelectorAll(
-    '[onclick="openFtpSettings()"]',
+    '[onclick="openServerReadiness()"]',
   ))
-    button.onclick = openFtpSettings;
+    button.onclick = openServerReadiness;
   buildSidebar();
   for (const button of document.querySelectorAll("#workbenchNav [data-section]"))
     button.onclick = () => tab(button.dataset.section);

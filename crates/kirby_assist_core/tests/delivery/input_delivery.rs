@@ -1,6 +1,7 @@
 //! Final controller delivery regressions shared by ledge/button/Auto react tapes.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::mapper_model;
-use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_guard_release, mapped_literal_buttons};
+use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_guard_release};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::{LEFT_STICK_DIRECTIONS, ManualOverlay, TurboOutput};
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
@@ -81,7 +82,7 @@ fn battle_fallback_reserves_l_without_eating_normal_actions() {
 }
 
 #[test]
-fn reserved_counter_and_spacing_keys_do_not_count_as_manual_attacks_or_jumps() {
+fn reserved_menu_keys_do_not_count_as_manual_attacks_or_jumps() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::manual_controls::ManualTakeover;
     let layout = ControlLayout::Default;
@@ -135,14 +136,14 @@ fn selected_receipts_require_raw_delivery_without_spending_retry_observations() 
     for grab in [false, true] {
         for special in [false, true] {
             let delivered = requirements.with_raw_delivery(grab, special);
-            assert_eq!(delivered.reflect, special);
+            assert!(!delivered.reflect);
             assert_eq!(delivered.grab_target, grab.then_some(2));
             assert_eq!(delivered.dodge_punish_target, grab.then_some(3));
             assert_eq!(
                 delivered.up_special,
                 special.then_some((5, Owner::OutOfShield))
             );
-            assert!(delivered.counter);
+            assert!(!delivered.counter);
             assert!(delivered.spacing);
             assert_eq!(delivered.dodge_target, Some(4));
         }
@@ -192,10 +193,9 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
         metadata.cancel_right_stick(Some(Owner::OutOfShield), grab, situation::GROUND, false),
         Some([0.; 2])
     );
-    assert_eq!(
-        metadata.cancel_right_stick(Some(Owner::Counter), owned, situation::AIR, true),
-        Some([0.; 2])
-    );
+    for owner in [Owner::Counter, Owner::Reflect] {
+        assert_eq!(metadata.cancel_right_stick(Some(owner), owned, situation::AIR, true), None);
+    }
     assert_eq!(
         metadata.cancel_right_stick(
             Some(Owner::Spacing),
@@ -241,10 +241,7 @@ fn inactive_spacing_preserves_manual_movement_and_actions_on_ground_and_in_air()
     for airborne in [false, true] {
         for side in [-1., 1.] {
             for direction in [[side, 0.], [side, 0.5], [0., 1.], [0., -1.], [0.; 2]] {
-                let cfg = Config {
-                    engagement_range: 0.,
-                    ..Config::default()
-                };
+                let cfg = Config::default();
                 let c = GameplayContext {
                     gameplay: true,
                     can_control: true,
@@ -267,7 +264,7 @@ fn inactive_spacing_preserves_manual_movement_and_actions_on_ground_and_in_air()
                 for tick in 1..=5 {
                     let out = spacing.sample(
                         tick,
-                        true,
+                        false,
                         cfg,
                         c,
                         Some(Opponent {
@@ -318,57 +315,6 @@ fn attack_only_spacing_preserves_physical_movement_when_no_attack_is_available()
         assert_eq!(raw.stick, [side, 0.25]);
         assert_eq!(raw.owned_buttons, 0);
     }
-}
-
-#[test]
-fn counter_literal_delivery_survives_raw_mapping_loss() {
-    use kirby_assist_core::assistance::counter::{Config, Context, Counter, Threat};
-    use kirby_assist_core::fighters::fighter_kinds;
-    use kirby_assist_core::fighters::native_states::{situation, status};
-    use kirby_assist_core::shared::timing::AnimationSample;
-    let mut counter = Counter::new();
-    let c = Context {
-        kind: fighter_kinds::LUCINA,
-        situation: situation::AIR,
-        recovery_input: false,
-        can_special: true,
-        stopped: false,
-        animation: AnimationSample {
-            object: 1,
-            status: status::FALL,
-            kind: 1,
-            frame: 1.,
-            auxiliary: 0.,
-        },
-    };
-    let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
-    let out = counter.sample(
-        true,
-        Some(config),
-        c,
-        Some(Threat {
-            id: 7,
-            motion: 9,
-            status: status::ATTACK,
-            frame: 3.,
-            in_frames: 1.,
-        }),
-    );
-    assert_eq!(out.requested, MAPPER_B);
-    let raw = ManualOverlay::default().apply_controls(
-        ButtonTrace::default(),
-        [1., 0.],
-        TurboOutput { stick: out.stick },
-        0,
-        out.requested,
-        out.owned,
-    );
-    assert_eq!(raw.stick, [0., -1.]);
-    let mapped = mapped_literal_buttons(MAPPED_ATTACK | MAPPED_GUARD, out.requested);
-    assert_eq!(mapped & MAPPED_SPECIAL, MAPPED_SPECIAL);
-    assert_eq!(mapped & (MAPPED_ATTACK | MAPPED_GUARD), 0);
-    counter.mapped();
-    assert!(counter.awaiting_receipt());
 }
 
 #[test]
@@ -487,82 +433,9 @@ fn ended_guard_releases_only_its_request_and_never_overwrites_the_next_owner() {
     }
 }
 
-#[test]
-fn counter_down_special_and_retry_release_survive_held_physical_inputs() {
-    use kirby_assist_core::assistance::counter::{Config, Context, Counter, Threat};
-    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
-    use kirby_assist_core::fighters::native_states::{situation, status};
-    use kirby_assist_core::shared::timing::AnimationSample;
-    let mut policy = Counter::new();
-    let mut overlay = ManualOverlay::default();
-    let config = Config {
-        startup: 5.,
-        input_delay: 0.,
-        margin: 2.,
-        half_width: 5.,
-        height: 16.,
-        half_depth: 5.,
-    };
-    let mut ctx = Context {
-        kind: LUCINA,
-        situation: situation::GROUND,
-        recovery_input: false,
-        can_special: true,
-        stopped: false,
-        animation: AnimationSample {
-            object: 1,
-            status: status::RUN,
-            kind: 1,
-            frame: 1.,
-            auxiliary: 0.,
-        },
-    };
-    let threat = Threat {
-        id: 7,
-        motion: 9,
-        status: status::ATTACK,
-        frame: 3.,
-        in_frames: 6.,
-    };
-    for step in 0..4 {
-        ctx.animation.frame = step as f32 + 1.;
-        let selected = policy.sample(true, Some(config), ctx, Some(threat));
-        if step == 1 {
-            policy.poll_receipt(2);
-            continue;
-        }
-        let raw = overlay.apply_controls(
-            ButtonTrace {
-                held: GAMEPLAY_BUTTONS | LEFT_STICK_DIRECTIONS,
-                previous: GAMEPLAY_BUTTONS | LEFT_STICK_DIRECTIONS,
-                ..Default::default()
-            },
-            [1., 1.],
-            TurboOutput {
-                stick: selected.stick,
-            },
-            sequence_flick_consumption(selected.owned, false),
-            selected.requested,
-            selected.owned,
-        );
-        assert_eq!(raw.buttons.held & (GAMEPLAY_BUTTONS & !MAPPER_B), 0);
-        if step == 2 {
-            assert_eq!(raw.buttons.held & MAPPER_B, 0);
-            policy.mapped_release();
-        } else {
-            assert_ne!(raw.buttons.held & MAPPER_B, 0);
-            let stick = exclusive_sequence_stick(selected.owned, selected.stick).unwrap();
-            assert_eq!(mapped_stick_axis(stick[0]), 0);
-            assert_eq!(mapped_stick_axis(stick[1]), -127);
-            policy.mapped();
-            policy.poll_receipt(1);
-        }
-    }
-}
-
 fn tape(actions: &str) -> InputTimeline {
     let catalog = Catalog::parse(&format!(
-        "[bowser.roll.test]\nstart_delay=0\nactions={actions}\n"
+        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
     ))
     .unwrap();
     InputTimeline::new(
@@ -810,7 +683,7 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
     use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     use kirby_assist_core::settings_menu::MenuSelection;
     assert_eq!(
-        Catalog::parse("[bowser.r.rebound]\ndefault=true\nbuiltin=normal\n").unwrap_err(),
+        Catalog::parse(&format!("[{FIXTURE_NAME}.r.rebound]\ndefault=true\nbuiltin=normal\n")).unwrap_err(),
         "line 1: unknown situation r"
     );
     let layout = ControlLayout::Default;
@@ -823,11 +696,11 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
         Builtin::CounterToggle,
         Builtin::LModeSwap,
     ] {
-        let source=format!("[bowser.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[bowser.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
+        let source=format!("[{FIXTURE_NAME}.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[{FIXTURE_NAME}.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
         let cat = Catalog::parse(&source).unwrap();
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&cat).unwrap();
-        let p = &profiles.profile(15).unwrap().menu_options;
+        let p = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
         let mut menu = MenuSelection::new(p);
         menu.set_binding_input(0, layout);
         menu.input_with_editing(0, p, false);
@@ -1099,13 +972,13 @@ fn guard_release_clears_hold_history_without_losing_attack_or_jump() {
 }
 
 #[test]
-fn spacing_retreat_requires_projected_pressure_and_floor_in_the_escape_direction() {
+fn spacing_retreat_requires_measured_pressure_and_floor_in_the_escape_direction() {
     use kirby_assist_core::assistance::auto_spacing::{Config, Spacing};
     use kirby_assist_core::shared::observations::gameplay::Opponent;
     use kirby_assist_core::fighters::native_states::{situation, status};
     let mut c = GameplayContext {
         gameplay: true, can_control: true, status: status::WAIT, situation: situation::GROUND,
-        facing: 1., walk_stick: Some(0.6), spacing_reach: Some(14.), ..Default::default()
+        facing: 1., walk_stick: Some(0.6), shield_threat: true, ..Default::default()
     };
     let mut enemy = Opponent {
         position: [20., 0.], velocity: [-2., 0.], situation: situation::GROUND,
@@ -1116,8 +989,10 @@ fn spacing_retreat_requires_projected_pressure_and_floor_in_the_escape_direction
     assert_eq!(sample(c, enemy), None);
     c.safe_ground = [true, false];
     assert_eq!(sample(c, enemy), Some([-0.6, 0.]));
-    enemy.velocity = [2., 0.];
+    c.shield_threat = false;
     assert_eq!(sample(c, enemy), None);
+    c.shield_threat = true;
+    enemy.velocity = [2., 0.];
     enemy.position = [-10., 0.];
     assert_eq!(sample(c, enemy), None);
     c.safe_ground = [true; 2];

@@ -359,6 +359,14 @@ fn disabling_tech_releases_ownership_without_erasing_a_delivered_native_lockout(
 }
 #[test]
 fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility() {
+    let body = Body {
+        half_width: 1.5,
+        floor_origin: 0.,
+        wall: [0., 4., 8.],
+        ceiling_origin: 8.,
+        floor_padding: 0.,
+        ceiling_padding: 0.,
+    };
     let platform = |r: kirby_assist_core::assistance::survival::tech_prediction::CollisionRay| {
         if !r.passable || r.delta[1] >= 0. {
             return false;
@@ -374,11 +382,13 @@ fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility(
         -2.,
         5.,
         0.,
-        Body::default(),
+        body,
         [true; 3],
         platform,
     );
-    assert!(hit.is_some_and(|t| (1.0..=5.).contains(&t)), "{hit:?}");
+    assert_eq!(hit, Some(2.));
+    let narrow = Body { half_width: 0.5, ..body };
+    assert_eq!(first_contact_swept(0., 10., 5., -2., 5., 0., narrow, [true; 3], platform), None);
     assert_eq!(
         first_contact_swept(
             0.,
@@ -387,7 +397,7 @@ fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility(
             -2.,
             5.,
             0.,
-            Body::default(),
+            body,
             [false, true, true],
             platform
         ),
@@ -401,7 +411,7 @@ fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility(
             0.,
             5.,
             0.,
-            Body::default(),
+            body,
             [false, true, false],
             |r| {
                 let t = (side * 24. - r.origin[0]) / r.delta[0];
@@ -417,7 +427,7 @@ fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility(
         5.,
         5.,
         0.,
-        Body::default(),
+        body,
         [false, false, true],
         |r| {
             let t = (18. - r.origin[1]) / r.delta[1];

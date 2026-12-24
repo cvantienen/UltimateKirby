@@ -15,7 +15,7 @@ HELLO, FRAME, END, HEARTBEAT, SCENE, MENU = range(1, 7)
 SCENE_DATA = struct.Struct('<BBBBIII')
 MENU_DATA = struct.Struct('<BBHi')
 PHASES = ('Unknown', 'Idle (nonbattle)', 'Playing', 'Results')
-PAGES = ('Ledge', 'Buttons', 'Assists', 'Fighter', 'Style', 'TCP')
+PAGES = ('Ledge', 'Buttons', 'Assists', 'Fighter', 'Style', 'TCP', 'Diagnostics')
 
 
 def decode_scene(payload):
@@ -62,13 +62,17 @@ class Envelope(NamedTuple):
     payload: bytes
 
 
+class IncompleteStream(ValueError):
+    """The transport closed before the next complete envelope."""
+
+
 def envelopes(stream, *, full=False):
     """Validate a single session from a buffered TCP stream or KBTM file."""
     session = None
     sequence = dropped = failures = elapsed = 0
     while header := stream.read(HEADER.size):
         if len(header) != HEADER.size:
-            raise ValueError('Truncated telemetry header')
+            raise IncompleteStream('Truncated telemetry header')
         magic, version, kind, reserved, size, sid, seq, gen, us, lost, failed = HEADER.unpack(header)
         if (magic != b'KBTM' or version != 1 or reserved or size > MAX_PAYLOAD
                 or kind not in (HELLO, FRAME, END, HEARTBEAT, SCENE, MENU)
@@ -83,7 +87,7 @@ def envelopes(stream, *, full=False):
             raise ValueError('Invalid telemetry session, sequence or counters')
         payload = stream.read(size)
         if len(payload) != size:
-            raise ValueError('Truncated telemetry payload')
+            raise IncompleteStream('Truncated telemetry payload')
         if kind == FRAME:
             validate_frame(payload, gen, full)
         elif kind == SCENE:
@@ -93,7 +97,7 @@ def envelopes(stream, *, full=False):
         session, sequence, elapsed, dropped, failures = sid, seq + 1, us, lost, failed
         yield Envelope(header, kind, sid, seq, gen, us, lost, failed, payload)
     if session is None:
-        raise ValueError('Missing hello')
+        raise IncompleteStream('Missing hello')
 
 
 def receive(stream, archive=None, *, full=False, extract=None):
@@ -108,9 +112,12 @@ def receive(stream, archive=None, *, full=False, extract=None):
             if seq == extract:
                 return payload
         elif kind == SCENE:
-            print(f'seq={seq} scene={decode_scene(payload)}', flush=True)
+            print(f'seq={seq} elapsed_us={us} scene={decode_scene(payload)}', flush=True)
         elif kind == MENU:
-            print(f'seq={seq} Kirby Assist overlay={decode_menu(payload)}', flush=True)
+            menu = decode_menu(payload)
+            page = (menu['page'] or 'unknown page') if menu['visible'] else 'hidden'
+            fighter = menu['fighter_kind'] if menu['fighter_kind'] is not None else 'unknown'
+            print(f'seq={seq} elapsed_us={us} Kirby Assist overlay={page} fighter_kind={fighter}', flush=True)
         if archive is not None:
             archive.write(header)
             archive.write(payload)

@@ -40,9 +40,9 @@ impl AutomaticConfig<'_> {
         let close = self.shield_grab.map_or(close, |sequence| sequence.reaction.max);
         AutomaticLimits {
             close,
-            shield_height: self.shield_grab.map_or(24., |sequence| sequence.reaction.height),
+            shield_height: self.shield_grab.map_or(0., |sequence| sequence.reaction.height),
             backup: self.backup.map_or(close, |sequence| sequence.reaction.max),
-            backup_height: self.backup.map_or(24., |sequence| sequence.reaction.height),
+            backup_height: self.backup.map_or(0., |sequence| sequence.reaction.height),
         }
     }
 }

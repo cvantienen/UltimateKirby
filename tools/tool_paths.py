@@ -18,6 +18,19 @@ def release_version(value: str) -> str:
 
 
 PLUGIN_NAMES = ("libkirby_assist.nro", "libgame_reader.nro")
+PLUGIN_DIR = Path("atmosphere/contents/01006A800016E000/romfs/skyline/plugins")
+
+
+def project_root() -> Path:
+    return Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", TOOLS_ROOT.parent)).expanduser().resolve()
+
+
+def backup_root(root: Path | None = None) -> Path:
+    return (root or project_root()).parent
+
+
+def release_root(root: Path | None = None) -> Path:
+    return (root or project_root()) / "deployment/Standard"
 
 
 def validate_nro(data: bytes, name: str = "Plugin") -> None:
@@ -55,9 +68,6 @@ for folder in ("workbench_app", "release", "sequences", "maintenance"):
 
 HELPER_FOLDERS = {
     "build.py": "release",
-    "upload_switch.py": "release",
-    "upload_all_switches.py": "release",
-    "sync_sequences.py": "sequences",
     "sequence_sources.py": "sequences",
     "sequence_validation.py": "sequences",
 }

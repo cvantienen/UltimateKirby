@@ -302,28 +302,6 @@ fn timeline_deployment_validates_all_recipes() {
         "/tests/fixtures/legacy_sequences.txt"
     )))
     .unwrap();
-    let lucina = catalog
-        .tuning
-        .get(&crate::fighters::fighter_kinds::LUCINA)
-        .unwrap();
-    assert!(crate::assistance::counter::Config::for_fighter(
-        crate::fighters::fighter_kinds::LUCINA,
-        *lucina
-    )
-    .is_some());
-    let gamewatch = catalog
-        .tuning
-        .get(&crate::fighters::fighter_kinds::MR_GAME_AND_WATCH)
-        .unwrap();
-    assert_eq!(
-        gamewatch.0[crate::fighters::fighter_tuning::REFLECT_DEFAULT],
-        Some(1.0)
-    );
-    assert!(crate::fighters::game_and_watch::Config::for_fighter(
-        crate::fighters::fighter_kinds::MR_GAME_AND_WATCH,
-        *gamewatch
-    )
-    .is_some());
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
 }

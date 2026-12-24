@@ -302,25 +302,6 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
 }
 
 #[test]
-fn idle_counter_and_spacing_holds_coexist_when_binding_starts_are_blocked() {
-    let (mut selection, presets) = spacing_selection();
-    selection.y_fighter_kind = crate::fighters::fighter_kinds::LUCINA;
-    selection.choices[PresetSlot::X as usize] = presets.list(PresetSlot::X).options.len()
-        + Builtin::Counter.visible_template_offset().unwrap();
-    selection.block_binding_starts(true);
-    selection.capture_binding_input(MAPPER_X | MAPPER_L, &presets);
-    assert!(selection.counter_held());
-    assert!(selection.auto_spacing_held());
-    assert!(!selection.reserves_automatic_modes());
-    selection.capture_binding_input(MAPPER_X, &presets);
-    assert!(selection.counter_held());
-    assert!(!selection.auto_spacing_held());
-    selection.capture_binding_input(0, &presets);
-    assert!(!selection.counter_held());
-    assert!(!selection.reserves_automatic_modes());
-}
-
-#[test]
 fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
     use crate::fighters::fighter_profiles::FighterProfiles;
     use crate::sequence_config::{Catalog, Sequence, persist};
@@ -364,7 +345,7 @@ fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
         );
         fresh.menu_hidden = true;
         fresh.capture_binding_input(PresetSlot::Y.button(), &presets);
-        assert!(!fresh.counter_held());
+        assert_eq!(fresh.builtin_consumed & PresetSlot::Y.button(), 0);
         let saved = persist::update(
             "",
             kind,

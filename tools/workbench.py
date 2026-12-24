@@ -3,7 +3,7 @@
 
 Run python3 tools/workbench.py (or --web / --gui) to open the web UI.
 --history prints operation history without starting the UI or device operations.
---project selects a checkout; --state-dir selects local preferences/backups.
+--project selects a checkout; --state-dir selects local preferences.
 Opening the launcher never builds or uploads. Build/upload helpers remain
 noninteractive and preserve their validation, confirmation, and backup checks.
 """
@@ -14,9 +14,6 @@ from contextlib import contextmanager
 import fcntl
 import json
 import os
-import threading
-import time
-import re
 from pathlib import Path
 import shlex
 import sys
@@ -26,17 +23,17 @@ import tool_paths
 import sequence_sources as sources
 import sequence_transfer as transfer
 from tool_paths import tomllib
-import upload_switch
+import deployment
+import switch_mcp
 import workbench_history
-from lan_network import TARGETS, lan_endpoint, saved_route, validate_distinct_hosts
+from live_editor import LiveEditor
 from workbench_history import History, ROOT, STATE, command
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist"
 
-HELPERS = ("build.py", "upload_all_switches.py", "upload_switch.py",
-           "sync_sequences.py", "sequence_validation.py",
+HELPERS = ("build.py", "sequence_validation.py",
            "sequence_sources.py")
 # Configuration files are independent of the build and plugin upload.
 
@@ -54,178 +51,16 @@ def helper(name, *args):
     return [sys.executable, str(script), *map(str, args)]
 
 
-from workbench_broker import BrokerEditorPeer
-
-
-class LanClient:
-    """Explicit LAN session; fragment retries never repeat a request."""
-    def __init__(self, *, offline_smoke=False):
-        self.offline_smoke = offline_smoke
-        self.lock = threading.Lock()
-        self.state_lock = threading.RLock()
-        self.connected = False
-        self.host, self.port, self.token = '', 4244, ''
-        self.transport = 'udp'
-        self.editing = False
-        self.revision = None
-        self.original = None
-        self.preview_text = None
-        self.next = 0
-        self.generation = 0
-
-    def disconnect(self):
-        with self.state_lock:
-            self.generation += 1
-            self.connected = self.editing = False
-            self.token = ''
-            self.revision = self.original = self.preview_text = None
-            self.next = 0
-        return {'connected': False}
-
-    @contextmanager
-    def publish(self, generation):
-        with self.state_lock:
-            if generation != self.generation:
-                raise RuntimeError('Session disconnected')
-            yield
-
-    def _request(self, method, path, limit, body=b'', revision=None):
-        generation = self.generation
-        deadline = time.monotonic() + 12
-        def remaining():
-            if generation != self.generation:
-                raise RuntimeError('Session disconnected')
-            value = deadline - time.monotonic()
-            if value <= 0:
-                raise TimeoutError()
-            return value
-        headers = (f'{method} {path} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n'
-                   f'Connection: close\r\nContent-Length: {len(body)}\r\n')
-        if self.token:
-            headers += f'X-Kirby-Token: {self.token}\r\n'
-        if revision is not None:
-            headers += f'X-Kirby-Revision: {revision}\r\n'
-        connection = BrokerEditorPeer(remaining, limit + 8196)
-        connection.allow_connect = method == 'GET' and path == '/status'
-        with connection as peer:
-            peer.settimeout(remaining())
-            peer.connect((self.host, self.port))
-            peer.settimeout(remaining())
-            peer.sendall(headers.encode('ascii') + b'\r\n' + body)
-            received = b''
-            while b'\r\n\r\n' not in received:
-                peer.settimeout(remaining())
-                chunk = peer.recv(1024)
-                if not chunk:
-                    raise ValueError('Incomplete HTTP headers')
-                received += chunk
-                if len(received.split(b'\r\n\r\n', 1)[0]) > 8192:
-                    raise ValueError('Oversized HTTP headers')
-            head, payload = received.split(b'\r\n\r\n', 1)
-            lines = head.decode('ascii').split('\r\n')
-            status = re.fullmatch(r'HTTP/1\.[01] ([0-9]{3})(?: [^\r\n]*)?', lines[0])
-            if not status:
-                raise ValueError('Invalid HTTP status')
-            fields = {}
-            for line in lines[1:]:
-                key, separator, value = line.partition(':')
-                key = key.lower()
-                if not separator or key in fields:
-                    raise ValueError('Invalid or duplicate HTTP header')
-                fields[key] = value.strip()
-            length = fields.get('content-length', '')
-            if not length.isascii() or not length.isdecimal() or int(length) > limit:
-                raise ValueError('Missing or oversized Content-Length')
-            if fields.get('connection', '').lower() != 'close' or 'transfer-encoding' in fields:
-                raise ValueError('Unsupported HTTP framing')
-            length = int(length)
-            if len(payload) > length:
-                raise ValueError('Unexpected HTTP bytes')
-            while len(payload) < length:
-                peer.settimeout(remaining())
-                chunk = peer.recv(min(8192, length - len(payload)))
-                if not chunk:
-                    raise ValueError('Incomplete HTTP body')
-                payload += chunk
-            if peer.recv(1):
-                raise ValueError('Unexpected trailing response bytes')
-        if generation != self.generation:
-            raise RuntimeError('Session disconnected')
-        code = int(status[1])
-        if code != 200:
-            if method == 'PUT' and code not in {403, 409}:
-                raise ValueError('Save not acknowledged')
-            messages = {403: 'Training access revoked or editor closed', 409: 'Stale revision; reconnect and reload before editing'}
-            raise RuntimeError(messages.get(code, f'HTTP {code}; redirects and retries are disabled'))
-        return payload, fields
-
-    def perform(self, operation, *, background=False, **data):
-        if self.offline_smoke and operation != 'disconnect':
-            raise RuntimeError('Offline smoke mode blocks device operations')
-        if operation in {'load', 'preview', 'save'}:
-            raise RuntimeError('Combined live editor is disabled; use independent TOML configuration transfers')
-        if operation == 'disconnect':
-            return self.disconnect()
-        if background:
-            if not self.lock.acquire(blocking=False):
-                return None
-        elif not self.lock.acquire(timeout=12):
-            raise RuntimeError('A LAN request is still running; wait before retrying')
-        save_started = False
-        generation = self.generation
-        try:
-            if operation == 'connect':
-                with self.state_lock:
-                    self.disconnect()
-                    generation = self.generation
-                    self.host, self.port = lan_endpoint(data.get('host'), data.get('port'))
-                    if self.port != 4244:
-                        raise ValueError('Unified Switch UDP endpoint is 4244; desktop broker receives 4245')
-                    token = data.get('token', '')
-                    if not isinstance(token, str) or (token and not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', token)):
-                        raise ValueError('Token must be 32..128 ASCII letters, digits, hyphens or underscores')
-                    transport = data.get('transport', 'udp')
-                    if transport != 'udp':
-                        raise ValueError('Only UDP transport is supported')
-                    self.token, self.transport = token, transport
-                payload, _ = self._request('GET', '/status', 8191)
-                status = json.loads(payload)
-                if not isinstance(status, dict) or type(status.get('protocol')) is not int or status['protocol'] != 2 or status.get('training') is not True or type(status.get('editing')) is not bool:
-                    raise ValueError('Unsupported protocol or Training not active')
-                with self.publish(generation):
-                    self.connected, self.editing = True, status['editing']
-                return {'connected': True, 'editing': self.editing}
-            if not self.connected:
-                raise RuntimeError('Connect explicitly first')
-            raise ValueError('Unknown LAN operation')
-        except Exception as error:
-            self.disconnect()
-            # Peer content, draft text and credentials never enter error messages/history.
-            if isinstance(error, RuntimeError):
-                raise
-            if isinstance(error, ConnectionRefusedError):
-                reason = 'LAN connection refused; check the address, port, transport and Training server'
-            elif isinstance(error, TimeoutError):
-                reason = 'LAN request timed out; check the address, transport, firewall and Training server'
-            elif isinstance(error, OSError):
-                reason = 'LAN network connection failed; check the address and network connectivity'
-            else:
-                reason = 'LAN request failed local validation or peer protocol validation'
-            if save_started:
-                raise RuntimeError(f'{reason}. Save acknowledgment lost or invalid; disk may have changed. Reconnect and reload; never retry automatically') from None
-            raise RuntimeError(f'{reason}; disconnected, reconnect manually') from None
-        finally:
-            self.lock.release()
-
-
 class Workbench:
     def __init__(self, history: History, *, offline_smoke=False):
         self.history = history
+        self.servers = switch_mcp.Servers()
+        self.docs_url = None
         self.offline_smoke = offline_smoke
         self.preferences_path = history.directory / "preferences.json"
         self.preferences = {}
         self.noninteractive = False
-        self.lan = LanClient(offline_smoke=offline_smoke)
+        self.lan = LiveEditor(history.directory, offline_smoke)
         if self.preferences_path.exists():
             try:
                 self.preferences = json.loads(self.preferences_path.read_text())
@@ -248,19 +83,13 @@ class Workbench:
             temp.unlink(missing_ok=True)
 
 
-    def port(self, target):
-        return saved_route(self.preferences, target)[1]
-
-    def host(self, target):
-        return saved_route(self.preferences, target)[0]
-
-    def targets(self):
-        return tuple((self.host(name), name) for name in ("switch1", "switch2"))
-
-    def validate_release_targets(self, targets):
-        if not targets or any(target not in self.targets() for target in targets):
-            raise ValueError("Only the saved Switch routes may be used")
-        validate_distinct_hosts([host for host, _ in targets])
+    def targets(self, target='all'):
+        names = [name for name in self.servers.status if not name.startswith('ftp-')] if target == 'all' else [target]
+        if not names:
+            raise ValueError('No Switch MCP servers configured')
+        for name in names:
+            self.servers.get(name)
+        return names
 
     def run(self, action, argv, details=None):
         details = {**(details or {}), "command": argv}
@@ -287,9 +116,9 @@ class Workbench:
         details = {"command": argv, "version": built_version, "build": label}
         def operation():
             result = self.execute(argv)
-            folder = upload_switch.selected_source(built_version)
+            folder = deployment.selected_source(built_version)
             artifacts = [{"build": label, "source": str(path), "bytes": path.stat().st_size}
-                         for path in sorted(folder.iterdir()) if path.is_file() and not path.is_symlink()]
+                         for path in sorted(folder.rglob("*")) if path.is_file() and not path.is_symlink()]
             return {**result, "artifacts": artifacts}
         self.history.perform("build", details, operation)
         self.preferences["last_built_version"] = built_version
@@ -298,37 +127,51 @@ class Workbench:
         return True
 
 
-    def upload_release(self, release, targets, *, verify=False, config_parts=None, backup=True):
+    def upload_release(self, release, targets, *, verify=False, config_parts=None, backup=True, direct_ftp=None):
         """Verify plugins first, then replace explicitly selected configuration files."""
-        label = 'Standard'
-        upload_switch.release_version(release)
-        self.validate_release_targets(targets)
-        if type(backup) is not bool:
-            raise ValueError('Backup must be a boolean')
+        if self.offline_smoke:
+            raise RuntimeError('Offline smoke mode blocks device operations')
+        if not targets or type(backup) is not bool:
+            raise ValueError('Select named targets and a boolean backup preference')
         if config_parts and (verify or not set(config_parts) <= {'fighters', 'config'}):
-            raise ValueError('Configuration replacement requires an upload and valid selected parts')
-        failures = []
-        for host, name in targets:
-            argv = helper('upload_switch.py', host, '-v', release, '--port', self.port(name), '--target', name)
-            if verify:
-                argv.append('--verify-only')
-            if not backup:
-                argv.append('--no-backup')
-            if config_parts:
-                argv += ['--config-direction', 'repo-to-switch', '--confirm-config', '--smash-closed',
-                         '--repo-config', str(sources.SOURCE.parent)]
-                for part in config_parts:
-                    argv += ['--config-part', part]
-            details = {'version': release, 'build': label, 'target': name, 'host': host, 'command': argv}
+            raise ValueError('Configuration replacement requires a targeted upload')
+        root = tool_paths.release_root()
+        payloads = deployment.upload_payloads(root, tool_paths.release_version(release))
+        if direct_ftp is not None and targets != [direct_ftp.name]:
+            raise ValueError('Direct FTP requires exactly one matching destination')
+        devices = [direct_ftp] if direct_ftp is not None else [self.servers.get(name) for name in targets]
+        if not verify:
+            for device in devices:
+                device.require_closed()
+        plans = {}
+        config_root = root / 'ultimate/kirby_assist'
+        if config_parts and 'config' in config_parts:
             try:
-                self.history.perform('verify' if verify else 'upload', details, lambda argv=argv: self.execute(argv))
-            except (OSError, RuntimeError) as error:
-                failures.append(name)
-                print(f'{name}: {error}')
-        print(('Plugins and selected configuration verified.' if config_parts else 'Plugins verified; configuration untouched.')
-              if not failures else 'Failed/unconfirmed targets: ' + ', '.join(failures))
+                (config_root / 'templates.toml').lstat()
+            except FileNotFoundError:
+                print('No packaged templates.toml; leaving Switch templates unchanged.')
+                config_parts = [part for part in config_parts if part != 'config']
+        if config_parts:
+            source = transfer.Endpoint('local', str(config_root))
+            destinations = [transfer.Endpoint(device.name, transfer.ACTIVE, device) for device in devices]
+            plans = dict(zip(targets, transfer.prepare_many(source, destinations, parts=config_parts)))
+        failures = []
+        for device in devices:
+            def publish():
+                if device.name in plans and device.name.startswith('ftp-'):
+                    return device.deploy_with_config(payloads, plans[device.name], backup=backup)
+                snapshot = deployment.deploy(device, payloads, verify=verify, backup=backup)
+                result = {'backup': snapshot, 'verified': True}
+                if device.name in plans:
+                    result['configuration'] = transfer.commit(plans[device.name], backup=backup)
+                return result
+            try:
+                self.history.perform('verify' if verify else 'upload',
+                    {'version': release, 'build': 'Standard', 'target': device.name}, publish)
+            except (OSError, RuntimeError, ValueError) as error:
+                failures.append(device.name)
+                print(f'{device.name}: {error}')
         return not failures
-
 
     def show_history(self):
         rows = self.history.rows()
@@ -350,27 +193,11 @@ class Workbench:
                 print(f"  {details.get('source','')} -> {details.get('destination','')} | {details.get('fighter') or 'whole file'}")
             print("  log:", row["log"])
         print("Full history:", self.history.path)
-        print("Artifact snapshots:", self.history.directory / "artifacts")
+        print("Backups:", tool_paths.backup_root())
 
 
     def lan_editor_state(self):
-        return {"available": True, "connected": self.lan.connected, "listening": False,
-                "editing": self.lan.editing,
-                "status": "Connected" if self.lan.connected else "Disconnected; connect manually",
-                "host": self.preferences.get("lan_editor_host", ""),
-                "port": self.preferences.get("lan_editor_port", 4244)}
-
-    def configure_lan_editor(self, host, port):
-        """Persist only the numeric Switch endpoint; never the shared secret."""
-        host, port = lan_endpoint(host, port)
-        previous = dict(self.preferences)
-        self.preferences.update(lan_editor_host=host, lan_editor_port=port)
-        try:
-            self.save_preferences()
-        except OSError:
-            self.preferences = previous
-            raise
-        return self.lan_editor_state()
+        return self.lan.state()
 
 
 @contextmanager
@@ -387,8 +214,8 @@ def session_lock(directory):
 def main():
     global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences/backups directory")
-    parser.add_argument("--history", action="store_true", help="show history and exit; no build/FTP")
+    parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences directory")
+    parser.add_argument("--history", action="store_true", help="show history and exit; no build or device operations")
     parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
     parser.add_argument('--offline-smoke', action='store_true',
@@ -417,8 +244,6 @@ def main():
         workbench_history.TOOLS_DIR = TOOLS_DIR
         sources.ROOT = project
         sources.SOURCE = DEFAULT_FILE / "templates.toml"
-        upload_switch.PROJECT_ROOT = project
-        upload_switch.DEFAULT_RELEASE_ROOT = project.parent
         import sequence_validation
         sequence_validation.PROJECT_ROOT = project
         import build
@@ -431,7 +256,14 @@ def main():
                 app.show_history()
             else:
                 from workbench_gui import launch
-                launch(app)
+                from workbench_services import documentation
+                try:
+                    if not app.offline_smoke:
+                        app.servers.start()
+                    with documentation() as app.docs_url:
+                        launch(app)
+                finally:
+                    app.servers.close()
     except (OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

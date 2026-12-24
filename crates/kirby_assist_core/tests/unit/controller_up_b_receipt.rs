@@ -3,16 +3,15 @@ mod tests {
     use crate::fighters::native_states::{situation, status};
 
     #[test]
-    fn phase_change_cannot_count_the_same_mapper_poll_twice() {
+    fn skipped_intervals_and_duplicate_polls_do_not_inflate_delivery_budget() {
         let mut budget = DeliveryBudget::new();
         assert!(budget.record_poll(4));
-        budget.restart_phase();
         assert!(!budget.record_poll(4));
-        assert!(!budget.started());
+        assert!(budget.started());
         assert!(budget.record_poll(19));
-        assert!(!budget.reached(2), "a skipped interval is still a single poll");
+        assert!(!budget.reached(3), "a skipped interval is still a single poll");
         assert!(budget.record_poll(20));
-        assert!(budget.reached(2));
+        assert!(budget.reached(3));
     }
 
     #[test]

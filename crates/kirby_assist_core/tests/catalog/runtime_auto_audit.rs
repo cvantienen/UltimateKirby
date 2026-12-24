@@ -10,7 +10,7 @@ use kirby_assist_core::assistance::controller::action_owner::{Owner, automatic_e
 use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_B, MAPPER_ZL, MAPPER_ZR, automatic_escape};
 use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 #[test]
-fn native_survival_production_paths_remain_available_during_counter_hold() {
+fn native_survival_production_paths_remain_available_during_automatic_reactions() {
     let sampling = include_str!("../../../../src/live/evaluate/decisions.rs");
     assert!(!sampling.contains("counter_held()"));
     assert!(sampling.contains("sample_with_native_delivery("));
@@ -59,33 +59,32 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
 
     use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent};
     let mut ownership = ActionOwnership::new();
-    ownership.set_counter_hold(true);
-    let counter = Intent {
-        owner: Owner::Counter,
+    let reaction = Intent {
+        owner: Owner::AutoReact,
         present: true,
         committed: true,
     };
-    assert_eq!(ownership.select(true, &[counter]), Some(Owner::Counter));
+    assert_eq!(ownership.select(true, &[reaction]), Some(Owner::AutoReact));
     let absent_safety = Intent {
         owner: Owner::Safety,
         present: false,
         committed: false,
     };
     assert_eq!(
-        ownership.select(true, &[counter, absent_safety]),
-        Some(Owner::Counter)
+        ownership.select(true, &[reaction, absent_safety]),
+        Some(Owner::AutoReact)
     );
     let native_safety = Intent {
         present: true,
         ..absent_safety
     };
     assert_eq!(
-        ownership.select(true, &[counter, native_safety]),
+        ownership.select(true, &[reaction, native_safety]),
         Some(Owner::Safety)
     );
     assert_eq!(
-        ownership.select(true, &[counter, absent_safety]),
-        Some(Owner::Counter)
+        ownership.select(true, &[reaction, absent_safety]),
+        Some(Owner::AutoReact)
     );
 }
 
@@ -96,7 +95,8 @@ fn own(frame: f32, status: i32) -> GameplayContext {
     }
 }
 fn recipe(frames: u8) -> Sequence {
-    Catalog::parse(&format!("[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    let fighter = support::FIXTURE_NAME;
+    Catalog::parse(&format!("[{fighter}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
 }
 fn rules(frames: u8) -> Resolved {
     support::auto_react_rules(recipe(frames))
@@ -126,7 +126,8 @@ fn targets(frame: f32) -> [Option<Target>; 8] {
     })
 }
 use crate::support;
-use support::bowser_settings as settings;
+use support::fixture_settings as settings;
+
 
 #[test]
 fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
@@ -195,6 +196,7 @@ fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
 
 #[test]
 fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames() {
+    let settings = || support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER);
     let mut engine = Engine::default();
     let rules = rules(4);
     let mut response = Response::default();
@@ -389,7 +391,7 @@ fn grab(frame: f32) -> [Option<GrabTarget>; 8] {
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact((6. - frame).max(0.)),
         first: 6,
         last: 7,
         reach: 12.,

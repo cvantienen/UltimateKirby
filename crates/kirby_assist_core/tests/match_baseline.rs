@@ -1799,6 +1799,35 @@ fn lifecycle_snapshots_keep_status_without_combat_reads_or_losing_opponents() {
 }
 
 #[test]
+fn spectator_rounds_skip_stage_and_combat_reads_then_reacquire_local_play() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let wrapper = (&mut controller as *mut live::controller::Controller).cast();
+    let first = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    WORLD.with(|world| world.borrow_mut()[0].active = false);
+    for _ in 0..3 {
+        READY.set(false);
+        assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+        READY.set(true);
+        READS.with(|reads| reads.borrow_mut().clear());
+        for _ in 0..600 {
+            assert!(unsafe { sample_mapper(wrapper, 0) }.is_none());
+        }
+        assert!(game_reader::reader::latest().is_none());
+        assert!(game_reader::reader::packet_fence().is_none());
+        READS.with(|reads| {
+            let reads = reads.borrow();
+            assert!(!reads.contains(&"stage_id") && !reads.contains(&"motion_frame"));
+        });
+    }
+    WORLD.with(|world| world.borrow_mut()[0].active = true);
+    let next = unsafe { sample_mapper(wrapper, 0) }.unwrap();
+    assert_ne!(first.generation, next.generation);
+    assert_eq!(next.local, 1);
+}
+
+#[test]
 fn local_death_and_rebirth_reject_samples_but_respawn_reacquires_same_match() {
     let _guard = TEST_LOCK.lock().unwrap();
     reset();

@@ -9,6 +9,10 @@
 )]
 extern crate self as imgui_api;
 mod live {
+    pub mod live_editor { pub fn status() -> String { "Off".into() } }
+    pub mod master_switch {
+        pub fn player() -> u32 { 0 }
+    }
     pub fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistReport> {
         use kirby_assist_core::shared::reliability::{DecisionTrace, Latency, Rejection};
         let mut trace = DecisionTrace::<2>::new();
@@ -20,7 +24,7 @@ mod live {
         Some(trace.report(latency))
     }
 }
-mod game_reader {
+mod reader_client {
     pub mod transport {
         #[derive(Default)]
         pub struct Status {

@@ -704,7 +704,7 @@ pub unsafe fn whole_hit_status(object: *mut native::Object, index: i32) -> i32 {
 #[path = "queries/volumes.rs"]
 mod volumes;
 #[cfg(not(test))]
-pub(crate) use volumes::{bucket_inactive, guard_bubble};
+pub(crate) use volumes::guard_bubble;
 
 #[path = "queries/attack_properties.rs"]
 mod attack_properties;

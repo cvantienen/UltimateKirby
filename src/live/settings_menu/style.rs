@@ -154,7 +154,7 @@ pub(crate) unsafe fn surface(height: f32, scale: f32, tint: ImVec4_c, selected: 
 // The mapper owns controller edits. Native widgets consume copies of its cached
 // state inside NoInputs windows, never a second gamepad/mouse input path.
 unsafe fn switch_width() -> f32 {
-    igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x + igGetTextLineHeight() * 1.55
+    igCalcTextSize(c"OFF".as_ptr(), std::ptr::null(), false, f32::MAX).x + igGetTextLineHeight() * 1.75
 }
 
 pub(crate) unsafe fn toggle_height(label: &CStr, width: f32) -> f32 {
@@ -181,12 +181,12 @@ pub(crate) unsafe fn toggle(label: &CStr, enabled: bool, width: f32) {
     }
     let pos = igGetCursorScreenPos();
     let tint = if enabled { palette::success() } else { palette::muted() };
-    let track = line * 1.25;
+    let track = line * 1.45;
     let draw = igGetWindowDrawList();
     ImDrawList_AddRectFilled(draw,
         ImVec2_c { x: pos.x, y: pos.y + line * 0.18 },
         ImVec2_c { x: pos.x + track, y: pos.y + line * 0.82 },
-        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, 0.32)), line * 0.32, 0 as _);
+        igGetColorU32_Vec4(color(tint.x, tint.y, tint.z, if enabled { 0.55 } else { 0.18 })), line * 0.32, 0 as _);
     let knob = pos.x + if enabled { track - line * 0.58 } else { line * 0.08 };
     ImDrawList_AddRectFilled(draw,
         ImVec2_c { x: knob, y: pos.y + line * 0.25 },
@@ -217,12 +217,6 @@ pub(crate) use choice_height as field_height;
 pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
     let width = layout::button_width(igGetContentRegionAvail().x, label_width(label), 2.0 * scale);
     draw_button(c"##action", label, width, 2.0 * scale, selected, scale, tint);
-}
-
-pub(crate) unsafe fn tab(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
-    let width = igGetContentRegionAvail().x.max(1.0);
-    let inset = ((width - label_width(label)) * 0.5).floor().max(0.0);
-    draw_button(c"##tab", label, width, inset, selected, scale, tint);
 }
 
 unsafe fn label_width(label: &CStr) -> f32 {
@@ -355,4 +349,26 @@ pub(crate) unsafe fn choice(
     }
     igUnindent(6.0 * scale);
     finish_cursor((start + height).max(igGetCursorPosY()));
+}
+
+/// Read-only slider: the controller remains the only source of edits.
+pub(crate) unsafe fn meter(label: &CStr, value: &CStr, fraction: f32, focused: bool, scale: f32) {
+    choice(label, value, None, false, focused, scale, palette::action());
+    let width = (igGetContentRegionAvail().x - 12.0 * scale).max(1.0);
+    let p = igGetCursorScreenPos();
+    let x = p.x + 6.0 * scale;
+    let h = (3.0 * scale).max(2.0);
+    let draw = igGetWindowDrawList();
+    let tint = if focused { palette::action() } else { palette::value() };
+    let fill = width * fraction;
+    for (span, color) in [(width, palette::row(true)), (fill, tint)] {
+        if span > 0.0 {
+            ImDrawList_AddRectFilled(draw, ImVec2_c { x, y: p.y }, ImVec2_c { x: x + span, y: p.y + h },
+                igGetColorU32_Vec4(color), h * 0.5, 0 as _);
+        }
+    }
+    if focused {
+        ImDrawList_AddCircleFilled(draw, ImVec2_c { x: x + fill, y: p.y + h * 0.5 }, h, igGetColorU32_Vec4(tint), 12);
+    }
+    igDummy(ImVec2_c { x: width, y: h });
 }

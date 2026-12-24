@@ -1,10 +1,10 @@
 //! Actual ledge recipe, delayed native Grab, and tech/mapper handoff regressions.
+use crate::support::FIXTURE_NAME;
 use crate::mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_guard};
 use crate::support;
 
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
@@ -50,25 +50,14 @@ fn tc(frame: f32, previous_guard: bool) -> TechContext {
     }
 }
 #[test]
-fn bowser_shield_getup_attack_grab_waits_with_explicit_fighter_range() {
-    let cat = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
-    let mut seq = cat
-        .entries()
-        .iter()
-        .find(|e| {
-            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER
-                && e.slot == PresetSlot::Attack
-                && e.choice == "shield_grab"
-        })
-        .unwrap()
-        .sequence;
-    let settings = AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        ..AssistSettings::default()
-    };
+fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
+    let mut seq = Catalog::parse(&format!(
+        "[{}.attack.shield_grab]\nstart_delay=0\ntimeout=3600\nspatial_timeout=60\n\
+         actions=shield_until_block:90,if_facing_opponent,range:25,facing_input:r:0:0:4,\
+         else_facing,opponent_input:b:1:0:4,end_facing\n",
+        support::FIXTURE_NAME
+    )).unwrap().entries()[0].sequence;
+    let settings = support::fixture_settings();
     let anchor = Some([50., 0.]);
     let gate = seq
         .actions()
@@ -175,7 +164,7 @@ fn all_direct_literal_grab_forms_preserve_shield_without_a_drop_frame() {
         "controller_input:r:0:0:0:0:4",
     ] {
         let source = format!(
-            "[bowser.attack.test]\nstart_delay=0\nactions=shield_until_block:90,{action}\n"
+            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=shield_until_block:90,{action}\n"
         );
         let cat = Catalog::parse(&source).unwrap();
         let mut t = InputTimeline::new(cat.entries()[0].sequence, enemy(5., 0.));
@@ -288,8 +277,6 @@ fn first_grab_packet_never_contains_synthetic_throw_directions_or_extra_attacks(
 #[test]
 fn a_tech_preempts_committed_automatic_modes_and_keeps_mapped_guard_override_available() {
     for old in [
-        Owner::Reflect,
-        Owner::Counter,
         Owner::Ledge,
         Owner::OutOfShield,
         Owner::AutoReact,
@@ -376,7 +363,7 @@ fn tech_release_clears_guard_hold_and_catch_aliases_without_changing_attack_or_j
 fn delayed_native_grab_cannot_reach_a_ledge_side_b_or_up_b_after_the_r_pulse() {
     for next in ["up_special:4", "side_special:4"] {
         let cat = Catalog::parse(&format!(
-            "[bowser.attack.test]\nstart_delay=0\nactions=input:r:0:0:4,{next}\n"
+            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=input:r:0:0:4,{next}\n"
         ))
         .unwrap();
         let mut tape = Some(InputTimeline::new(cat.entries()[0].sequence, enemy(5., 0.)));

@@ -17,7 +17,7 @@ use kirby_assist_core::assistance::out_of_shield::AutomaticConfig;
 #[allow(unused_imports)]
 use persistence::request_single_save as request_saves;
 #[cfg(not(test))]
-use crate::game_reader::transport;
+use crate::reader_client::transport;
 
 #[cfg(test)]
 pub(super) mod transport {
@@ -100,6 +100,10 @@ mod menu;
 #[path = "settings_menu/save.rs"]
 /// Serialized background worker and persistence implementation.
 mod save;
+#[path = "settings_menu/reload.rs"]
+mod reload;
+#[cfg(not(test))]
+pub(crate) use reload::{live_load, live_save};
 
 // Host adapters and worker tests share the same process-wide save globals.
 // Serialize simulated mapper polling with worker tests just as STATE does in game.
@@ -306,17 +310,30 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
     input.prepare_bindings(selection);
+    #[cfg(not(test))]
+    if selection.tcp_page() {
+        selection.active_player = super::master_switch::player() as u8;
+        selection.connected_players = super::master_switch::CONNECTED.load(std::sync::atomic::Ordering::Acquire);
+    }
     let choices_before = (selection.choices, selection.recipe_revision);
     let consumed = if selection.waits_for_save(save::busy())
-        && selection.editing_allowed() && selection.preview_allowed() == training
+        && (save::live_saving() || selection.editing_allowed() && selection.preview_allowed() == training)
     {
         selection.wait_for_save(buttons)
     } else {
         selection.input_with_permissions(buttons, options, true, training)
     };
+    #[cfg(not(test))]
+    if std::mem::take(&mut selection.editor_toggle_requested) && !selection.menu_hidden && selection.tcp_page() {
+        super::live_editor::toggle();
+    }
     let toggle_reader = std::mem::take(&mut selection.reader_toggle_requested);
     let toggle_tcp = std::mem::take(&mut selection.telemetry_toggle_requested);
-    if !selection.menu_hidden && selection.telemetry_page() {
+    if !selection.menu_hidden && selection.tcp_page() {
+        #[cfg(not(test))]
+        if let Some(next) = selection.player_request.take() {
+            super::master_switch::request(next);
+        }
         let available = transport::reader_available();
         if available && toggle_reader {
             transport::set_reader_enabled(!transport::reader_enabled());
@@ -440,9 +457,6 @@ impl SettingsMenu {
     pub fn combo_assist(&self) -> bool {
         self.scoped().is_some_and(|s| s.combo_assist)
     }
-    pub fn counter_held(&self) -> bool {
-        self.scoped().is_some_and(MenuSelection::counter_held)
-    }
     /// Copies independent damage-stick preferences for the observed fighter.
     pub fn damage_sticks(&self, kind: i32, defaults: [bool; 2]) -> [bool; 2] {
         self.selections.get(&kind).map_or(defaults, |s| s.tuning.damage_sticks(defaults))
@@ -487,22 +501,6 @@ impl SettingsMenu {
     /// Returns stored tuning for `kind` only when it is the active fighter.
     pub fn fighter_tuning(&self, kind: i32) -> kirby_assist_core::config::fighter::Tuning {
         self.for_fighter(kind).and_then(Self::current).map_or(Default::default(), |s| s.tuning)
-    }
-    /// Builds a fighter-specific reflect configuration for a live selection.
-    pub fn reflect_config(&self, kind: i32) -> Option<kirby_assist_core::fighters::game_and_watch::Config> {
-        let selection = self.for_fighter(kind)?.scoped()?;
-        if selection.reflect_unavailable {
-            return None;
-        }
-        kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
-    }
-    /// Builds an enabled counter from this fighter's saved settings.
-    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::assistance::counter::Config> {
-        let selection = self.for_fighter(kind)?.scoped()?;
-        if !selection.counter_held() {
-            return None;
-        }
-        kirby_assist_core::assistance::counter::Config::for_fighter(kind, selection.tuning)
     }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&Resolved> {
@@ -661,7 +659,7 @@ impl SettingsMenu {
         } else {
             self.kind
                 .or_else(|| self.selections.keys().next().copied())
-                .or(Some(kirby_assist_core::fighters::fighter_kinds::KIRBY))
+                .or_else(|| profiles?.all_profiles().next().map(|profile| profile.fighter_kind))
         };
         let profile = live_profile.or_else(|| profiles?.profile(kind?));
         let gameplay = gameplay && fighter_present;
@@ -798,6 +796,16 @@ fn fighter_roster() -> &'static [(i32, &'static str)] {
         list
     })
 }
+fn selection_from_catalog(
+    profile: &FighterProfile, kind: i32, catalog: &kirby_assist_core::sequence_config::Catalog,
+) -> MenuSelection {
+    let mut selection = MenuSelection::new(&profile.menu_options);
+    selection.load_saved_recipes(&profile.menu_options, catalog, kind);
+    selection.tuning = catalog.tuning.get(&kind).copied().unwrap_or_default();
+    selection.saved_tuning = selection.tuning;
+    selection
+}
+
 /// Creates a menu selection initialized from saved recipes and tuning.
 fn new_selection_from_library(
     profile: &FighterProfile,
@@ -807,9 +815,7 @@ fn new_selection_from_library(
     tech_default: bool,
     saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
 ) -> Option<MenuSelection> {
-    let mut selection = MenuSelection::new(&profile.menu_options);
-
-    if let Some(saved) = saved {
+    let mut selection = if let Some(saved) = saved {
         let library = match saved.try_lock() {
             Ok(library) => library,
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
@@ -817,18 +823,17 @@ fn new_selection_from_library(
         };
         let catalog = library.for_fighter(kind);
         drop(library);
-        selection.load_saved_recipes(&profile.menu_options, &catalog, kind);
-        selection.tuning = catalog.tuning.get(&kind).copied().unwrap_or_default();
+        selection_from_catalog(profile, kind, &catalog)
     } else {
+        let mut selection = MenuSelection::new(&profile.menu_options);
         selection.apply_fighter_bindings(&profile.menu_options, kind);
-    }
-    selection.saved_tuning = selection.tuning;
+        selection
+    };
     selection.tuning_values = kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
     selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] = f32::from(grab_default);
     #[cfg(not(test))]
     {
-        selection.native_body_available = crate::game_reader::hurtboxes::verified();
-        selection.reflect_unavailable = !crate::game_reader::auto_reflect_available();
+        selection.native_body_available = crate::reader_client::hurtboxes::verified();
     }
     selection.auto_tech = tech_default;
     Some(selection)

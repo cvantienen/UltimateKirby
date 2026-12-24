@@ -88,11 +88,10 @@ fn explicit_backup() -> AutomaticConfig<'static> {
         std::sync::OnceLock::new();
     static GRAB: std::sync::OnceLock<kirby_assist_core::sequence_config::Sequence> =
         std::sync::OnceLock::new();
-    AutomaticConfig{shield_grab:Some(GRAB.get_or_init(||{
-        Catalog::parse("[bowser.auto_react.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
-    })),backup:Some(BACKUP.get_or_init(||{
-        Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_special:4\n").unwrap().entries()[0].sequence
-    })),}
+    AutomaticConfig {
+        shield_grab: Some(GRAB.get_or_init(|| support::auto_recipe("auto_shield_grab", 22., 24., "input:r:0:0:4"))),
+        backup: Some(BACKUP.get_or_init(|| support::auto_recipe("auto_shield_backup", 22., 24., "up_special:4"))),
+    }
 }
 #[test]
 fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observation() {
@@ -330,16 +329,12 @@ fn native_grab_acceptance_safety_and_dodge_are_never_replaced_by_the_fallback() 
 }
 #[test]
 fn roll_up_b_wins_before_new_shield_fallback_and_only_delivery_locks_the_fallback() {
-    let cat = Catalog::parse(
-        "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
-    )
-    .unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::auto_recipe("auto_roll", 40., 12., "up_special:4"));
     let mut ts = targets(-10.);
     ts[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::ESCAPE_F;
     let mut e = Engine::default();
     let mut o = OutOfShield::new();
-    let reaction = e.sample_simple(true, &rules, AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() }, lc(0.), ts, None);
+    let reaction = e.sample_simple(true, &rules, support::fighter_settings(c(0.).kind), lc(0.), ts, None);
     assert_ne!(reaction.requested & MAPPER_B, 0);
     assert_eq!(
         sample(&mut o, reaction.owned == 0, c(0.), lc(0.), ts).owned,
@@ -451,11 +446,7 @@ fn cancelled_fallback_can_choose_a_new_legal_grab_without_an_empty_decision_fram
 
 #[test]
 fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
-    let cat = Catalog::parse(
-        "[bowser.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
-    )
-    .unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::auto_recipe("auto_roll", 40., 12., "up_special:4"));
     let mut o = OutOfShield::new();
     let mut owner = ActionOwnership::new();
     let mut engine = Engine::default();
@@ -485,7 +476,7 @@ fn fresh_grab_after_cancelled_fallback_blocks_competing_roll() {
     let out = engine.sample_simple(
         owner.allows(Owner::AutoReact) && !o.reserves_input(proposed),
         &rules,
-        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
+        support::fighter_settings(c(0.).kind),
         lc(1.),
         next,
         None,
@@ -532,22 +523,16 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
 }
 
 #[test]
-fn supplied_bowser_dodge_sequences_keep_independent_authored_drift_durations() {
+fn dodge_sequences_keep_independent_authored_drift_durations() {
     use kirby_assist_core::sequence_config::{Action, Direction};
-    let catalog = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
-    for (id, frames) in [
-        ("auto_roll", 50),
-        ("auto_spot_dodge", 10),
-        ("auto_air_dodge", 69),
-    ] {
-        let e = catalog
-            .entries()
-            .iter()
-            .find(|e| e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER && e.choice == id)
-            .unwrap();
+    let catalog = Catalog::parse(&format!(
+        "[{0}.auto_react.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:50\n\
+         [{0}.auto_react.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4,drift:opponent:1:10\n\
+         [{0}.auto_react.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4,drift:opponent:1:69\n",
+        support::FIXTURE_NAME
+    )).unwrap();
+    for (id, frames) in [("roll", 50), ("spot", 10), ("air", 69)] {
+        let e = catalog.entries().iter().find(|e| e.choice == id).unwrap();
         assert_eq!(e.sequence.start_delay, 0);
         assert_eq!(e.sequence.actions().len(), 2);
         assert_eq!(
@@ -588,10 +573,7 @@ fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range()
     ] {
         let backup = button == MAPPER_B;
         let name = if backup { "backup" } else { "grab" };
-        let config = Catalog::parse(&format!(
-            "[bowser.auto_react.{name}]\nstart_delay=0\nreaction=auto_shield_{name}:22:24\nactions={actions}\n"
-        )).unwrap();
-        let recipe = &config.entries()[0].sequence;
+        let recipe = &support::auto_recipe(&format!("auto_shield_{name}"), 22., 24., actions);
         for next_x in [x, 100.] {
             let mut runtime = Runtime::new();
             for (frame, distance) in [(1., x), (2., next_x)] {

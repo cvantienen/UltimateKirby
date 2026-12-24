@@ -205,50 +205,19 @@ name = "Built-in: Counter (hold)"
 builtin = "counter_hold"
 
 [lucina.settings]
-# Shared defense dimensions at normal fighter scale.
-shield_body_half_width = 10
-shield_body_height = 17
-shield_body_half_depth = 6
 # Maximum frames to forecast contact from active hitboxes.
 shield_forecast = 6
 # Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
 shield_hold = 3
-# Extra horizontal body allowance in game units added to the opponent's grab reach. Increase to dodge more cautiously; decrease for closer predictions. Does not extend grabs.
-grab_dodge_padding = 10
-# Horizontal collision-probe offset from your root in game units. Increase to check a wider body; decrease for narrower checks. Never changes native tech eligibility.
-tech_half_width = 5
-# Floor-probe starting height above your root in game units. Increase to start farther above the floor; decrease to start closer. Affects predicted collision timing, not native tech windows.
-tech_floor_origin = 1
-# Lowest wall-probe height above your root in game units. Increase to test higher wall contact; decrease to test lower contact.
-tech_wall_low = 4
-# Middle wall-probe height above your root in game units. Increase/decrease to shift the middle wall-contact sample up/down.
-tech_wall_mid = 8
-# Highest wall-probe height above your root in game units. Increase to detect higher wall contact; decrease for lower contact.
-tech_wall_high = 10
-# Ceiling-probe starting height above your root in game units. Increase to start nearer overhead surfaces; decrease to start lower.
-tech_ceiling_origin = 10
-# Extra downward floor-probe reach in game units. Increase to detect floor contacts farther below; decrease for tighter contact prediction. Does not allow techs outside native eligibility.
-tech_floor_padding = 1.5
-# Extra upward ceiling-probe reach in game units. Increase to detect ceilings farther above; decrease for tighter contact prediction. Does not extend native tech windows.
-tech_ceiling_padding = 10
 # ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby, Lucina and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
 tilt_turn_down = true
 # ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_forward = false
 # ON faces manual up C-stick tilts toward the tracked opponent; OFF keeps your own facing. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_up = true
-# Enable the configured counter adapter for supported fighters only (currently Lucina). Default activation is hold Y; normal Y jump is suppressed during that hold. A detected incoming threat is still required.
-# Estimated frames before the native counter becomes active. Increase to request earlier; decrease only if native startup is actually faster. This never changes the move's real startup.
-counter_startup = 6
-# Extra forecast frames before predicted incoming attack/projectile contact. Increase for earlier reactions; decrease to react later. Does not enable counters without a detected threat.
-counter_margin = 10
 auto_spacing_poke = 2
 auto_spacing_aerial = 1
 # Experimental input-only DI with observed blast bounds; not terrain-aware or guaranteed survival. Default OFF.
 auto_di_default = false
 # Experimental input-only SDI with observed blast bounds and attacker direction. Default OFF.
 auto_sdi_default = false
-auto_spacing_engagement_range = 35.5
-# Lucina only: aim toward the tracked attacker after native counter stance starts, stopping before retaliation. Controller input only; native turnaround is not guaranteed.
-counter_aim_after_activation = true
-auto_spacing_engagement_height = 30

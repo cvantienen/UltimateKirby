@@ -19,7 +19,7 @@ pub(crate) fn local_packet_dropped() {
     PACKETS.with(|packets| packets.borrow_mut().drop_one());
 }
 
-pub(crate) fn local_packet(packet: LocalPacket, _counter: Option<u32>) {
+pub(crate) fn local_packet(packet: LocalPacket) {
     // The mapper returns after the pulse. Keep both timestamps, but do not
     // claim the poll belongs to the next snapshot's fighter or counter.
     PACKETS.with(|packets| packets.borrow_mut().push(packet));

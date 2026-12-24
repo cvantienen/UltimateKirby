@@ -2,15 +2,18 @@
 const BattleAnimation = (() => {
   const assets = typeof module !== "undefined" ? require("./battle_assets.js") : BattleAssets;
   const appearance = assets.appearance;
-  const frozen = f => f.stopped === true || f.damage_stop === true;
+  const frozen = f => f.stopped === true || f.damage_stop === true || Number(f.hitstop) > 0 || f.rate === 0;
+  const continuousMotion = (a,b) => !frozen(a) && !frozen(b) &&
+    ((a.x == null && b.x == null) || Math.hypot(a.x-b.x, a.y-b.y) <= 40);
   const sameAction = (a,b) => a.motion === b.motion && a.status === b.status &&
     (a.status != null || a.status_name === b.status_name);
   function interpolateFighter(before, after, amount) {
+    if (!continuousMotion(before,after)) return {...before};
     amount = Number.isFinite(amount) ? Math.max(0,Math.min(1,amount)) : 0;
     const result = {...before, x: before.x + (after.x - before.x) * amount,
       y: before.y + (after.y - before.y) * amount};
     if (sameAction(before,after) &&
-        !frozen(before) && !frozen(after) && Number.isFinite(before.frame) &&
+        Number.isFinite(before.frame) &&
         Number.isFinite(after.frame) && after.frame >= before.frame) {
       result.frame = before.frame + (after.frame - before.frame) * amount;
     }
@@ -70,7 +73,7 @@ const BattleAnimation = (() => {
   function visualFighter(before, after, amount, frame) {
     const result = interpolateFighter(before,after,amount);
     if (sameAction(before,after)) return result;
-    if (frozen(before) || frozen(after)) return result;
+    if (!continuousMotion(before,after)) return result;
     const from = pose(before,frame), to = pose(after,frame);
     const weight = Number.isFinite(amount) ? Math.max(0,Math.min(1,amount)) : 0;
     const eased = weight*weight*(3-2*weight);
@@ -82,6 +85,6 @@ const BattleAnimation = (() => {
     visualPose.rotation = from.rotation + Math.atan2(Math.sin(delta),Math.cos(delta))*eased;
     return {...result,visualPose};
   }
-  return {pose, interpolateFighter, visualFighter};
+  return {pose, interpolateFighter, visualFighter, continuousMotion};
 })();
 if (typeof module !== "undefined") module.exports = BattleAnimation;

@@ -180,6 +180,7 @@ impl AttackGeometry {
     }
 }
 
+#[cfg(test)]
 pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
     let targets = data.targets_fighter()?;
     (data.reflectable <= 1 && data.absorbable <= 1)

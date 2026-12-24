@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build/package the Standard plugin pair, optionally uploading after packaging.
+"""Build both Standard plugins and publish the local SD card tree.
 
 Desktop TOML tools require Python 3.11+ with stdlib tomllib. Run it from any working directory; ROOT comes from
 this script's location, not the shell's current directory. Cargo/Skyline must
@@ -28,7 +28,7 @@ from typing import BinaryIO
 import zipfile
 from tool_paths import tomllib
 
-ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
+ROOT = tool_paths.project_root()
 
 
 def read_release_version() -> str:
@@ -129,32 +129,28 @@ def cargo_command(env: dict[str, str]) -> tuple[str, dict[str, str]]:
     return cargo, environment
 
 
-def publish(staged: list[Path], destination: Path) -> None:
-    """Keep the previous package recoverable until every replacement succeeds."""
-    if destination.is_symlink():
-        raise RuntimeError(f"Refusing symlink release directory: {destination}")
-    destination.mkdir(parents=True, exist_ok=True)
-    backup = Path(tempfile.mkdtemp(prefix=".kirby-previous-", dir=destination))
-    moved = []
-    try:
-        for source in staged:
-            target = destination / source.name
-            if target.is_symlink() or (target.exists() and target.is_dir() != source.is_dir()):
-                raise RuntimeError(f"Unexpected release destination: {target}")
-            if target.exists():
-                target.rename(backup / source.name)
-            moved.append((source, target))
-            source.rename(target)
-    except BaseException:
-        for source, target in reversed(moved):
-            if target.exists():
-                target.rename(source)
-            previous = backup / source.name
-            if previous.exists():
-                previous.rename(target)
-        backup.rmdir()
-        raise
-    shutil.rmtree(backup)
+def publish(staged: Path, destination: Path) -> None:
+    """Swap complete trees so readers never see an absent or mixed release."""
+    if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+        raise RuntimeError(f"Unexpected release destination: {destination}")
+    if not destination.exists():
+        staged.rename(destination)
+        return
+
+    # os.replace cannot overwrite a non-empty directory. The staging context
+    # removes the previous tree after the filesystem exchanges the names.
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(staged), os.fsencode(destination)
+    if sys.platform == "darwin":
+        result = libc.renamex_np(source, target, 0x2)  # RENAME_SWAP
+    elif sys.platform == "linux" and hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, source, -100, target, 0x2)  # AT_FDCWD, RENAME_EXCHANGE
+    else:
+        raise RuntimeError("Atomic directory exchange is unavailable on this platform")
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
 
 
 def compile_plugin(cargo: str, env: dict[str, str], crate: Path, name: str) -> bytes:
@@ -183,7 +179,8 @@ def compile_plugin(cargo: str, env: dict[str, str], crate: Path, name: str) -> b
             raise
 
 
-def build_standard(env: dict[str, str], *, destination: Path | None = None) -> Path:
+def build_standard(env: dict[str, str], *, destination: Path | None = None,
+                   backup: bool = False) -> Path:
     """Build both crates before publishing any part of the Standard release."""
     cargo, env = cargo_command(env)
     summary = standard_release_summary()
@@ -198,10 +195,6 @@ atmosphere/contents/01006A800016E000/romfs/skyline/plugins/libgame_reader.nro
 Never mix releases. Keep NRO Hook and one matching libimgui_smash.nro host;
 neither dependency is bundled. Preserve all other plugins and configuration.
 The ultimate/ folder contains local configuration; copy only if explicitly intended.
-On a trusted LAN, preview with:
-python3 tools/release/upload_switch.py IP -v {RELEASE_VERSION} --dry-run
-Remove --dry-run to upload both plugins. Use --verify-only to compare without writing.
-Configuration transfer is separate and only starts after both plugins verify.
 No hardware or gameplay validation is implied.
 """
     validation = {
@@ -212,26 +205,33 @@ No hardware or gameplay validation is implied.
         "requires_imgui_smash_host": True,
     }
     files = {
-        **plugins,
+        **{tool_paths.PLUGIN_DIR / name: data for name, data in plugins.items()},
         "INSTALL.txt": install.encode(),
         RELEASE_SUMMARY_NAME: summary,
         "VALIDATION.json": (json.dumps(validation, indent=2) + "\n").encode(),
     }
-    output = destination if destination is not None else ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    with tempfile.TemporaryDirectory(prefix=".standard-", dir=ROOT.parent) as temporary:
+    release = tool_paths.release_root(ROOT)
+    output = destination / "Standard" if destination is not None else release
+    if output.parent.is_symlink():
+        raise RuntimeError(f"Refusing symlink release directory: {output.parent}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".standard-", dir=output.parent) as temporary:
         staged = Path(temporary) / "Standard"
-        staged.mkdir()
+        (staged / tool_paths.PLUGIN_DIR).mkdir(parents=True)
         for relative, data in files.items():
             target = staged / relative
             target.write_bytes(data)
             if target.read_bytes() != data:
                 raise RuntimeError(f"Packaged bytes differ: {relative}")
-        from upload_switch import upload_payloads
-        upload_payloads(staged, RELEASE_VERSION)
         copy_deployment(staged)
-        publish([staged], output)
+        if backup:
+            create_source_backup()
+        publish(staged, output)
+    if output == release:
+        for name in ("libkirby_assist.nro", "Kirby-Assist-Standard-SD.zip"):
+            (release.parent / name).unlink(missing_ok=True)
     print("Verified Standard: " + ", ".join(plugins), flush=True)
-    return output / "Standard"
+    return output
 
 
 def copy_deployment(destination: Path) -> None:
@@ -257,10 +257,10 @@ def copy_deployment(destination: Path) -> None:
         if target.read_bytes() != data:
             raise RuntimeError(f"Deployment copy differs: {path}")
 
-def create_source_backup(destination: Path) -> Path:
+
+def create_source_backup() -> Path:
     """Archive the release's source tree without generated build artifacts."""
-    destination.mkdir(parents=True, exist_ok=True)
-    output = destination / f"kirby_assist-{RELEASE_VERSION}-source.zip"
+    output = tool_paths.backup_root(ROOT) / f"kirby_assist-{RELEASE_VERSION}-source.zip"
     source_files = []
     for directory, directories, names in os.walk(ROOT, followlinks=False):
         folder = Path(directory)
@@ -302,21 +302,7 @@ def parse_options(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cargo-home", type=Path, help="Optional isolated Cargo cache")
     parser.add_argument("--backup", action=argparse.BooleanOptionalAction, default=True,
                         help="Create one external source ZIP (default: enabled)")
-    parser.add_argument("-upload", "--upload", action="store_true",
-                        help="After a successful selected build, upload using the saved Switch routes")
     return parser.parse_args(argv)
-
-
-def upload_built_release(*, backup=True) -> None:
-    """Run the fixed uploader only after main has packaged the selected build."""
-    helper = tool_paths.helper_path(ROOT / "tools", "upload_all_switches.py")
-    command = [sys.executable, str(helper), "-v", RELEASE_VERSION]
-    if getattr(sys, "frozen", False) and not helper.is_file():
-        os.environ["KIRBY_ASSIST_FROZEN_ROOT"] = str(ROOT)
-        command = [sys.executable, "--workbench-helper", "upload_all_switches", "-v", RELEASE_VERSION]
-    if not backup:
-        command.append('--no-backup')
-    subprocess.run(command, cwd=ROOT, check=True)
 
 
 def sha256_digest(file_obj: BinaryIO) -> bytes:
@@ -332,22 +318,10 @@ def main() -> None:
     env = os.environ.copy()
     if options.cargo_home:
         env["CARGO_HOME"] = str(options.cargo_home.expanduser().resolve())
-    parent_release = ROOT.parent / f"Latestbuild-{RELEASE_VERSION}"
-    latest_build = parent_release / "Standard"
-    with tempfile.TemporaryDirectory(prefix=".kirby-publish-", dir=ROOT.parent) as temporary:
-        staged = Path(temporary)
-        output = build_standard(env, destination=staged)
-        outputs = [output]
-        if options.backup:
-            outputs.append(create_source_backup(staged))
-        publish(outputs, parent_release)
+    latest_build = build_standard(env, backup=options.backup)
     print(f"Kirby Assist {RELEASE_VERSION} Standard build complete: {latest_build}", flush=True)
     if not options.backup:
         print("Source backup skipped; existing backups untouched.", flush=True)
-    if options.upload:
-        print("Uploading: Standard build to Switches using saved routes", flush=True)
-        upload_built_release(backup=options.backup)
-
 
 
 if __name__ == "__main__":

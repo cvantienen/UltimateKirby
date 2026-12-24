@@ -63,7 +63,7 @@ def title(module):
     return NAMES.get(module, module.replace("_", " ").title())
 
 
-REFERENCE = ROOT / "docs/reference"
+REFERENCE = ROOT / "docs/src/reference"
 STATS = {
     "weight.weight": "Weight",
     "walkspeed.walkspeed": "Walk speed",
@@ -108,6 +108,8 @@ def recipe_rows(identity, document):
         for choice, values in choices.items():
             if not isinstance(values, dict):
                 raise ValueError(f"Unsupported fighter table: {identity[1]}.{slot}.{choice}")
+            if values.get("builtin") in ("counter_hold", "counter_toggle"):
+                continue
             yield (*identity, slot, choice, values.get("name", choice),
                    str(values.get("default", False)).lower(), values.get("start_delay", ""),
                    values.get("timeout", ""), values.get("spatial_timeout", ""),
@@ -152,6 +154,8 @@ def outputs():
         recipe_data.extend(recipe_rows(identity, document))
         fact_data.extend(fact_rows(identity, facts[kind]))
         for key, value in document.get("settings", {}).items():
+            if key.startswith(("counter_", "reflect_")):
+                continue
             tuning_data.append((*identity, key, json.dumps(value, ensure_ascii=False)))
         roster.append((name, f"`{profile}` ({kind})"))
     for i in range(0, len(roster), 2):
@@ -159,11 +163,11 @@ def outputs():
         index.append("| " + " | ".join((cells + ["", ""])[:4]) + " |")
     index.extend(["", END])
 
-    hub = ROOT / "docs/FIGHTERS.md"
+    hub = ROOT / "docs/src/FIGHTERS.md"
     before, marker, rest = hub.read_text().partition(BEGIN)
     _, end, after = rest.partition(END)
     if not marker or not end:
-        raise ValueError("Missing generated roster markers in docs/FIGHTERS.md")
+        raise ValueError("Missing generated roster markers in docs/src/FIGHTERS.md")
     identity_header = ("fighter", "profile", "native_kind")
     return {
         hub: before + "\n".join(index) + after,

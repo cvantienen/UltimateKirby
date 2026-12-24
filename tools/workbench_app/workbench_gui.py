@@ -1,6 +1,6 @@
 """Loopback-only browser UI for workbench.py; standard-library host tooling.
 
-No build/FTP on startup. One background operation at a time; original helpers
+No builds or deployments on startup. One background operation at a time; original helpers
 supply build validation, safe routing, backups, verification and journal logs.
 Active sequence replacement requires a prepared plan and explicit confirmation.
 """
@@ -98,17 +98,15 @@ def launch(app):
     from workbench_telemetry import Telemetry
     battle = BattleLogs(app)
     telemetry = Telemetry(battle, app.offline_smoke)
-    from workbench_local_broker import shared_broker
-    broker = shared_broker()
-    broker.set_offline_smoke(app.offline_smoke)
     token = secrets.token_hex(32)
     ui_root = tool_paths.resource_root()
     html = (ui_root / 'workbench_ui' / 'index.html').read_text().replace('__TOKEN__', json.dumps(token))
     initial = {'offline_smoke': app.offline_smoke, 'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', ''),
-               'target': app.preferences.get('gui_target', 'all'), 'file': app.preferences.get('sequences', str(DEFAULT_FILE)),
-               'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', 'switch1'),
+               'target': app.preferences.get('gui_target', ''), 'file': app.preferences.get('sequences', str(DEFAULT_FILE)),
+               'ftp_host': app.preferences.get('ftp_host', ''), 'ftp_port': app.preferences.get('ftp_port', 5000),
+               'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', next((n for n in app.servers.status if not n.startswith('ftp-')), 'local')),
                'source_file': app.preferences.get('gui_source_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_source', 'local') == 'local' else workbench.transfer.ACTIVE),
-               'destination_file': app.preferences.get('gui_destination_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_destination', 'switch1') == 'local' else workbench.transfer.ACTIVE),
+               'destination_file': app.preferences.get('gui_destination_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_destination', next((n for n in app.servers.status if not n.startswith('ftp-')), 'local')) == 'local' else workbench.transfer.ACTIVE),
                'fighter': app.preferences.get('gui_fighter', ''),
                'scope': app.preferences.get('gui_scope', 'fighter' if app.preferences.get('gui_fighter') else 'all'),
                'repo': str(sources.SOURCE.parent),
@@ -116,8 +114,8 @@ def launch(app):
                'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
                'editor_file': app.preferences.get('gui_editor_file', str(sources.SOURCE.parent / 'fighters/kirby.toml')),
                'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
-               'switch1_port': app.port('switch1'), 'switch2_port': app.port('switch2'),
-               'switch1_host': app.host('switch1'), 'switch2_host': app.host('switch2'),
+               'servers': app.servers.status.copy(), 'docs_url': app.docs_url,
+               'docs_error': None if app.docs_url else 'Install docs/requirements-docs.txt and restart Workbench.',
                'lan_editor': app.lan_editor_state(), 'helpers': list(HELPERS)}
     html = html.replace('__INITIAL__', json.dumps(initial).replace('<', '\\u003c'))
 
@@ -141,7 +139,7 @@ def launch(app):
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
-            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(payload)
 
@@ -198,6 +196,8 @@ def launch(app):
                     self.respond(404, {'error': 'Battle asset definition unavailable'})
             elif route.path.startswith('/ui/'):
                 assets = {
+                    '/ui/vendor/buttons.css': ('vendor/buttons.css', 'text/css'),
+                    '/ui/vendor/forms.css': ('vendor/forms.css', 'text/css'),
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
                     '/ui/sequences.js': ('sequences.js', 'text/javascript'),
@@ -289,10 +289,7 @@ def launch(app):
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')
                     operation = data.get('operation')
-                    if operation == 'connect':
-                        app.lan.disconnect()
-                        app.configure_lan_editor(data.get('host'), data.get('port'))
-                    arguments = {key: data[key] for key in ('host', 'port', 'transport', 'token', 'text', 'confirmed') if key in data}
+                    arguments = {key: data[key] for key in ('host', 'token', 'fighter', 'name', 'new_name', 'text') if key in data}
                     self.respond(200, app.lan.perform(operation, **arguments))
                 elif self.path == '/api/run':
                     if not isinstance(data, dict) or (size > 65536 and data.get('action') != 'editor-preview'):
@@ -316,8 +313,6 @@ def launch(app):
                                                  'path': path if path in known_paths else 'other',
                                                  'source': 'loopback', 'time': time.monotonic()})
                         del smoke_rejections[:-32]
-                if self.path == '/api/lan':
-                    app.lan.disconnect()
                 self.respond(400, {'error': str(error)})
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
@@ -336,8 +331,7 @@ def launch(app):
             print('\nClosing after any active operation finishes; transfers are not interrupted.', flush=True)
         finally:
             telemetry.close()
-            app.lan.disconnect()
-            from workbench_local_broker import shutdown
-            shutdown()
             if controller.thread:
                 controller.thread.join()
+            app.lan.disconnect()
+            controller.editor.discard()

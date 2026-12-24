@@ -2,7 +2,7 @@
 
 Unselected fighter/universal spans are preserved verbatim. Saving uses the
 existing validated transfer plan, backup, concurrent-edit check and readback.
-This module never writes to FTP itself.
+The destination retains its Switch MCP device throughout the edit.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ import secrets
 import shutil
 
 import sequence_transfer as transfer
+import switch_mcp
 import sequence_validation
 from sequence_validation import MAX_BYTES, validate_sequences
 from sequence_sources import fighter_id, sections
@@ -143,10 +144,13 @@ class Session:
         """Read the endpoint once; later edits diff against this exact snapshot."""
         if transfer.folder(endpoint) or Path(endpoint.path).name == 'templates.toml':
             raise ValueError('Select an individual fighters/<name>.toml file for editing; folder sync is separate')
-        data = transfer.read(endpoint)
+        data = endpoint.read() if endpoint.kind == 'live' else transfer.read(endpoint)
         if data is None:
             raise ValueError(f'No sequence file to edit at {endpoint.label()}')
         owner = Path(endpoint.path).stem
+        if endpoint.kind == 'live' and not data.strip():
+            # Missing SD files start as an unsaved, canonical fighter draft.
+            data = f'[{owner}.settings]\n'.encode()
         sequence_validation.validate_toml(data, owner)
         controls = sequence_validation.validate_semantics(data, owner, editor=True)
         self.loaded(data, endpoint)
@@ -157,11 +161,11 @@ class Session:
         self.pending = self.preview = None
         if self.directory.exists():
             for folder in self.directory.iterdir():
-                if folder.is_dir() and folder.name != 'backups' and not folder.is_symlink():
+                if re.fullmatch(r'[0-9a-f]{32}', folder.name) and folder.is_dir() and not folder.is_symlink():
                     shutil.rmtree(folder, ignore_errors=True)
 
     def requires_ready(self) -> bool:
-        return self.destination is not None and self.destination.kind != 'local'
+        return self.destination is not None and self.destination.kind not in ('local', 'live')
 
     def metadata(self):
         if self.original is None:
@@ -185,6 +189,8 @@ class Session:
         self.discard()
         current = self.get(fighter, load_id)
         fighter = current['fighter']
+        if fighter != Path(self.destination.path).stem:
+            raise ValueError('Draft does not match the loaded fighter')
         updated, changes = merge(self.original, fighter, drafts)
         validate_sequences(updated)
         folder = self.directory / secrets.token_hex(16)
@@ -220,10 +226,16 @@ class Session:
             raise ValueError('Confirm the fighter replacement before writing')
         # A Switch destination still needs the game closed; a local repo edit does not.
         if self.requires_ready() and not ready:
-            raise ValueError('Close Smash on the destination Switch and open FTP first')
+            raise ValueError('Close Smash on the destination Switch first')
         if not self.pending or plan_id != self.pending[0]:
             raise ValueError('Preview the fighter edit first')
         plan = self.pending[1]
-        result = transfer.commit(plan, self.directory / 'backups')
-        self.loaded(plan.source_files[Path(plan.destination.path).name], plan.destination)
+        updated = plan.source_files[Path(plan.destination.path).name]
+        if plan.destination.kind == 'live':
+            snapshot = switch_mcp.backup_files('live', {plan.destination.path: self.original}) if updated != self.original else None
+            plan.destination.save(updated)
+            result = {'verified': True, 'reloaded': True, 'backup': str(snapshot) if snapshot else None}
+        else:
+            result = transfer.commit(plan)
+        self.loaded(updated, plan.destination)
         return result

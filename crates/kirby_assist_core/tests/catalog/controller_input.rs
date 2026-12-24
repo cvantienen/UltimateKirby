@@ -1,3 +1,4 @@
+use crate::support::FIXTURE_NAME;
 use crate::support;
 
 use kirby_assist_core::live_input::{LiveSettings, RawAutoControls};
@@ -126,40 +127,34 @@ fn replay_mash_pauses_without_repeating_and_stops_on_release() {
 }
 
 #[test]
-fn bowser_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
-    let source = "[bowser.dpad_left.reverse_fire_breath]\nstart_delay=0\ndefault=true\nactions=opponent_input:none:-1:0:1,input:b:0:0:1,opponent_input:none:1:0:2\n[bowser.dpad_right.reverse_flying_slam]\nstart_delay=0\ndefault=true\nactions=opponent_input:b:-1:0:1,opponent_input:none:1:0:2\n";
+fn opponent_relative_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
+    let source = &format!(
+        "[{0}.dpad_left.delayed]\nstart_delay=0\ndefault=true\nactions=opponent_input:none:-1:0:1,input:b:0:0:1,opponent_input:none:1:0:2\n\
+         [{0}.dpad_right.immediate]\nstart_delay=0\ndefault=true\nactions=opponent_input:b:-1:0:1,opponent_input:none:1:0:2\n",
+        support::FIXTURE_NAME
+    );
     let catalog = Catalog::parse(source).unwrap();
-    let entries: Vec<_> = catalog
-        .entries()
-        .iter()
-        .filter(|e| {
-            e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::BOWSER
-                && matches!(
-                    e.choice.as_str(),
-                    "reverse_fire_breath" | "reverse_flying_slam"
-                )
-        })
-        .collect();
+    let entries = catalog.entries();
     assert_eq!(entries.len(), 2);
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     for entry in entries {
         assert!(entry.default);
         let saved =
-            persist::update(source, 15, entry.slot, &entry.choice, entry.sequence, false).unwrap();
+            persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, entry.sequence, false).unwrap();
         let parsed = Catalog::parse(&saved).unwrap();
-        let saved = parsed.find(15, entry.slot, &entry.choice).unwrap();
+        let saved = parsed.find(entry.fighter_kind, entry.slot, &entry.choice).unwrap();
         assert_eq!(saved.actions(), entry.sequence.actions());
         for side in [-1., 1.] {
             for facing in [-1., 1.] {
                 let mut timeline = InputTimeline::new(entry.sequence, enemy(0., side * 10.));
                 assert!(!timeline.inputs_only());
-                let neutral = entry.choice == "reverse_fire_breath";
+                let neutral = entry.choice == "delayed";
                 for frame in 0..if neutral { 4 } else { 3 } {
                     let frame = frame as f32;
                     let pose = airborne(frame, facing);
                     let output = timeline.sample(
-                        AssistSettings::default(),
+                        support::fighter_settings(entry.fighter_kind),
                         pose,
                         Some(enemy(frame, side * 10.)),
                         None,
@@ -182,7 +177,7 @@ fn bowser_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
                     assert_eq!(output.requested, b);
                     assert_eq!(
                         timeline.sample(
-                            AssistSettings::default(),
+                            support::fighter_settings(entry.fighter_kind),
                             pose,
                             Some(enemy(frame, -side * 10.)),
                             None,
@@ -197,7 +192,7 @@ fn bowser_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
 }
 #[test]
 fn opponent_input_cancels_when_the_target_disappears_and_rejects_bad_values() {
-    let text = "[bowser.dpad_left.test]\nstart_delay=0\nactions=opponent_input:b:1:0:2\n";
+    let text = &format!("[{FIXTURE_NAME}.dpad_left.test]\nstart_delay=0\nactions=opponent_input:b:1:0:2\n");
     let sequence = Catalog::parse(text).unwrap().entries()[0].sequence;
     let mut timeline = InputTimeline::new(sequence, enemy(0., 10.));
     assert_eq!(
@@ -234,7 +229,7 @@ fn ledge_target() -> Opponent {
 
 #[test]
 fn kirby_authored_nair_waits_exactly_five_frames_after_the_jump_input() {
-    let settings = kirby_settings(include_str!("../fixtures/legacy_sequences.txt"), Some("nair_wait"));
+    let settings = kirby_settings("[kirby.neutral.nair_wait]\nstart_delay=0\nactions=short_hop,wait:5,neutral_air,drift:opponent:25%:20\n", Some("nair_wait"));
     let mut trap = LedgeTrap::default();
     let jump = trap.sample(settings, 0, ledge_pose(0.0, 0., 1.), Some(ledge_target()));
     assert_eq!(jump.requested, MAPPER_X);

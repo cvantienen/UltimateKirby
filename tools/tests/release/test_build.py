@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import pytest
-import upload_switch
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,22 +35,19 @@ class BuildTests(unittest.TestCase):
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text("harmless exclusion fixture")
             with patch.object(builder, "ROOT", root):
-                output = builder.create_source_backup(Path(temporary) / "output")
+                output = builder.create_source_backup()
+                self.assertEqual(output.parent, root.parent)
             with zipfile.ZipFile(output) as archive:
                 self.assertEqual(set(archive.namelist()), {"project/Cargo.toml", "project/requirements-docs.txt"})
 
-    def test_builder_and_uploader_share_semver_validation(self):
-        import argparse
-        import upload_switch
+    def test_builder_validates_semver(self):
         for version in ["0.0.0", "1.2.3", "1.2.3-rc.1+build.7", "1.2.3+001", "1.2.3-alpha-beta"]:
             with self.subTest(version=version), patch.object(Path, "read_text", return_value=f'[package]\nversion = "{version}"\n'):
-                self.assertEqual(upload_switch.release_version(builder.read_release_version()), version)
+                self.assertEqual(builder.read_release_version(), version)
         for version in ["1.2", "1.2.3.4", "01.2.3", "1.2.3-01", "1.2.3-rc..1", "1.2.3+", "../1.2.3"]:
             with self.subTest(version=version), patch.object(Path, "read_text", return_value=f'[package]\nversion = "{version}"\n'):
                 with self.assertRaises(RuntimeError):
                     builder.read_release_version()
-                with self.assertRaises(argparse.ArgumentTypeError):
-                    upload_switch.release_version(version)
 
     def test_toml_reader_loads_multiline_cargo_description(self):
         self.assertTrue(builder.read_release_summary().strip())
@@ -80,7 +76,7 @@ class BuildTests(unittest.TestCase):
         )
 
     def test_deployment_copy_selects_only_valid_switch_tomls(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)
             source = root / 'deployment/ultimate/kirby_assist'
             (source / 'fighters').mkdir(parents=True)
@@ -122,7 +118,7 @@ class BuildTests(unittest.TestCase):
 
     def test_source_archive_prunes_junk_directories(self):
         import os
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory) / 'project'
             root.mkdir()
             (root / 'Cargo.toml').write_bytes(b'source')
@@ -137,31 +133,18 @@ class BuildTests(unittest.TestCase):
                     visited.append(Path(row[0]))
                     yield row
             with patch.object(builder, 'ROOT', root), patch.object(builder.os, 'walk', side_effect=tracked):
-                archive = builder.create_source_backup(Path(directory) / 'output')
+                archive = builder.create_source_backup()
             self.assertEqual(visited, [root])
             with zipfile.ZipFile(archive) as contents:
                 self.assertEqual(contents.namelist(), ['project/Cargo.toml'])
 
     def test_standard_build_flags(self):
-        self.assertFalse(builder.parse_options([]).upload)
-        self.assertTrue(builder.parse_options(["--upload"]).upload)
+        self.assertTrue(builder.parse_options([]).backup)
+        self.assertFalse(builder.parse_options(["--no-backup"]).backup)
         self.assertEqual(builder.parse_options(["--cargo-home", "cache"]).cargo_home, Path("cache"))
-        for args in [["--variant", "all"], ["-v", "Standard"], ["--headless"]]:
+        for flag in ["--variant", "-v", "--headless", "--upload", "-upload"]:
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                builder.parse_options(args)
-
-    def test_partial_publish_restores_previous_plugin_and_archive(self):
-        with tempfile.TemporaryDirectory() as folder:
-            staged, latest = Path(folder) / "staged", Path(folder) / "latest"
-            for directory, payload in ((latest, b"old"), (staged, b"new")):
-                (directory / "Standard").mkdir(parents=True)
-                (directory / "Standard/plugin").write_bytes(payload)
-                (directory / "release.zip").write_bytes(payload)
-            with self.assertRaises(FileNotFoundError):
-                builder.publish([staged / "Standard", staged / "release.zip", staged / "missing"], latest)
-            self.assertEqual((latest / "Standard/plugin").read_bytes(), b"old")
-            self.assertEqual((latest / "release.zip").read_bytes(), b"old")
-            self.assertEqual((staged / "Standard/plugin").read_bytes(), b"new")
+                builder.parse_options([flag])
 
     def test_desktop_path_resolves_installed_cargo_without_changing_parent_environment(self):
         import os
@@ -187,69 +170,45 @@ class BuildTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Cargo was not found"):
                 builder.cargo_command({"PATH": ""})
 
-    def test_upload_flag_runs_the_fixed_versioned_uploader_command(self):
-        with patch.object(builder.subprocess, "run") as run:
-            builder.upload_built_release()
-        run.assert_called_once_with(
-            [
-                builder.sys.executable,
-                str(builder.ROOT / "tools" / "release" / "upload_all_switches.py"),
-                "-v",
-                builder.RELEASE_VERSION,
-            ],
-            cwd=builder.ROOT,
-            check=True,
-        )
 
-    def test_failed_source_backup_preserves_previous_external_output(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / 'project'
-            root.mkdir()
-            latest = root.parent / f'Latestbuild-{builder.RELEASE_VERSION}'
-            (latest / 'Standard').mkdir(parents=True)
-            (latest / 'Standard/libkirby_assist.nro').write_bytes(b'old')
-            def fake_build(env, *, destination):
-                output = destination / 'Standard'
-                output.mkdir()
-                (output / 'libkirby_assist.nro').write_bytes(b'new')
-                return output
-            with patch.object(builder, 'ROOT', root), \
-                 patch.object(builder, 'parse_options', return_value=builder.parse_options([])), \
-                 patch.object(builder, 'build_standard', side_effect=fake_build), \
-                 patch.object(builder, 'create_source_backup', side_effect=OSError('backup failed')):
-                with self.assertRaisesRegex(OSError, 'backup failed'):
-                    builder.main()
-            self.assertEqual((latest / 'Standard/libkirby_assist.nro').read_bytes(), b'old')
-
-    def test_main_without_backup_publishes_and_uploads_without_archiving(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / 'project'
-            root.mkdir()
-            latest = root.parent / f'Latestbuild-{builder.RELEASE_VERSION}'
-            latest.mkdir()
-            source = latest / f'kirby_assist-{builder.RELEASE_VERSION}-source.zip'
-            source.write_bytes(b'existing')
-            def fake_build(env, *, destination):
-                output = destination / 'Standard'
-                output.mkdir()
-                (output / 'libkirby_assist.nro').write_bytes(b'new')
-                return output
-            with patch.object(builder, 'ROOT', root), \
-                 patch.object(builder, 'parse_options', return_value=builder.parse_options(['--no-backup', '--upload'])), \
-                 patch.object(builder, 'build_standard', side_effect=fake_build), \
-                 patch.object(builder, 'create_source_backup') as archive, \
-                 patch.object(builder, 'upload_built_release') as upload, \
-                 contextlib.redirect_stdout(io.StringIO()):
+@pytest.mark.parametrize("mode", ["backup", "no-backup", "failed-backup"])
+def test_main_replaces_only_generated_output(tmp_path, mode):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "Cargo.toml").write_text('[package]\ndescription="fixture"\n')
+    deployment = root / "deployment"
+    source = deployment / "ultimate/kirby_assist/fighters/kirby.toml"
+    source.parent.mkdir(parents=True)
+    config = b"[kirby.settings]\nenabled=true\n"
+    source.write_bytes(config)
+    release = deployment / "Standard"
+    release.mkdir()
+    stale = release / "stale"
+    legacy = [deployment / "libkirby_assist.nro", deployment / "Kirby-Assist-Standard-SD.zip"]
+    backup = tmp_path / f"kirby_assist-{builder.RELEASE_VERSION}-source.zip"
+    for path in [stale, backup, *legacy]:
+        path.write_bytes(b"old")
+    options = builder.parse_options(["--no-backup"] if mode == "no-backup" else [])
+    with patch.object(builder, "ROOT", root), \
+         patch.object(builder, "parse_options", return_value=options), \
+         patch.object(builder, "cargo_command", return_value=("cargo", {})), \
+         patch.object(builder, "compile_plugin", return_value=nro_fixture()):
+        if mode == "failed-backup":
+            with patch.object(builder, "create_source_backup", side_effect=OSError("backup failed")), \
+                 pytest.raises(OSError, match="backup failed"):
                 builder.main()
-            archive.assert_not_called()
-            upload.assert_called_once_with(backup=False)
-            self.assertEqual(source.read_bytes(), b'existing')
-            self.assertEqual((latest / 'Standard/libkirby_assist.nro').read_bytes(), b'new')
-            self.assertFalse((root / 'releases').exists())
-
-
-if __name__ == "__main__":
-    unittest.main()
+            assert all(path.read_bytes() == b"old" for path in [stale, *legacy])
+        else:
+            builder.main()
+            assert not any(path.exists() for path in [stale, *legacy])
+            assert (release / source.relative_to(deployment)).read_bytes() == config
+            assert (release / "VALIDATION.json").is_file()
+    assert source.read_bytes() == config
+    assert not list(deployment.glob(".standard-*"))
+    if mode == "backup":
+        assert zipfile.is_zipfile(backup)
+    else:
+        assert backup.read_bytes() == b"old"
 
 
 @pytest.mark.parametrize("custom", [False, True])
@@ -279,7 +238,10 @@ def test_standard_compiles_and_verifies_both_crates(tmp_path, custom):
     assert output == tmp_path / "external/Standard"
     metadata = json.loads((output / "VALIDATION.json").read_text())
     assert metadata["plugins"] == {name: hashlib.sha256(nro_fixture(name.encode())).hexdigest() for name in names}
-    assert [path.name for path, _ in upload_switch.upload_payloads(output, builder.RELEASE_VERSION)] == list(names)
+    plugins = output / "atmosphere/contents/01006A800016E000/romfs/skyline/plugins"
+    assert set(output.rglob("*.nro")) == {plugins / name for name in names}
+    for name in names:
+        assert (plugins / name).read_bytes() == nro_fixture(name.encode())
 
 
 def test_missing_reader_cannot_publish_stale_pair(tmp_path):

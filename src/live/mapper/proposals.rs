@@ -61,7 +61,7 @@ fn dodge_owner(state: &State, context: Option<ManualContext>) -> Option<Owner> {
         .then_some(Owner::GrabDodge)
 }
 
-fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 15] {
+fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 13] {
     let dodge = dodge_owner(state, samples.manual_context);
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
@@ -84,8 +84,6 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         turbo_active,
     });
     [
-        committed_intent(Owner::Reflect, state.combat.reflector.reserves_input()),
-        committed_intent(Owner::Counter, state.combat.counter.reserves_input()),
         // An outstanding receipt reserves the neutral wait between pulses.
         Intent {
             owner: Owner::OutOfShield,
@@ -141,15 +139,6 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
     let metadata = &mut proposal.metadata;
     let receipts = &mut proposal.receipts;
     proposal.output = match winner {
-        Some(Owner::Reflect) => {
-            receipts.reflect = true;
-            state.combat.reflector.output()
-        }
-        Some(Owner::Counter) => {
-            receipts.counter = true;
-            proposal.target = state.combat.counter.policy().aim_target();
-            state.combat.counter.output()
-        }
         Some(Owner::Trip) => state.combat.kirby.trip_output,
         Some(Owner::Fair) => state.combat.kirby.fair_output,
         Some(Owner::Trump) => state.combat.trump.output(),
@@ -214,7 +203,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             }
             state.survival.spot_dodge.output()
         }
-        None | Some(Owner::Safety | Owner::Turbo) => ControllerOutput::default(),
+        None | Some(Owner::Safety | Owner::Turbo | Owner::Counter | Owner::Reflect) => ControllerOutput::default(),
     };
     proposal
 }
@@ -233,7 +222,6 @@ impl OwnerProposal {
         -> kirby_assist_core::shared::native_input::ReceiptRequirements
     {
         let mut receipts = self.receipts;
-        receipts.counter &= selected.requested & MAPPER_B != 0;
         receipts.spacing &= selected.owned & MAPPER_A != 0;
         receipts.dodge_target = receipts.dodge_target.filter(|_| {
             selected.requested & MAPPER_ZR != 0 && selected.stick.is_some_and(|s| s[1] < -0.5)
@@ -466,7 +454,7 @@ mod tests {
         let grab = Target {
             id: 2, status: status::CATCH, motion: 2, frame: 2., rate: 1.,
             position: [10., 0.], velocity: [0.; 2], facing: -1., first: 6, last: 7,
-            reach: 12., forecast: Default::default(),
+            reach: 12., forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(4.),
         };
         state.survival.spot_dodge.evaluate(|policy| policy.sample(true, own, [Some(grab)]));
         assert_eq!(dodge_owner(&state, Some(context)), Some(Owner::GrabDodge));

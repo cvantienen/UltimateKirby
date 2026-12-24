@@ -278,43 +278,14 @@ fn profile_grab_facts_follow_the_matching_reference_row() {
 }
 
 use crate::fighters::capabilities::{supports, Capability};
-use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MARIO, MARTH, MR_GAME_AND_WATCH};
-
 #[test]
-fn adapters_do_not_imply_other_fighter_support() {
-    for (capability, supported) in [
-        (Capability::MeleeCounter, LUCINA),
-        (Capability::ProjectileReflector, MR_GAME_AND_WATCH),
-        (Capability::FairFollowup, KIRBY),
-        (Capability::TripFollowup, KIRBY),
-    ] {
-        assert!(supports(supported, capability));
-        for excluded in [MARIO, MARTH, -1, LUCINA, MR_GAME_AND_WATCH, KIRBY] {
-            if excluded != supported {
-                assert!(!supports(excluded, capability));
-            }
+fn registered_fighters_only_expose_the_two_confirmed_followups_on_kirby() {
+    for profile in FighterProfiles::default().all_profiles() {
+        let kind = profile.fighter_kind;
+        for capability in [Capability::FairFollowup, Capability::TripFollowup] {
+            assert_eq!(supports(kind, capability), kind == crate::fighters::fighter_kinds::KIRBY);
         }
-    }
-}
-
-#[test]
-fn existing_support_apis_share_the_registry() {
-    for kind in [MARIO, MARTH, LUCINA, MR_GAME_AND_WATCH, KIRBY, -1] {
-        assert_eq!(
-            crate::fighters::lucina::supports(kind),
-            supports(kind, Capability::MeleeCounter)
-        );
-        assert_eq!(
-            crate::fighters::game_and_watch::supports(kind),
-            supports(kind, Capability::ProjectileReflector)
-        );
-        assert_eq!(
-            crate::fighters::kirby::supports_fair_followup(kind),
-            supports(kind, Capability::FairFollowup)
-        );
-        assert_eq!(
-            crate::fighters::kirby::supports_trip_followup(kind),
-            supports(kind, Capability::TripFollowup)
-        );
+        assert!(!supports(kind, Capability::MeleeCounter));
+        assert!(!supports(kind, Capability::ProjectileReflector));
     }
 }

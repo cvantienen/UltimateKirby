@@ -16,6 +16,7 @@ struct Metric {
 
 pub(super) struct TelemetryReport {
     headline: CString,
+    icon: MenuIcon,
     tint: fn() -> ImVec4_c,
     metrics: Vec<Metric>,
     note: &'static CStr,
@@ -28,8 +29,13 @@ impl TelemetryReport {
 }
 
 pub(super) unsafe fn draw_telemetry_report(report: &TelemetryReport, scale: f32) {
-    icon_label(&report.headline, MenuIcon::Tcp, scale, (report.tint)());
+    icon_label(&report.headline, report.icon, scale, (report.tint)());
     for metric in &report.metrics {
+        match metric.label.to_bytes() {
+            b"Receiver" => section(c"Stream", palette::value()),
+            b"Queued / dropped" => section(c"Health", palette::value()),
+            _ => {}
+        }
         style::choice(metric.label, &metric.value, None, metric.flagged, false, scale, palette::action());
     }
     if !report.note.to_bytes().is_empty() {
@@ -120,7 +126,7 @@ fn assist_names(mask: u16) -> String {
 fn build_report(section: usize) -> TelemetryReport {
     let assist = matches!(section, 1 | 2);
     let report = assist.then(crate::live::assist_report).flatten();
-    use crate::game_reader::transport;
+    use crate::reader_client::transport;
     let status = transport::status();
     let available = transport::reader_available();
     let enabled = available && transport::reader_enabled();
@@ -133,17 +139,17 @@ fn build_report(section: usize) -> TelemetryReport {
             Some(_) => ("Assist decisions".to_owned(), palette::action),
         }
     } else if !enabled {
-        ("TCP 42420 · Off · Unavailable".into(), palette::muted)
+        ("TCP 42420 / Off / Unavailable".into(), palette::muted)
     } else if !status.enabled && status.error {
-        ("TCP 42420 · Off · Network error".into(), palette::error)
+        ("TCP 42420 / Off / Network error".into(), palette::error)
     } else if !status.enabled {
-        ("TCP 42420 · Off".into(), palette::muted)
+        ("TCP 42420 / Off".into(), palette::muted)
     } else if status.error {
-        ("TCP 42420 · On · Network error".into(), palette::error)
+        ("TCP 42420 / On / Network error".into(), palette::error)
     } else if status.connected {
-        ("TCP 42420 · Connected".into(), palette::success)
+        ("TCP 42420 / Connected".into(), palette::success)
     } else {
-        ("TCP 42420 · Waiting for receiver".into(), palette::action)
+        ("TCP 42420 / Waiting for receiver".into(), palette::action)
     };
 
     let mut metrics = Vec::with_capacity(if assist { 10 } else { 7 });
@@ -235,7 +241,7 @@ fn build_report(section: usize) -> TelemetryReport {
                     let [confirmed, rejected, cancelled] = report.outcomes;
                     add(c"Confirmed / rejected / cancelled", format!("{confirmed} / {rejected} / {cancelled}"), false);
                     for event in report.recent.iter().flatten() {
-                        add(c"Recent outcome", format!("{} · {} · {:?}", event.input_tick,
+                        add(c"Recent outcome", format!("{} / {} / {:?}", event.input_tick,
                             assist_name(event.owner), event.phase), false);
                     }
                 }
@@ -246,24 +252,27 @@ fn build_report(section: usize) -> TelemetryReport {
                         time.over_750_us.saturating_mul(100) > time.samples);
                 }
             }
-            c"Recent trace · Timing excludes native mapping"
+            c"Recent trace / Timing excludes native mapping"
         }
         _ => {
             let reader = if !available { "Unavailable" } else if enabled { "On" } else { "Off" };
+            add(c"Controller", format!("P{}", crate::live::master_switch::player() + 1), false);
             add(c"Native Reader", reader.into(), false);
+            add(c"Live Editor 42421", crate::live::live_editor::status(), false);
             if available {
-                let hint = if enabled { "L + R3: Reader or TCP" } else { "L + R3: Enable reader for TCP" };
+                let hint = if enabled { "L + R3: Editor, reader, TCP" } else { "L + R3: Enable reader for TCP" };
                 add(c"Session only", hint.into(), false);
             }
-            add(c"Receiver", "One trusted LAN client · Send only".into(), false);
+            add(c"Receiver", "Private LAN / Send only".into(), false);
             add(c"Frames / bytes", format!("{} / {}", status.frames, status.bytes), false);
-            add(c"FPS / bytes per second", format!("{} / {}", status.fps, status.bytes_per_sec), false);
+            add(c"FPS / bytes per sec", format!("{} / {}", status.fps, status.bytes_per_sec), false);
             add(c"Queued / dropped", format!("{} / {}", status.queued, status.dropped), status.dropped != 0);
             add(c"Read failures", status.read_failures.to_string(), status.read_failures != 0);
-            c"No inbound commands"
+            c"Telemetry is read-only"
         }
     };
     TelemetryReport {
+        icon: if assist { MenuIcon::Recipe } else { MenuIcon::Tcp },
         headline: CString::new(headline).unwrap_or_else(|_| c"Telemetry".to_owned()),
         tint,
         note,

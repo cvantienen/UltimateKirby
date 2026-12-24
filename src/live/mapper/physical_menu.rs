@@ -197,18 +197,8 @@ fn apply_menu_modes(state: &mut State) {
     let menu = state.presentation.settings_menu.as_ref();
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let modes = state.held_modes();
-    let counter_watch = modes.counter_watch;
-    let counter_active = counter_watch && state.combat.counter.reserves_input();
     let ledge_held = modes.ledge_active;
     attack_sources::tracking(true);
-    state.delivery.action_owner.set_counter_watch(counter_watch);
-    if let Some(displaced) = state.delivery.action_owner.set_counter_hold(counter_active) {
-        state.cancel_rejected_sequence(displaced);
-    }
-    if !counter_watch {
-        state.combat.counter.cancel();
-        state.delivery.action_owner.release(Owner::Counter);
-    }
     let displaced = state.delivery.action_owner.set_l_mode_hold(modes.l_owner);
     state.delivery.action_owner.set_ledge_hold(ledge_held);
     // Discard displaced work, but leave simultaneous candidates for selection.
@@ -281,7 +271,7 @@ pub(super) mod standalone_menu {
         index: i32,
     ) -> Option<ControllerRestore> {
         let config = CONFIG.get().map(Box::as_ref)?;
-        let controller = selected_controller(wrapper, index, config.player_index)?;
+        let controller = selected_controller(wrapper, index, master_switch::player())?;
         if controller::connected(controller) == 0 {
             return None;
         }
@@ -315,6 +305,11 @@ pub(super) mod standalone_menu {
             }
             track_menu_battle(&mut state, index, true, menu_ready_go);
             let battle_active = state.presentation.menu_battle_active;
+            // Ready-Go also runs for spectators. Only an established local battle
+            // may retain menu ownership across a missing fighter (e.g. respawn).
+            if menu_ready_go == Some(true) && !training && !battle_active {
+                return None;
+            }
             let local_fighter_current = local_route_current(&state, index);
             let fighter_kind =
                 local_fighter_current.then_some(state.presentation.menu_fighter_kind).flatten();

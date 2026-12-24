@@ -60,7 +60,7 @@ pub(super) struct FrameReads {
     ground_brake: std::cell::Cell<Option<(u32, Option<f32>)>>,
     // Reserve the first slot for defense, even when targeting runs first.
     bodies: [std::cell::Cell<Option<(u32, Body)>>; battle_objects::FIGHTER_CAPACITY],
-    guard_threat: std::cell::Cell<Option<([u32; 12], autopilot_guard::IncomingAssessment)>>,
+    guard_threat: std::cell::Cell<Option<([u32; 6], autopilot_guard::IncomingAssessment)>>,
 }
 impl FrameReads {
     #[cfg(test)]
@@ -197,9 +197,7 @@ impl FrameReads {
         scan: impl FnOnce() -> autopilot_guard::IncomingAssessment,
     ) -> autopilot_guard::IncomingAssessment {
         let key = [own, position[0].to_bits(), position[1].to_bits(),
-            velocity[0].to_bits(), velocity[1].to_bits(), e.recovery_depth.to_bits(),
-            e.warning_x.to_bits(), e.warning_y.to_bits(),
-            e.half_width.to_bits(), e.height.to_bits(), e.half_depth.to_bits(), e.forecast.to_bits()];
+            velocity[0].to_bits(), velocity[1].to_bits(), e.forecast.to_bits()];
         if let Some((previous, result)) = self.guard_threat.get() {
             if previous == key { return result; }
         }

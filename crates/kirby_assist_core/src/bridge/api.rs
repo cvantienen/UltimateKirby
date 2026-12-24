@@ -4,7 +4,7 @@ pub use super::facts::*;
 use crate::{bridge::serde, live_input::LiveConfig};
 use std::ffi::c_void;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 4;
 pub type Exchange = unsafe extern "C" fn(u32, *const u8, usize, *mut u8, usize) -> usize;
 pub type Attach = unsafe extern "C" fn(
     u32,
@@ -28,6 +28,8 @@ pub const TCP: u32 = 4;
 pub const TRACK: u32 = 5;
 pub const HID: u32 = 6;
 pub const OVERLAY: u32 = 7;
+pub const CONTROLLERS: u32 = 8;
+pub const SELECT_PLAYER: u32 = 9;
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]

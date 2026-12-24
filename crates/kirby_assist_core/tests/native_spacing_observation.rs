@@ -9,6 +9,14 @@ thread_local! {
 use kirby_assist_core::assistance::auto_spacing::{Config, Spacing};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 
+fn lucina_spacing() -> Spacing {
+    Spacing::with_coverage(|kind, name, axis, _| {
+        (kind == kirby_assist_core::fighters::fighter_kinds::LUCINA
+            && matches!(name, "Forward Tilt" | "Forward Air") && axis == [1., 0.])
+            .then_some([[0., 18.], [-8., 8.]])
+    })
+}
+
 fn follow_query(follow: Option<u32>) -> observations::RuleTargetQuery {
     observations::RuleTargetQuery {
         follow,
@@ -221,7 +229,7 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
 }
 
 #[test]
-fn live_spacing_attacks_inside_reach_and_intercepts_a_safe_approach() {
+fn live_spacing_skips_attacks_without_verified_move_geometry() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
     let c = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
@@ -238,15 +246,15 @@ fn live_spacing_attacks_inside_reach_and_intercepts_a_safe_approach() {
         assert_eq!(target.actionable_in, Some(0.));
         assert_eq!(target.attack_active, Some(false));
         let out = Spacing::default().sample(1, true, cfg, c, Some(target));
-        assert!(out.attack);
-        assert_eq!(out.controller.stick, Some([0.; 2]));
+        assert!(!out.attack);
+        assert_eq!(out.controller.stick, None);
+        assert!(lucina_spacing().sample(1, true, cfg, c, Some(target)).attack);
     }
 }
 
 #[test]
-fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
+fn spacing_uses_native_walk_limit_and_final_active_frame() {
     let _fixture = observation_test();
-    use kirby_assist_core::fighters::fighter_data;
     let mut own = Actor::new(1);
     for (scale, frame, opening) in [(1., 1., false), (2., 13., true), (1., 29., false)] {
         let mut enemy = Actor::at(2, 15.);
@@ -254,13 +262,11 @@ fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
         enemy.status = status::ATTACK_LW3;
         enemy.frame = frame;
         enemy.scale = scale;
-        let reach = fighter_data::spacing_reach(enemy.kind, enemy.status, false);
         set_sources([enemy]);
         let reads = source_reads();
-        let (target, radius) = unsafe {
-            observations::spacing_opponent_ranked(&reads, own.object(), 1, 4., 15., 12., None)
+        let target = unsafe {
+            observations::spacing_opponent_ranked(&reads, own.object(), 1, None)
         }.unwrap();
-        assert_eq!(radius, reach * scale);
         assert_eq!(target.actionable_in.is_some(), opening);
         let (min, max) = unsafe { reads.walk_limits(own.object()) }.unwrap();
         assert!(min > 0. && min < max);
@@ -269,7 +275,7 @@ fn spacing_uses_scaled_threat_reach_native_walk_limit_and_final_active_frame() {
 }
 
 #[test]
-fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
+fn spacing_ranks_measured_source_then_distance_without_projected_reach() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
     for side in [-1., 1.] {
@@ -279,11 +285,11 @@ fn spacing_ranks_imminent_crossing_over_nearer_separating_target() {
         incoming.velocity = [side * 5., 0.];
         set_sources([leaving, incoming]);
         let mut ranked = |source| unsafe {
-            observations::spacing_opponent_ranked(&source_reads(), own.object(), 1, 4., 20., 12., source)
+            observations::spacing_opponent_ranked(&source_reads(), own.object(), 1, source)
         };
-        assert_eq!(ranked(None).unwrap().0.id, 3);
+        assert_eq!(ranked(None).unwrap().id, 2);
         // A measured hit from the farther fighter wins over root proximity.
-        assert_eq!(ranked(Some(2)).unwrap().0.id, 2);
+        assert_eq!(ranked(Some(3)).unwrap().id, 3);
         assert!(ranked(Some(0x10000002)).is_none());
     }
 }
@@ -297,7 +303,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
         air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 1.5),
         ..Default::default() };
     let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
-        engagement_height: 12., ..Default::default() };
+        ..Default::default() };
     for (stopped, vulnerable) in [(false, false), (true, false), (true, true)] {
         let mut enemy = Actor::at(2, 10.);
         enemy.status = status::DAMAGE;
@@ -313,8 +319,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
             else if stopped { None } else { Some(1.) });
         assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
         assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-        assert_eq!(Spacing::default().sample(1, true, config, context, Some(target)).attack, !stopped,
-            "only a running clock can establish contact after protection ends");
+        assert_eq!(lucina_spacing().sample(1, true, config, context, Some(target)).attack, !stopped);
     }
 }
 
@@ -341,7 +346,7 @@ fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
             let target = spacing_target(&source_reads(), &mut own).unwrap();
             assert_eq!(target.actionable_in, expected, "status {state}, reaction {remaining}, stop {stopped}");
             assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-            let attack = Spacing::default().sample(1, true, config, context, Some(target)).attack;
+            let attack = lucina_spacing().sample(1, true, config, context, Some(target)).attack;
             assert_eq!(attack, expected.is_some_and(|frames| frames > 2.) && state != status::GUARD_DAMAGE);
         }
     }

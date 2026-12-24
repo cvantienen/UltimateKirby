@@ -583,7 +583,9 @@ test('telemetry continuity prevents smoothing, trails and damage inference acros
     'b.fighters=[]', 'b.fighters[0].situation=-1', 'b.fighters[0].id=99',
     'b.fighters[0].kind=7', 'b.fighters[0].slot=1', 'b.fighters[0].battle.entry=2',
     'b.fighters[0].stocks="2"', 'b.fighters[0].status_name="Rebirth"',
-    'b.fighters[0].x=null',
+    'b.fighters[0].x=null', 'b.fighters[0].x=100', 'b.fighters[0].hitstop="2"',
+    'b.fighters[0].rate=0', 'b.fighters[0].damage_stop=true', 'b.is_frame=false',
+    'a.global_counter=0; b.global_counter=2', 'b.generation="8"', 'b.dropped="2"',
   ]) {
     h.dom.window.__battleTestEval(`{
       const original = records;
@@ -816,14 +818,65 @@ test('Game Logger records and downloads the authenticated live session',async t=
     const request=JSON.parse(options.body);requests.push(request);
     assert.equal(options.headers['X-Workbench-Token'],'test-token');
     return {ok:true,json:async()=>({token:'stream',status:'Live',session:'19',frames:0,samples:1,
-      scene:{phase:'Idle (nonbattle)'},elapsed_us:1,recording:request.operation==='record_start',
-      filename:request.operation==='record_stop'?'test.kbtm':null}),blob:async()=>new h.dom.window.Blob(['KBTM'])};
+      scene:{phase:'Idle (nonbattle)'},elapsed_us:1,recording:request.operation==='poll',
+      filename:'test.kbtm'}),blob:async()=>new h.dom.window.Blob(['KBTM'])};
   };
   h.$('tcp-connect').click();await h.flush();
-  for(const id of ['record-start','record-stop','record-download']){
+  assert.match(h.$('record-status').textContent,/Recording/);
+  assert.equal(h.$('record-download').disabled,true);
+  for(const id of ['tcp-stop','record-download']){
     assert.equal(h.$(id).disabled,false);h.$(id).click();await h.flush();
   }
   assert.deepEqual(requests.filter(r=>r.operation!=='poll').slice(1).map(r=>[r.operation,r.token]),
-    [['record_start','stream'],['record_stop','stream'],['download','stream']]);
+    [['disconnect','stream'],['download','stream']]);
   assert.ok(h.downloads.includes('game.kbtm'));
+});
+
+
+test('KBTM windows animate motion, retain trails and pause on native samples',async t=>{
+  const h=await setup(true);t.after(()=>h.dom.window.close());
+  const samples=choreographyRows().map((row,index)=>({session:'19',generation:'7',frames:3,samples:3,index,
+    is_frame:true,row:{...row,global_counter:index},elapsed_us:row.time_us,duration_us:200000,next_us:index<2?(index+1)*100000:null}));
+  const w=h.dom.window;
+  w.fixture={...samples[0],neighbors:samples.slice(1)};
+  w.__battleTestEval('tcp={live:false}; eventLoading=true; showTCP(window.fixture); $("play").click(); tick(playOrigin+50)');
+  assert.equal(w.__fighterCalls.at(-1).x,10);
+  w.__battleTestEval('tick(playOrigin+150)');
+  assert.equal(w.__fighterCalls.at(-1).x,30);
+  assert.ok(w.__paintCalls.some(call=>call.a['data-cue']==='observed-trail'));
+  h.$('play').click();
+  assert.equal(w.__fighterCalls.at(-1).x,20);
+  assert.match(h.$('fighters').textContent,/Status frame: unknown/);
+  assert.match(h.$('clock').textContent,/Interval 100.00 ms · Missing updates 0/);
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,20);
+  await h.flush();
+});
+
+test('live animation uses recent samples without extrapolating or moving the inspector',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const w=h.dom.window;
+  const recent=choreographyRows().map((row,index)=>({row,index,is_frame:true,generation:'7',elapsed_us:index*20000}));
+  w.fixture={session:'19',generation:'7',frames:3,samples:3,elapsed_us:40000,status:'Live',recent};
+  w.__battleTestEval('tcp={live:true}; showTCP(window.fixture); tick(tcp.origin+10)');
+  assert.equal(w.__fighterCalls.at(-1).x,10);
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,40);
+  w.__battleTestEval('tick(tcp.origin+500)');
+  assert.equal(w.__fighterCalls.at(-1).x,40);
+  assert.ok(h.$('next').disabled && h.$('last').disabled);
+  await h.flush();
+});
+
+test('reported overlay pages, unknowns and hiding replace the previous canvas state',async t=>{
+  const h=await setup();t.after(()=>h.dom.window.close());
+  const w=h.dom.window;
+  for(const page of ['Ledge','Buttons','Assists','Fighter','Style','TCP','Diagnostics',null]) {
+    w.menuFixture={visible:true,page,fighter_kind:0};
+    h.draws.length=0;
+    w.__battleTestEval('renderArena({noFrame:true,scene:{phase:"Results"},menu:window.menuFixture})');
+    assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='Kirby Assist overlay · '+(page??'unknown page')));
+  }
+  h.draws.length=0;
+  w.__battleTestEval('renderArena({noFrame:true,menu:{visible:false,page:"Style"}})');
+  assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='Kirby Assist overlay · hidden'));
+  assert.ok(!h.draws.some(d=>d.method==='fillText' && d.args[0].includes('Style')));
 });

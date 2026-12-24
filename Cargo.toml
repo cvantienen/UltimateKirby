@@ -5,20 +5,21 @@
 name = "kirby_assist"
 edition = "2021"
 # Single release-version source: logger and release builder read this value.
-version = "4.1.6"
+version = "4.1.7"
 description = "Input-only Smash Ultimate assistance with shared battle policies and fighter-specific modes."
 
 [package.metadata.skyline]
 titleid = "01006A800016E000" # Smash Ultimate
 
-# Skyline loads a native dynamic library. rlib also supports Rust-side tooling.
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["cdylib"]
 
-# Skyline supplies hooks/native bindings; our local core supplies testable policy.
+# Native game hooks belong exclusively to the reader plugin.
 [dependencies]
+switch_socket = { path = "crates/switch_socket" }
+hmac = "0.12"
+sha2 = { version = "0.10", features = ["force-soft"] }
 skyline = "0.6.0"
-nnsdk = "0.6.2"
 imgui-api = { git = "https://github.com/Coolsonickirby/imgui-api", rev = "f0692019d0affdca9521c0eca586486a59432481" }
 kirby_assist_core = { path = "crates/kirby_assist_core" }
 

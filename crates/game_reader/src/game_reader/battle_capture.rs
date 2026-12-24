@@ -156,7 +156,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
 }
 
 #[cfg(test)]
-#[path = "../../../../tests/unit/game_reader/battle_capture.rs"]
+#[path = "../../tests/support/battle_capture.rs"]
 mod tests;
 
 pub(super) unsafe fn current(sample: &MatchSample) -> bool {

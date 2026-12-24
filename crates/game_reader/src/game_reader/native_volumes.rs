@@ -161,10 +161,6 @@ mod live {
         });
     }
 
-    pub(crate) fn bucket_verified() -> bool {
-        GUARDS.get().is_some_and(|guards| guards.enabled[1] && guards.enabled[2])
-    }
-
     pub(crate) fn sphere_verified() -> bool {
         GUARDS.get().is_some_and(|guards| guards.enabled[3])
     }
@@ -293,7 +289,7 @@ mod live {
     }
 }
 #[cfg(not(test))]
-pub(super) use live::{bucket_verified, capacity, group_values, init, snapshot, sphere_verified};
+pub(super) use live::{capacity, group_values, init, snapshot, sphere_verified};
 
 fn float(buf: &[u8], offset: usize) -> f32 {
     f32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap())

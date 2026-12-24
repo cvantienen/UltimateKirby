@@ -1,9 +1,10 @@
 //! Physical binding routing and persistence, independent of native game calls.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::mapper_model;
 use crate::support;
 use crate::mapper_taunts;
 use mapper_taunts::suppress_reserved_taunts;
-use support::bowser_presets;
+use support::fixture_presets;
 use mapper_model::{
     mapped_automatic_actions, mapped_literal_buttons, mapped_short_hop, sequence_taunt_reservation,
 };
@@ -23,15 +24,15 @@ const DPAD_SLOTS: [PresetSlot; 4] = [
 ];
 
 fn custom_binding(slot: PresetSlot, id: &str, actions: &str) -> MenuPresets {
-    bowser_presets(&format!(
-        "[bowser.{}.{id}]\nstart_delay=0\ndefault=true\nactions={actions}\n",
+    fixture_presets(&format!(
+        "[{FIXTURE_NAME}.{}.{id}]\nstart_delay=0\ndefault=true\nactions={actions}\n",
         slot.token()
     ))
 }
 
 fn builtin_binding(slot: PresetSlot, id: &str, builtin: &str) -> MenuPresets {
-    bowser_presets(&format!(
-        "[bowser.{}.{id}]\nbuiltin={builtin}\ndefault=true\n",
+    fixture_presets(&format!(
+        "[{FIXTURE_NAME}.{}.{id}]\nbuiltin={builtin}\ndefault=true\n",
         slot.token()
     ))
 }
@@ -145,7 +146,7 @@ fn battle_button_sequences_survive_committed_polls() {
 
 #[test]
 fn battle_still_cancels_training_only_previews_and_editors() {
-    let presets = bowser_presets("[bowser.y.saved]\ndefault=true\nstart_delay=0\nactions=up_special:4\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.y.saved]\ndefault=true\nstart_delay=0\nactions=up_special:4\n"));
     for editor_open in [false, true] {
         let mut menu = MenuSelection::new(&presets);
         menu.input_with_editing(0, &presets, true);
@@ -233,7 +234,7 @@ fn custom_y_reserves_only_its_own_grab_source() {
 
 #[test]
 fn fresh_profiles_use_requested_physical_defaults() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     for (source, expected) in [
         (MAPPER_L, MAPPER_L),
         (MAPPER_X, MAPPER_X),
@@ -296,8 +297,26 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
 }
 
 #[test]
+fn saved_counter_bindings_leave_manual_jump_and_grab_available() {
+    for builtin in [Builtin::Counter, Builtin::CounterToggle] {
+        for slot in [PresetSlot::X, PresetSlot::Y] {
+            let presets = builtin_binding(slot, builtin.choice_id(), builtin.token());
+            let mut menu = initialized_menu(&presets);
+            let defaults = fixture_presets("");
+            let mut normal = initialized_menu(&defaults);
+            for raw in [slot.button(), slot.button(), 0, slot.button()] {
+                assert_eq!(battle_input(&mut menu, &presets, raw), battle_input(&mut normal, &defaults, raw));
+                assert_eq!(menu.manual_native_actions(&presets), normal.manual_native_actions(&defaults));
+                assert!(menu.preview_slot.is_none());
+                assert!(!menu.reserves_automatic_modes());
+            }
+        }
+    }
+}
+
+#[test]
 fn builtin_save_defaults_round_trip_in_every_new_slot() {
-    let original = "[bowser.neutral.perfect]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n";
+    let original = &format!("[{FIXTURE_NAME}.neutral.perfect]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n");
     for slot in PresetSlot::BUTTONS {
         for builtin in Builtin::ALL
             .into_iter()
@@ -309,7 +328,7 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
             };
             let updated = persist::update_named(
                 original,
-                15,
+                FIXTURE_KIND,
                 slot,
                 builtin.choice_id(),
                 sequence,
@@ -317,8 +336,8 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
                 Some(builtin.label()),
             )
             .unwrap();
-            let saved = persist::set_default(&updated, 15, slot, builtin.choice_id()).unwrap();
-            let presets = bowser_presets(&saved);
+            let saved = persist::set_default(&updated, FIXTURE_KIND, slot, builtin.choice_id()).unwrap();
+            let presets = fixture_presets(&saved);
             let menu = MenuSelection::new(&presets);
             assert_eq!(
                 menu.choice(&presets, slot, menu.choices[slot as usize])
@@ -330,7 +349,7 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
             assert_eq!(
                 Catalog::parse(&saved)
                     .unwrap()
-                    .find(15, PresetSlot::Neutral, "perfect")
+                    .find(FIXTURE_KIND, PresetSlot::Neutral, "perfect")
                     .unwrap()
                     .start_delay,
                 7
@@ -351,18 +370,18 @@ fn builtins_cannot_be_configured_as_conditioned_or_timed_attack_recipes() {
     ] {
         assert!(
             Catalog::parse(&format!(
-                "[bowser.r3.native]\nbuiltin=ledge_assist\n{extra}\n"
+                "[{FIXTURE_NAME}.r3.native]\nbuiltin=ledge_assist\n{extra}\n"
             ))
             .is_err(),
             "{extra}"
         );
     }
-    assert!(Catalog::parse("[bowser.neutral.native]\nbuiltin=ledge_assist\n").is_err());
+    assert!(Catalog::parse(&format!("[{FIXTURE_NAME}.neutral.native]\nbuiltin=ledge_assist\n")).is_err());
 }
 
 #[test]
 fn builtins_can_be_selected_and_saved_as_default_from_editor() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     for builtin in Builtin::MENU {
         let mut menu = MenuSelection::new(&presets);
         menu.show_quick();
@@ -391,7 +410,7 @@ fn builtins_can_be_selected_and_saved_as_default_from_editor() {
 
 #[test]
 fn compact_helpers_keep_their_bindings_and_test_action_previews_the_hovered_recipe() {
-    let presets = bowser_presets("[bowser.neutral.test]\nstart_delay=0\nactions=grab:4\n[bowser.x.hop]\nbuiltin=normal\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.neutral.test]\nstart_delay=0\nactions=grab:4\n[{FIXTURE_NAME}.x.hop]\nbuiltin=normal\ndefault=true\n"));
     let mut training = MenuSelection::new(&presets);
     training.show_quick();
     input(&mut training, &presets, 0);
@@ -413,8 +432,8 @@ fn compact_helpers_keep_their_bindings_and_test_action_previews_the_hovered_reci
 #[test]
 fn new_trigger_loops_stop_on_release_and_do_not_replay_passthrough_holds() {
     for slot in [PresetSlot::L3, PresetSlot::R3] {
-        let presets = bowser_presets(&format!(
-            "[bowser.{}.loop]\nstart_delay=0\ndefault=true\nwhile_held=true\nactions=grab:4,wait:1\n",
+        let presets = fixture_presets(&format!(
+            "[{FIXTURE_NAME}.{}.loop]\nstart_delay=0\ndefault=true\nwhile_held=true\nactions=grab:4,wait:1\n",
             slot.token()
         ));
         let mut menu = initialized_menu(&presets);
@@ -436,7 +455,7 @@ fn new_trigger_loops_stop_on_release_and_do_not_replay_passthrough_holds() {
 
 #[test]
 fn builtin_in_compact_selector_is_not_started_as_an_empty_test_tape() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     menu.show_quick();
     menu.button_menu = true;
@@ -567,7 +586,7 @@ fn held_ledge_binding_survives_its_own_committed_sequence_on_every_source() {
 
 #[test]
 fn logical_helper_routing_does_not_apply_a_swapped_mapping_twice() {
-    let presets = bowser_presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.r3.hop]\nbuiltin=turbo_teabag\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[{FIXTURE_NAME}.r3.hop]\nbuiltin=turbo_teabag\ndefault=true\n"));
     let mut menu = initialized_menu(&presets);
     for (physical, expected) in [(MAPPER_X, MAPPER_L), (MAPPER_R3, TURBO_TRIGGER)] {
         input(&mut menu, &presets, 0);
@@ -617,10 +636,10 @@ fn visible_menu_dpad_remaps_work_without_the_menu_modifier() {
 #[test]
 fn assigned_l_remains_active_while_browsing_the_compact_selector() {
     assert_eq!(
-        Catalog::parse("[bowser.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n").unwrap_err(),
+        Catalog::parse(&format!("[{FIXTURE_NAME}.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n")).unwrap_err(),
         "line 1: unknown situation l"
     );
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     raw_battle_input(&mut menu, &presets, 0);
     menu.show_quick();
@@ -641,10 +660,10 @@ fn assigned_l_remains_active_while_browsing_the_compact_selector() {
 fn simulated_sequences_use_default_button_meanings_without_running_custom_bindings() {
     use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
     assert_eq!(
-        Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(),
+        Catalog::parse(&format!("[{FIXTURE_NAME}.l.jump]\nbuiltin=normal\ndefault=true\n")).unwrap_err(),
         "line 1: unknown situation l"
     );
-    let presets = bowser_presets("[bowser.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[bowser.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.x.ledge]\nbuiltin=ledge_assist\ndefault=true\n[{FIXTURE_NAME}.dpad_down.turbo]\nbuiltin=turbo_teabag\ndefault=true\n"));
     let mut menu = MenuSelection::new(&presets);
     let consumed = input(&mut menu, &presets, 0);
     for requested in [MAPPER_X, MAPPER_L, MAPPER_R, MAPPER_ZR, MAPPER_Y, MAPPER_DPAD_DOWN] {
@@ -680,7 +699,7 @@ fn explicit_sequence_dpad_is_not_suppressed_as_a_custom_physical_binding() {
 
 #[test]
 fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     raw_battle_input(&mut menu, &presets, 0);
     menu.show_quick();
@@ -821,8 +840,8 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
 #[test]
 fn safety_preserves_configured_one_frame_jump_recipes_on_every_button_binding() {
     for slot in PresetSlot::BUTTONS {
-        let presets = bowser_presets(&format!(
-            "[bowser.{}.jump]\ndefault=true\nstart_delay=0\nactions=facing_input:x:0:0:1\n",
+        let presets = fixture_presets(&format!(
+            "[{FIXTURE_NAME}.{}.jump]\ndefault=true\nstart_delay=0\nactions=facing_input:x:0:0:1\n",
             slot.token()
         ));
         let mut menu = initialized_menu(&presets);
@@ -859,7 +878,7 @@ fn safety_does_not_run_attacks_or_conditioned_or_delayed_jump_tapes() {
         "start_delay=0\nactions=check:enemy_within:30:0,short_hop:1",
         "start_delay=0\nactions=short_hop:1,up_special:4",
     ] {
-        let presets = bowser_presets(&format!("[bowser.r3.saved]\ndefault=true\n{recipe}\n"));
+        let presets = fixture_presets(&format!("[{FIXTURE_NAME}.r3.saved]\ndefault=true\n{recipe}\n"));
         let mut menu = initialized_menu(&presets);
         menu.block_binding_starts(true);
         menu.preserve_safety_jump(true);
@@ -885,16 +904,16 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
         ("zl", "builtin=turbo_teabag"),
         ("zr", "builtin=ledge_assist"),
     ] {
-        let source = format!("[bowser.{slot}.saved]\n{body}\n");
+        let source = format!("[{FIXTURE_NAME}.{slot}.saved]\n{body}\n");
         assert_eq!(
             Catalog::parse(&source).unwrap_err(),
             format!("line 1: unknown situation {slot}")
         );
     }
-    let source = "[bowser.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n";
+    let source = &format!("[{FIXTURE_NAME}.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n");
     let catalog = Catalog::parse(source).unwrap();
     assert_eq!(catalog.entries().len(), 1);
-    let presets = bowser_presets(source);
+    let presets = fixture_presets(source);
     assert_eq!(PresetSlot::BUTTONS.len(), 8);
     for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
         let mut menu = initialized_menu(&presets);
@@ -936,13 +955,13 @@ fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
         ("r", "bad", "short_hop"),
         ("zr", "bad", "turbo_teabag"),
     ] {
-        let source = format!("[bowser.{slot}.{id}]\nbuiltin={builtin}\ndefault=true\n");
+        let source = format!("[{FIXTURE_NAME}.{slot}.{id}]\nbuiltin={builtin}\ndefault=true\n");
         assert_eq!(
             Catalog::parse(&source).unwrap_err(),
             format!("line 1: unknown situation {slot}")
         );
     }
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     for source in [MAPPER_R, MAPPER_ZL, MAPPER_ZR] {
         let mut menu = MenuSelection::new(&presets);
         battle_input(&mut menu, &presets, 0);
@@ -973,8 +992,8 @@ fn native_triggers_are_identical_with_selector_hidden_open_and_closed_again() {
 #[test]
 fn visible_menu_custom_dpad_works_without_modifier() {
     for slot in DPAD_SLOTS {
-        let presets = bowser_presets(&format!(
-            "[bowser.{}.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n",
+        let presets = fixture_presets(&format!(
+            "[{FIXTURE_NAME}.{}.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n",
             slot.token()
         ));
         let mut menu = MenuSelection::new(&presets);
@@ -997,7 +1016,7 @@ fn visible_menu_custom_dpad_works_without_modifier() {
 
 #[test]
 fn menu_navigation_dpad_requires_release_before_custom_action() {
-    let presets = bowser_presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[{FIXTURE_NAME}.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n"));
     let mut menu = MenuSelection::new(&presets);
     let modifier = MAPPER_L;
     let down = kirby_assist_core::assistance::ledge_trap::DPAD_DOWN;
@@ -1029,7 +1048,7 @@ fn menu_navigation_dpad_requires_release_before_custom_action() {
 
 #[test]
 fn unassigned_dpad_passes_to_game_without_changing_the_open_menu() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     toggle_battle_menu(&mut menu, &presets);
     assert!(!menu.menu_hidden);
@@ -1049,7 +1068,7 @@ fn unassigned_dpad_passes_to_game_without_changing_the_open_menu() {
 
 #[test]
 fn r3_default_swaps_visible_menu_but_l_r3_only_navigates() {
-    let presets = bowser_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     let r3 = PresetSlot::R3.button();
     let modifier = MAPPER_L;
@@ -1084,7 +1103,7 @@ fn r3_default_swaps_visible_menu_but_l_r3_only_navigates() {
 
 #[test]
 fn menu_explicit_r3_recipe_keeps_its_role_and_page_chord_never_starts_it() {
-    let presets = bowser_presets("[bowser.r3.mine]\ndefault=true\nstart_delay=0\nactions=grab:4\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.r3.mine]\ndefault=true\nstart_delay=0\nactions=grab:4\n"));
     let mut menu = MenuSelection::new(&presets);
     let r3 = PresetSlot::R3.button();
     let modifier = MAPPER_L;
@@ -1139,7 +1158,7 @@ fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
         ("tap:x:0:0:2:2:4", false),
     ] {
         let catalog = Catalog::parse(&format!(
-            "[bowser.roll.test]\nstart_delay=0\nactions={actions}\n"
+            "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
         ))
         .unwrap();
         let mut tape = InputTimeline::new(catalog.entries()[0].sequence, Default::default());
@@ -1258,7 +1277,7 @@ fn queued_button_tapes_preserve_short_and_full_hop_edges() {
     use std::collections::VecDeque;
 
     for (duration, short) in [(1u8, true), (4, false)] {
-        let text = format!("[bowser.roll.replay]\nstart_delay=20\nactions=controller_input:x:0:0:0:0:{duration},wait:2");
+        let text = format!("[{FIXTURE_NAME}.roll.replay]\nstart_delay=20\nactions=controller_input:x:0:0:0:0:{duration},wait:2");
         let seq = Catalog::parse(&text).unwrap().entries()[0].sequence;
         for link in delay::links() {
             let mut tape = InputTimeline::new(seq, Default::default());

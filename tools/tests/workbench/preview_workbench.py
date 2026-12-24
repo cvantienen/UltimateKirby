@@ -21,7 +21,6 @@ def main():
             project.mkdir()
             import workbench
             import workbench_gui as gui
-            import workbench_local_broker as broker_module
             from workbench_history import History
             server_type = gui.ThreadingHTTPServer
             timers = []
@@ -34,7 +33,6 @@ def main():
                 return instance
             def forbidden(*args, **kwargs):
                 raise RuntimeError('Browser fixture: device connections, builds and file operations are disabled')
-            broker = broker_module.LocalBroker(route_check=forbidden)
             with contextlib.ExitStack() as patches:
                 patches.enter_context(patch.object(workbench, 'PROJECT_ROOT', project))
                 patches.enter_context(patch.object(gui, 'version', return_value='0.0.0'))
@@ -43,12 +41,10 @@ def main():
                 patches.enter_context(patch.object(gui.Controller, 'start', side_effect=forbidden))
                 patches.enter_context(patch.object(gui, 'ThreadingHTTPServer', side_effect=server))
                 patches.enter_context(patch.object(gui.webbrowser, 'open', side_effect=lambda url: print('PREVIEW_URL=' + url, flush=True)))
-                patches.enter_context(patch.object(broker_module, '_SHARED', broker))
-                app = workbench.Workbench(History(root / 'state'))
+                app = workbench.Workbench(History(root / 'state'), offline_smoke=True)
                 try:
                     gui.launch(app)
                 finally:
-                    broker.disconnect()
                     for timer in timers:
                         timer.cancel()
     finally:

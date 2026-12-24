@@ -22,6 +22,9 @@ mod game {
     }
 }
 mod observations { pub fn battle_menu_ready_go() -> Option<bool> { Some(true) } }
+mod master_switch {
+    pub fn player() -> u32 { super::CONFIG.get().unwrap().player_index }
+}
 mod runtime {
     pub fn suspend_participation() {}
     pub fn admit_selected_route(_: i32) -> bool { false }
@@ -245,6 +248,24 @@ fn fallback_hands_off_first_training_shortcut_without_a_fighter_or_report_mutati
         assert_eq!((menu.resumed, menu.opened), if modal { (0, 1) } else { (1, 0) });
         assert_eq!(menu.inputs, 1);
     }
+}
+
+#[test]
+fn watching_without_a_local_battle_never_reserves_menu_buttons() {
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    TRAINING_MODE.store(false, Ordering::Relaxed);
+    STATE.lock().unwrap().presentation.menu_battle_active = false;
+    let mut pad = controller::Controller::default();
+    pad.connected = 1;
+    pad.current_buttons = MAPPER_PLUS | DPAD_UP;
+    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut pad };
+    for _ in 0..600 {
+        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+    }
+    assert_eq!(pad.current_buttons, MAPPER_PLUS | DPAD_UP);
+    let state = STATE.lock().unwrap();
+    assert!(state.presentation.settings_menu.as_ref().is_none_or(|menu| menu.inputs == 0));
 }
 
 #[test]

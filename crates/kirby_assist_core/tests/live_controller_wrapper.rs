@@ -55,10 +55,8 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let sampling = include_str!("../../../src/live/evaluate/decisions.rs");
     let collection = include_str!("../../../crates/game_reader/src/game_reader/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
-    assert!(lifecycle.contains("counter_held: self.held_modes().counter_watch"));
     assert!(mapper.contains("let modes = state.held_modes();"));
     assert!(snapshot.contains("let modes = state.held_modes();"));
-    assert!(snapshot.contains("counter_held = current && modes.counter_watch"));
     assert!(snapshot.contains("observe_spacing: state.spacing_allowed()"));
     assert!(snapshot.contains("spacing_allowed: current && state.spacing_allowed()"));
     assert!(collection.contains("if !capture.policy.spacing_allowed"));
@@ -66,10 +64,8 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     assert!(sampling.contains("state.spacing_allowed()"));
     assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
     assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
-    assert!(sampling.contains("let allowed = snapshot.policy.counter_held"));
-    let counter_sampling = sampling.split("fn sample_counter(").nth(1).unwrap()
-        .split("fn ").next().unwrap();
-    assert!(!counter_sampling.contains(".settings_menu"));
+    assert!(!sampling.contains("sample_counter("));
+    assert!(!sampling.contains("sample_reflect("));
     assert!(proposals.contains("let spacing_active = state.held_modes().spacing_active"));
     assert!(proposals.contains("spacing_held: spacing_active"));
 }
@@ -232,7 +228,7 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
     let fallback = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
-    assert!(fallback.find("selected_controller(wrapper, index, config.player_index)").unwrap() < training);
+    assert!(fallback.find("selected_controller(wrapper, index, master_switch::player())").unwrap() < training);
     assert!(fallback.find("controller::connected(controller)").unwrap() < training);
     assert!(training < fallback.find("training::finish_passthrough(training)").unwrap());
     assert!(training < fallback.find("STATE.try_lock()").unwrap());

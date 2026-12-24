@@ -1,10 +1,11 @@
 //! Keep the copy/paste sheet tied to the real parser, not handwritten mocks.
+use crate::support::FIXTURE_NAME;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::assistance::reaction_rules::Trigger;
 use kirby_assist_core::sequence_config::Catalog;
 
-const SHEET: &str = include_str!("../../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
-const SETTINGS: &str = include_str!("../../../../docs/SETTINGS_REFERENCE.md");
+const SHEET: &str = include_str!("../../../../docs/src/SEQUENCE_SYNTAX_CHEATSHEET.md");
+const SETTINGS: &str = include_str!("../../../../docs/src/SETTINGS_REFERENCE.md");
 
 fn validate_toml(text: &str) {
     if text.trim_start().starts_with("[template.") {
@@ -41,7 +42,7 @@ fn every_copyable_action_reaction_and_toml_example_validates() {
             };
             validate_toml(
                 &format!(
-                    "[bowser.{slot}.reference]\nstart_delay=0\nactions=\"shield:4\"\n{snippet}\n"
+                    "[{FIXTURE_NAME}.{slot}.reference]\nstart_delay=0\nactions=\"shield:4\"\n{snippet}\n"
                 )
                 .replace("actions=\"shield:4\"\nactions =", "actions ="),
             );
@@ -51,7 +52,7 @@ fn every_copyable_action_reaction_and_toml_example_validates() {
     for block in SHEET.split("```toml\n").skip(1) {
         let example = block.split_once("```").expect("unclosed TOML example").0;
         if example.starts_with("actions = ") {
-            validate_toml(&format!("[bowser.neutral.reference]\nstart_delay=0\n{example}"));
+            validate_toml(&format!("[{FIXTURE_NAME}.neutral.reference]\nstart_delay=0\n{example}"));
         } else {
             validate_toml(example);
         }
@@ -59,7 +60,7 @@ fn every_copyable_action_reaction_and_toml_example_validates() {
     }
     assert!(checked >= 65, "missing copyable examples: {checked}");
     assert!(Catalog::parse_toml(
-        "[bowser.neutral.invalid]\nstart_delay=0\nactions='shield'\nreaction='off'\n"
+        &format!("[{FIXTURE_NAME}.neutral.invalid]\nstart_delay=0\nactions='shield'\nreaction='off'\n")
     )
     .is_err());
 }
@@ -116,8 +117,8 @@ fn every_reaction_token_state_side_and_control_has_a_reference_entry() {
 }
 
 #[test]
-fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
-    let mut section = String::from("[bowser.settings]\n");
+fn active_fighter_keys_and_their_exact_parser_bounds_are_documented() {
+    let mut section = format!("[{FIXTURE_NAME}.settings]\n");
     for (i, key) in kirby_assist_core::fighters::fighter_tuning::KEYS
         .into_iter()
         .enumerate()
@@ -129,7 +130,7 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             lo.to_string()
         };
         let setting = format!("{key}={value}\n");
-        if let Err(error) = Catalog::parse_toml(&format!("[bowser.settings]\n{setting}")) {
+        if let Err(error) = Catalog::parse_toml(&format!("[{FIXTURE_NAME}.settings]\n{setting}")) {
             assert!(
                 error.contains("unknown fighter setting"),
                 "{key}: {error}"
@@ -138,6 +139,11 @@ fn all_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             continue;
         }
         use kirby_assist_core::fighters::fighter_tuning::*;
+        if key.starts_with("reflect_") || key.starts_with("counter_") {
+            assert!(!Tuning::visible(crate::support::FIXTURE_KIND, i));
+            section.push_str(&setting);
+            continue;
+        }
         let row = SHEET
             .lines()
             .find(|line| line.starts_with(&format!("| `{key}` |")))
@@ -168,10 +174,10 @@ fn removed_saved_names_use_normal_validation_without_migration() {
         ),
         (
             "auto_defense_lead_frames",
-            "[bowser.settings]\nauto_defense_lead_frames=4\n",
+            &format!("[{FIXTURE_NAME}.settings]\nauto_defense_lead_frames=4\n"),
         ),
-        ("short_hop", "[bowser.x.legacy]\nbuiltin=short_hop\n"),
-        ("auto_spacing", "[bowser.x.legacy]\nbuiltin=auto_spacing\n"),
+        ("short_hop", &format!("[{FIXTURE_NAME}.x.legacy]\nbuiltin=short_hop\n")),
+        ("auto_spacing", &format!("[{FIXTURE_NAME}.x.legacy]\nbuiltin=auto_spacing\n")),
     ] {
         let error = Catalog::parse(input).unwrap_err();
         assert!(
@@ -183,7 +189,7 @@ fn removed_saved_names_use_normal_validation_without_migration() {
             "{error}"
         );
     }
-    for header in ["bowser.zl.legacy", "universal.x.legacy"] {
+    for header in [&format!("{FIXTURE_NAME}.zl.legacy"), "universal.x.legacy"] {
         let error =
             Catalog::parse(&format!("[{header}]\nstart_delay=0\nactions=shield:4\n")).unwrap_err();
         assert!(

@@ -1,3 +1,4 @@
+use crate::support::FIXTURE_NAME;
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
@@ -14,7 +15,7 @@ fn config(
     reaction: bool,
 ) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[bowser.{}.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
+        "[{FIXTURE_NAME}.{}.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
         if reaction { "auto_react" } else { "roll" },
         if reaction {
             "reaction=auto_roll:24:10\n"
@@ -190,18 +191,18 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
 }
 #[test]
 fn ground_only_saves_roundtrip_without_duplicate_flags() {
-    let source="[bowser.auto_react.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n";
+    let source=&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n");
     let entry = Catalog::parse(source).unwrap().entries()[0].clone();
     let mut s = entry.sequence;
     s.ground_only = true;
-    let text = persist::update(source, 15, entry.slot, &entry.choice, s, false).unwrap();
+    let text = persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, s, false).unwrap();
     assert!(
         Catalog::parse(&text).unwrap().entries()[0]
             .sequence
             .ground_only
     );
     s.ground_only = false;
-    let text = persist::update(&text, 15, entry.slot, &entry.choice, s, false).unwrap();
+    let text = persist::update(&text, entry.fighter_kind, entry.slot, &entry.choice, s, false).unwrap();
     assert!(!text.contains("ground_only"));
     assert!(Catalog::parse(&source.replace(
         "start_delay=0",
@@ -352,7 +353,7 @@ fn observed_target() -> Opponent {
     }
 }
 fn timeline() -> InputTimeline {
-    let c = Catalog::parse("[bowser.roll.chase]\nstart_delay=0\nactions=drift:opponent:1:10,up_special:4,drift:opponent:1:65\n").unwrap();
+    let c = Catalog::parse(&format!("[{FIXTURE_NAME}.roll.chase]\nstart_delay=0\nactions=drift:opponent:1:10,up_special:4,drift:opponent:1:65\n")).unwrap();
     InputTimeline::new(c.entries()[0].sequence, observed_target())
 }
 #[test]

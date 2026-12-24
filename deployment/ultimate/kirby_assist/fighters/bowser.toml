@@ -278,16 +278,8 @@ ground_only = true
 actions = "facing_input:b:0:1:4, drift:opponent:1:69"
 
 [bowser.settings]
-grab_range = 22
 grab_dodge_default = true
 out_of_shield_default = true
 grab_dodge_lookahead = 8
-shield_body_half_width = 10
-shield_body_height = 20
-shield_body_half_depth = 10
 shield_forecast = 10
 shield_hold = 2
-grab_dodge_padding = 15
-grab_dodge_height = 10
-tech_ceiling_origin = 5
-tech_floor_padding = 2

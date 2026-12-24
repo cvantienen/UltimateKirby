@@ -188,7 +188,7 @@ impl MenuSelection {
         self.y_fighter_kind = kind;
         for slot in PresetSlot::BUTTONS {
             let index = self.choices[slot as usize];
-            if self.choice_builtin(presets, slot, index).is_some_and(|b| !b.supported_by(kind)) {
+            if self.choice_builtin(presets, slot, index).is_some_and(|b| !b.active()) {
                 self.choices[slot as usize] = presets.list(slot).options.len()
                     + Builtin::Normal.visible_template_offset().unwrap();
             }
@@ -408,7 +408,7 @@ impl MenuSelection {
         (0..self.choice_end(presets, slot)).filter_map(move |index| {
             let source = visible(index)?;
             if let Some(helper) = source.builtin() {
-                if !helper.supported_by(self.y_fighter_kind) { return None; }
+                if !helper.active() { return None; }
                 // Prefer the selected copy of a helper over the first copy.
                 if Some(helper) == preferred && index != selected {
                     return None;

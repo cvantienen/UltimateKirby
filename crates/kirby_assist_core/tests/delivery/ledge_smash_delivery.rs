@@ -1,4 +1,5 @@
 //! Literal ledge attack packets and passive guard expiry under a static pose.
+use crate::support::FIXTURE_NAME;
 use crate::mapper_model;
 use mapper_model::{mapped_literal_buttons};
 use crate::support;
@@ -25,7 +26,7 @@ fn enemy(frame: f32) -> Opponent {
 }
 fn tape(actions: &str) -> InputTimeline {
     let c = Catalog::parse(&format!(
-        "[bowser.neutral.test]\nstart_delay=0\nactions={actions}\n"
+        "[{FIXTURE_NAME}.neutral.test]\nstart_delay=0\nactions={actions}\n"
     ))
     .unwrap();
     InputTimeline::new(c.entries()[0].sequence, enemy(0.))

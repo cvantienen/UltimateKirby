@@ -75,13 +75,24 @@ fn tracing_mapped_grabs_and_confirmations_does_not_allocate() {
     assert_eq!(trace.records().next_back().unwrap().phase, ActionPhase::Confirmed);
 }
 
+use kirby_assist_core::fighters::{fighter_kinds::{WARIO, YOSHI}, fighter_profiles::profile_name};
+
+const FULL_RULES: i32 = kirby_assist_core::fighters::fighter_kinds::MARIO;
+
 fn prepare_compact_library() {
     use kirby_assist_core::sequence_config::{Catalog, SequenceLibrary};
     SEQUENCES.get_or_init(|| {
-        let mut source=[
-            "[bowser.auto_react.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.auto_react.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.auto_react.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.auto_react.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n[mr_game_and_watch.settings]\nreflect_default=true\n",
-            "\n[pyra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:a:0:0:1\n[mythra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:b:0:0:1\n",
-        ].join("\n");
+        let mut source = String::from(
+            "[yoshi.auto_react.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n\
+             [pyra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:a:0:0:1\n\
+             [mythra.x.saved]\nstart_delay=0\ndefault=true\nactions=input:b:0:0:1\n"
+        );
+        let fighter = profile_name(FULL_RULES).unwrap();
+        for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge", "auto_grab_dodged"] {
+            source.push_str(&format!(
+                "[{fighter}.auto_react.{event}]\nstart_delay=0\nreaction={event}:30:12\nactions=input:b:0:0:4\n"
+            ));
+        }
         for fighter in ["pyra", "mythra"] {
             for slot in ["neutral", "jump", "roll", "attack", "drop"] {
                 source.push_str(&format!(
@@ -95,7 +106,17 @@ fn prepare_compact_library() {
 }
 
 #[test]
-fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_another_event() {
+fn browsing_without_a_fighter_starts_at_the_first_registered_profile() {
+    let _guard = live_menu::save_test_guard();
+    prepare_compact_library();
+    let first = PROFILES.get().unwrap().all_profiles().next().unwrap().fighter_kind;
+    let mut menu = live_menu::SettingsMenu::default();
+    menu.input(live_menu::MenuInput { available: true, ..Default::default() });
+    assert!(menu.for_fighter(first).is_some());
+}
+
+#[test]
+fn fighter_change_never_inherits_previous_actions_and_grab_dodge_cannot_borrow_another_event() {
     let _save_guard = live_menu::save_test_guard();
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B};
     prepare_compact_library();
@@ -103,22 +124,22 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
     let registered = (0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT)
         .filter(|kind| PROFILES.get().unwrap().profile(*kind).is_some());
     for kind in [
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        kirby_assist_core::fighters::fighter_kinds::WARIO,
-        kirby_assist_core::fighters::fighter_kinds::YOSHI,
-        kirby_assist_core::fighters::fighter_kinds::WARIO,
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        kirby_assist_core::fighters::fighter_kinds::YOSHI,
-        kirby_assist_core::fighters::fighter_kinds::WARIO,
+        FULL_RULES,
+        WARIO,
+        YOSHI,
+        WARIO,
+        FULL_RULES,
+        YOSHI,
+        WARIO,
     ]
     .into_iter()
     .chain(registered)
     .chain([
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        kirby_assist_core::fighters::fighter_kinds::YOSHI,
-        kirby_assist_core::fighters::fighter_kinds::WARIO,
+        FULL_RULES,
+        YOSHI,
+        WARIO,
     ]) {
-        for other in [15, 22, 5] {
+        for other in [FULL_RULES, WARIO, YOSHI] {
             if menu.for_fighter(other).is_some() {
                 assert_eq!(
                     menu.for_fighter(other).unwrap().automatic_limits(),
@@ -136,14 +157,14 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
             ..Default::default()
         });
         assert!(menu.for_fighter(kind).is_some());
-        for other in [15, 22, 5].into_iter().filter(|other| *other != kind) {
+        for other in [FULL_RULES, WARIO, YOSHI].into_iter().filter(|other| *other != kind) {
             assert!(
                 menu.for_fighter(other).is_none(),
                 "native identity handoff must hide previous rules"
             );
         }
         match kind {
-            15 => {
+            FULL_RULES => {
                 let r = menu.rule_config().unwrap();
                 for event in 0..3 {
                     assert!(matches!(
@@ -156,7 +177,7 @@ fn fighter_change_never_inherits_bowser_actions_and_grab_dodge_cannot_borrow_ano
                 }
                 assert!(menu.grab_dodge_sequence().is_some());
             }
-            5 => {
+            YOSHI => {
                 let r = menu.rule_config().unwrap();
                 assert!(r.simple_sequence(0).is_none() && r.simple_sequence(2).is_none());
                 assert!(matches!(
@@ -196,7 +217,7 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
         kirby_assist_core::fighters::fighter_kinds::PYRA,
         kirby_assist_core::fighters::fighter_kinds::MYTHRA,
         kirby_assist_core::fighters::fighter_kinds::PYRA,
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        FULL_RULES,
         kirby_assist_core::fighters::fighter_kinds::MYTHRA,
         kirby_assist_core::fighters::fighter_kinds::PYRA,
         kirby_assist_core::fighters::fighter_kinds::MYTHRA,
@@ -227,7 +248,7 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
         for old in [
             kirby_assist_core::fighters::fighter_kinds::PYRA,
             kirby_assist_core::fighters::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            FULL_RULES,
         ]
         .into_iter()
         .filter(|old| *old != kind)
@@ -249,47 +270,10 @@ fn pyra_mythra_swaps_reload_only_the_active_forms_menu_and_saved_inputs() {
                 matches!(saved.actions()[0],Action::Input{buttons,..}if buttons==if kind==kirby_assist_core::fighters::fighter_kinds::PYRA{MAPPER_A}else{MAPPER_B})
             );
             assert!(menu.automatic_rules().is_none());
-            assert!(menu.reflect_config(kind).is_none());
         }
     }
     menu.end_match();
     assert!(menu.for_fighter(90).is_none() && menu.for_fighter(91).is_none());
-}
-
-#[test]
-fn production_reflector_configuration_tracks_only_the_current_fighter_and_live_scope() {
-    let _save_guard = live_menu::save_test_guard();
-    prepare_compact_library();
-    let mut menu = live_menu::SettingsMenu::default();
-    for (kind, gameplay) in [
-        (28, true),
-        (22, true),
-        (28, true),
-        (28, false),
-        (15, true),
-        (28, true),
-    ] {
-        menu.input(live_menu::MenuInput {
-            available: true,
-            gameplay,
-            fighter_kind: Some(kind),
-            mash_default: true,
-            grab_default: true,
-            tech_default: true,
-            ..Default::default()
-        });
-        assert_eq!(
-            menu.reflect_config(kind).is_some(),
-            kind == kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH && gameplay
-        );
-        if kind != kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH {
-            assert!(menu
-                .reflect_config(kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH)
-                .is_none());
-        }
-    }
-    menu.end_match();
-    assert!(menu.reflect_config(28).is_none());
 }
 
 #[test]
@@ -309,16 +293,16 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
         });
     };
     for _ in 0..3 {
-        sample(&mut menu, 15);
-        sample(&mut menu, 22);
-        sample(&mut menu, 5);
-        sample(&mut menu, 15);
+        sample(&mut menu, FULL_RULES);
+        sample(&mut menu, WARIO);
+        sample(&mut menu, YOSHI);
+        sample(&mut menu, FULL_RULES);
     }
     ALLOCS.with(|a| a.set(0));
     LIVE.with(|a| a.set(0));
     COUNTING.with(|c| c.set(true));
     for _ in 0..10000 {
-        sample(&mut menu, 15);
+        sample(&mut menu, FULL_RULES);
     }
     COUNTING.with(|c| c.set(false));
     let allocs = ALLOCS.with(|a| a.get());
@@ -329,7 +313,7 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
     LIVE.with(|a| a.set(0));
     COUNTING.with(|c| c.set(true));
     for _ in 0..100 {
-        for kind in [22, 5, 22, 15] {
+        for kind in [WARIO, YOSHI, WARIO, FULL_RULES] {
             sample(&mut menu, kind);
         }
     }
@@ -339,10 +323,10 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
         retained < 8192,
         "fighter changes retained {retained} extra bytes"
     );
-    assert!(menu.for_fighter(15).is_some());
-    assert!(menu.for_fighter(22).is_none());
+    assert!(menu.for_fighter(FULL_RULES).is_some());
+    assert!(menu.for_fighter(WARIO).is_none());
     menu.end_match();
-    assert!(menu.for_fighter(15).is_none());
+    assert!(menu.for_fighter(FULL_RULES).is_none());
     assert!(menu.automatic_rules().is_none());
     menu.input(live_menu::MenuInput {
         available: true,
@@ -352,7 +336,7 @@ fn compact_runtime_idle_has_no_allocations_and_fighter_switches_do_not_retain_ol
         tech_default: true,
         ..Default::default()
     });
-    assert!(menu.for_fighter(15).is_some(), "scene polling must retain the last fighter");
+    assert!(menu.for_fighter(FULL_RULES).is_some(), "scene polling must retain the last fighter");
     assert!(menu.for_fighter(6).is_none());
 }
 
@@ -370,9 +354,9 @@ fn damage_preferences_use_saved_fighter_overrides_and_independent_startup_defaul
         .lock()
         .unwrap()
         .tuning
-        .insert(15, tuning);
+        .insert(FULL_RULES, tuning);
     let mut menu = live_menu::SettingsMenu::default();
-    for (kind, expected) in [(15, [false, true]), (5, [true, false]), (15, [false, true])] {
+    for (kind, expected) in [(FULL_RULES, [false, true]), (YOSHI, [true, false]), (FULL_RULES, [false, true])] {
         menu.input(live_menu::MenuInput {
             available: true,
             gameplay: true,
@@ -393,8 +377,8 @@ fn damage_preferences_use_saved_fighter_overrides_and_independent_startup_defaul
     }
     let mut library = SEQUENCES.get().unwrap().lock().unwrap();
     if let Some(previous) = previous {
-        library.tuning.insert(15, previous);
+        library.tuning.insert(FULL_RULES, previous);
     } else {
-        library.tuning.remove(&15);
+        library.tuning.remove(&FULL_RULES);
     }
 }

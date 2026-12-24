@@ -46,8 +46,6 @@ pub(super) struct MapperDeliveryFeedback {
     pub(super) manual_jump: bool,
     tick: i64,
     receipts: kirby_assist_core::shared::native_input::ReceiptRequirements,
-    /// Reflector attempts are polled even when their raw Special was suppressed.
-    reflector_tick: Option<i64>,
     grab_handoff: Option<GrabDelivery>,
     reaction_generation: Option<u64>,
     owner: Option<Owner>,
@@ -113,16 +111,6 @@ fn record_mapped_delivery(
         state.combat.spacing.acknowledge(tick, mapped.buttons);
     }
     state.observe_manual_jump(feedback.manual_jump, mapped.buttons);
-    let special = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0;
-    let down = mapped.left_y < -63;
-    if state.combat.reflector.acknowledge(tick, receipts.reflect && special && down, feedback.reflector_tick)
-    {
-        state.delivery.action_owner.release(Owner::Reflect);
-    }
-    let counter_owns_poll = state.delivery.action_owner.current_owner() == Some(Owner::Counter);
-    if state.combat.counter.acknowledge(tick, receipts.counter, special, down, counter_owns_poll) {
-        state.delivery.action_owner.release(Owner::Counter);
-    }
     let grab = record_mapped_grabs(
         state, mapped, receipts.grab_target.map(|target| (tick, target)), feedback.grab_handoff,
     );
@@ -192,7 +180,6 @@ pub(super) fn plan_delivery_feedback(
     });
     feedback.manual_jump = manual.manual_jump();
     feedback.tech_applied = tech_press;
-    feedback.reflector_tick = receipts.reflect.then_some(tick);
     feedback.tick = tick;
     feedback.receipts = receipts.with_raw_delivery(grab_delivered, b_delivered);
     feedback.owner = winner;
@@ -427,7 +414,7 @@ mod tests {
         for owner in [Owner::AutoReact, Owner::OptionRead] {
             assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, owner))), Some(true));
         }
-        assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, Owner::Counter))), None);
+        assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, Owner::Spacing))), None);
         let grab = MapperDeliveryFeedback {
             grab_handoff: Some(GrabDelivery { tick: 5, owner: Some(Owner::OutOfShield),
                 target: Some(7), submitted: true, eligible: true }),

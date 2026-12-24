@@ -407,7 +407,7 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
     assert_eq!(m.mode_entries(&p, MenuRow::AutoReact).len(), 6);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
     assert_eq!(m.mode_entries(&p, MenuRow::GrabDodge).len(), 1);
-    assert!(m.tuning_visible(crate::fighters::fighter_tuning::AUTO_GRAB_CLOSE));
+    assert!(m.tuning_visible(crate::fighters::fighter_tuning::GRAB_DODGE_LOOKAHEAD));
     let r = m.resolve_reactions(&p).unwrap();
     assert_eq!(r.len, 6);
     for (i, t) in Trigger::AUTO_EVENTS.iter().enumerate() {
@@ -483,19 +483,15 @@ fn automatic_menu_opens_configured_grab_lists() {
 
 /// Constructs the non grab events start blank for bowser yoshi and lucina.
 #[test]
-fn new_non_grab_events_start_blank_for_bowser_yoshi_and_wario() {
-    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    for kind in [
-        crate::fighters::fighter_kinds::YOSHI,
-        crate::fighters::fighter_kinds::BOWSER,
-        crate::fighters::fighter_kinds::WARIO,
-    ] {
-        let p = profiles.profile(kind).unwrap().menu_options;
+fn new_non_grab_events_start_blank_across_the_roster() {
+    let profiles = FighterProfiles::default();
+    for profile in profiles.all_profiles() {
+        let kind = profile.fighter_kind;
+        let p = profile.menu_options;
         for event in 0..6 {
             let mut m = MenuSelection::new(&p);
 
             m.y_fighter_kind = kind;
-            m.tuning_values[1] = profiles.profile(kind).unwrap().grab.grab.standing_range;
             m.open_mode_list(MenuRow::AutoReact);
             m.mode_rule_cursor = event;
             m.add_mode_rule(&p, MenuRow::AutoReact, &m.mode_entries(&p, MenuRow::AutoReact));

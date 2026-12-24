@@ -14,7 +14,7 @@ id	variant	name	type	since	arguments	reader_fallback
 13	PassableGround	passable_ground	1	4	-	true
 14	ClatterTime	clatter_time	4	4	clatter_kind:i32	nan
 15	LinkNodeObjectId	link_node_object_id	3	4	link_kind:i32	-
-16	TeamOwnerId	team_owner_id	3	4	-	max
+16	TeamOwnerId	team_owner_id	3	4	-	-
 17	CancelEnabled	cancel_enabled	1	4	-	false
 18	RayCheck	ray_check	3	4	origin_x:f32,origin_y:f32,displacement_x:f32,displacement_y:f32,passable:bool	-
 19	CheckDeadArea	check_dead_area	2	4	x:f32,y:f32,z:f32	-

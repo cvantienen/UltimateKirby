@@ -52,21 +52,20 @@ fn partial_or_invulnerable_groups_cannot_become_fallback_hits() {
 fn live_grab_uses_relative_speed_depth_and_ground_mask() {
     let mut snapshot = grabs::Snapshot { object: 2, count: 1, slots: [None; grabs::CAPACITY] };
     let defender = || Some((BodyBounds { origin: [0.; 3], dimensions: [2., 6., 1.] }, [1., 0.]));
-    assert_eq!(snapshot.forecast(true, [0.; 2], defender), Estimate);
-    assert_eq!(snapshot.forecast(false, [0.; 2], defender), NoContact);
+    assert_eq!(snapshot.forecast([0.; 2], defender), NoContact);
     let grab = grabs::Grab {
         slot: 0, active: true, suppressed: false, bone: 1, target_status: 0,
         situation_mask: 1, geometry: Some(([9., 4., 0.], [7., 4., 0.], 1.)), source_collision: 0,
     };
     snapshot.slots[0] = Some(grab);
-    assert_eq!(snapshot.forecast(false, [-1., 0.], defender), Contact(2.));
+    assert_eq!(snapshot.forecast([-1., 0.], defender), Contact(2.));
     for miss in [
         grabs::Grab { situation_mask: 2, ..grab },
         grabs::Grab { suppressed: true, ..grab },
         grabs::Grab { geometry: Some(([0., 4., 6.], [1., 4., 6.], 1.)), ..grab },
     ] {
         snapshot.slots[0] = Some(miss);
-        assert_eq!(snapshot.forecast(true, [-1., 0.], defender), NoContact);
+        assert_eq!(snapshot.forecast([-1., 0.], defender), NoContact);
     }
 }
 

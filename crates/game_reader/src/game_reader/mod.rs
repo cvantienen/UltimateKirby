@@ -31,6 +31,10 @@ pub use reader::latest;
 
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
+
+pub(crate) fn supported_spacing_version() -> bool {
+    frame_clock::counter().is_some()
+}
 pub(crate) use kirby_assist_core::shared::native_input::controller_index;
 #[cfg(not(test))]
 pub(crate) use objects::remember_attack;
@@ -43,7 +47,7 @@ pub(crate) use queries::{
     attack_active, attack_infliction_now, cancel_enabled, cancel_frame, check_button_on,
     check_dead_area, clatter_time, cliff_position, copied_attack_geometry, fighter_attack_active,
     is_flag, joint_position, normal_hit_frame, param_float, passable_ground, ray_check,
-    search_active_part_count, target_vulnerability, team_owner_id, transition_enabled,
+    search_active_part_count, target_vulnerability, transition_enabled,
 };
 pub(crate) use reader::{
     complete, current_fighter, damage_percent, facing, fighter_kind, hitstop_remaining, is_damage_stop,
@@ -76,13 +80,6 @@ pub(crate) fn init_collision_readers() {
     grabs::init();
     native_volumes::init();
     items::init();
-}
-
-#[cfg(not(test))]
-pub(crate) fn auto_reflect_available() -> bool {
-    // Both module guards require the supported executable. Every candidate
-    // must additionally provide a readable, validated attack property copy.
-    native_volumes::bucket_verified()
 }
 
 /// Scene-presence status is acquisition, not an assistance snapshot lookup.

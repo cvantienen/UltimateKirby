@@ -111,7 +111,7 @@ fn lead_and_delivery_delay_share_bounded_prediction_window() {
 
 #[test]
 fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
-    use crate::assistance::counter::{Config, incoming_contact_with_air};
+    use crate::assistance::attack_forecast::{Config, incoming_contact_with_air};
     let body = Config {
         startup: 1.0,
         input_delay: 3.0,

@@ -157,7 +157,7 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
                        '            kirby_assist_core::shared::native_input::menu_button_reservation(',
                        '        };\n        controller::consume_menu_input')
         reservation = section('crates/kirby_assist_core/src/shared/input/native_input.rs',
-                              'pub fn menu_button_reservation(', '/// Bind the configured')
+                              'pub fn menu_button_reservation(', '\n}') + '\n}'
         harness = r'''
 mod kirby_assist_core { pub mod shared { pub mod native_input { RESERVATION }}}
 struct Menu { builtin_consumed: u32 }
@@ -276,7 +276,7 @@ fn sample(changing:bool, next:i32, previous:i32) -> NativeReadiness {
         body = section('src/live/evaluate/decisions.rs',
                        'pub(super) fn admit_automatic(', '\nimpl BattleSnapshot')
         harness = r'''
-#[derive(Default)] struct Policy { automatic_suspended: bool, counter_held: bool }
+#[derive(Default)] struct Policy { automatic_suspended: bool }
 #[derive(Default)] struct BattleSnapshot { policy: Policy }
 #[derive(Default)] struct LedgeTrap { complete: bool }
 impl LedgeTrap {
@@ -325,7 +325,7 @@ BODY
 '''.replace('BODY', body.replace('pub(super) fn', 'fn'))
         run_harness(harness)
         publication = section('src/live/evaluate/decisions.rs',
-                              '    release_completed_owners(state,', '    sample_spacing(state,')
+                              '    release_completed_owners(state);', '    sample_spacing(state,')
         self.assertLess(publication.index('sample_ledge('), publication.index('admit_automatic('))
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
@@ -510,7 +510,7 @@ TRAVERSAL
         run_harness(harness)
 
     def test_native_reads_do_not_stop_at_per_callback_quotas(self):
-        for name in ('queries.rs', 'queries/geometry.rs', 'adapters/hitboxes.rs', 'adapters/defense.rs'):
+        for name in ('queries.rs', 'queries/geometry.rs', 'adapters/hitboxes.rs'):
             source = (ROOT / 'crates/game_reader/src/game_reader' / name).read_text()
             for retired in ('CaptureBudget', 'OptionalProbeLease', 'geometry_budget', 'acquire_read('):
                 self.assertNotIn(retired, source)
@@ -995,53 +995,32 @@ fn collect(observe_spacing: bool, observe_guard: bool, shield_available: bool, c
 '''.replace('ARMED', armed).replace('READY', ready)
         run_harness(harness)
 
-    def test_inactive_defense_skips_counter_pose_and_di_geometry_reads(self):
+    def test_retired_defense_never_scans_and_inactive_di_skips_geometry_reads(self):
         collection = (ROOT / 'crates/game_reader/src/game_reader/acquisition/collection.rs').read_text()
-        start = collection.index('counter_attacker_poses: if ')
-        end = collection.index('        spacing_observation,', start)
-        poses = collection[start:end].replace('counter_attacker_poses: ', 'let poses = ', 1)
-        poses = poses.rstrip().removesuffix(',') + ';'
+        self.assertNotIn('collect_counter', collection)
+        self.assertNotIn('collect_reflect', collection)
         damage = section('crates/game_reader/src/game_reader/acquisition/collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
-        counter = collection[collection.index('unsafe fn collect_counter('):].split('\n}', 1)[0] + '\n}'
         harness = r'''
 use std::cell::Cell;
-thread_local! { static POSES: Cell<usize> = const { Cell::new(0) };
- static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
-struct Policy { counter_allowed: bool, counter_config: Option<()>, damage_geometry: Option<()> }
-struct Facts { clatter: bool, damage_stop: bool }
+thread_local! { static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
+struct Policy { damage_geometry: Option<()> }
+struct Facts { damage_stop: bool }
 struct Config { auto_sdi: bool }
 struct CaptureContext {
- policy: Policy, reads: (), object: (), object_id: u32, fighter_kind: i32,
- tech_obs: Facts, own: Facts, config: Config,
+ policy: Policy, reads: (), object: (),
+ own: Facts, config: Config,
 }
-type CounterObservation = ();
-mod counter {
- pub type AttackerPoses = [Option<()>;16];
- pub fn observe_tracked(_: (), _: (), _: u32, _:i32, config:Option<()>, allowed:bool,
-                        poses:&mut AttackerPoses) -> Option<()> {
-  config.filter(|_|allowed)?;
-  super::POSES.with(|n| n.set(n.get() + 1));
-  poses[0]=Some(());
-  Some(())
- }
-}
-COUNTER_BLOCK
 struct Sdi { remaining: u64, damage_percent: f32 }
 mod damage { pub fn observe(_: (), _: (), _:super::Sdi, _: Option<()>, di: bool)
  -> (Option<()>, Option<()>, Option<()>) {
  super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(()), di.then_some(())) } }
-fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, percent: f32) {
+fn collect(di: bool, sdi: bool, percent: f32) {
  let capture = CaptureContext {
-  policy:Policy{counter_allowed:held,counter_config:configured.then_some(()),damage_geometry:None},
-  reads:(), object:(), object_id:1, fighter_kind:1, config:Config{auto_sdi:sdi},
-  tech_obs:Facts{clatter,damage_stop:false},
-  own:Facts{clatter:false,damage_stop:true},
+  policy:Policy{damage_geometry:None},
+  reads:(), object:(), config:Config{auto_sdi:sdi},
+  own:Facts{damage_stop:true},
  };
- let mut poses = [None; 16];
- let counter_observation = unsafe { collect_counter(&capture, &mut poses) };
- POSES_BLOCK
- assert_eq!(poses[0].is_some(),held && configured && !clatter);
  let di_context = di.then_some(());
  let launch_window = Some(2);
  let sdi_context = Sdi { remaining: 4, damage_percent: percent };
@@ -1051,17 +1030,16 @@ fn collect(held: bool, configured: bool, clatter: bool, di: bool, sdi: bool, per
  assert_eq!(damage_trajectory.is_some(), di);
 }
 #[test] fn inactive_modes_skip_scans_but_active_modes_keep_them() {
- for bits in 0..32 {
-  let (held,configured,clatter,di,sdi)=(bits&1!=0,bits&2!=0,bits&4!=0,bits&8!=0,bits&16!=0);
+ for bits in 0..4 {
+  let (di,sdi)=(bits&1!=0,bits&2!=0);
   for percent in [0., 60., 60.01, f32::NAN] {
-   POSES.with(|n| n.set(0)); GEOMETRY.with(|n| n.set(0));
-   collect(held,configured,clatter,di,sdi,percent);
-   POSES.with(|n| assert_eq!(n.get(), usize::from(held && configured && !clatter)));
+   GEOMETRY.with(|n| n.set(0));
+   collect(di,sdi,percent);
    GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && (0.0..=60.0).contains(&percent)))));
   }
  }
 }
-'''.replace('COUNTER_BLOCK',counter).replace('POSES_BLOCK', poses).replace('DAMAGE_BLOCK', damage)
+'''.replace('DAMAGE_BLOCK', damage)
         run_harness(harness)
 
     def test_sdi_mapper_uses_safety_without_di_trajectory(self):
@@ -1119,12 +1097,6 @@ BODY
         self.assertLess(mapper.index('recording_pulse(true'), mapper.index('controller_capture::begin('))
         self.assertLess(capture.index('recording_packet_fence()'), capture.index('local_controller('))
         self.assertLess(capture.index('connected('), capture.index('trace(controller)'))
-        reflection = section('crates/game_reader/src/game_reader/adapters/defense.rs',
-                             'let speed = information.velocity;', 'let candidate = policy::predict_with_air(')
-        self.assertIn('game::attack_capabilities(&data)', reflection)
-        self.assertIn('scan_incomplete = true;', reflection)
-        self.assertNotIn('data.reflectable', reflection)
-        self.assertNotIn('data.absorbable', reflection)
 
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
@@ -1209,7 +1181,7 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertIn('is_lifecycle_status(fighter.status)', lifecycle)
         self.assertLess(lifecycle.index('timing_matches(fighter)'), lifecycle.index('copy_entry_resources(fighter)'))
 
-    def test_guard_and_bucket_require_the_current_native_groups_and_pose(self):
+    def test_guard_requires_the_current_native_groups_and_pose(self):
         selectors = section('crates/game_reader/src/game_reader/queries/volumes.rs', '#[derive(Clone, Copy)]',
                             'fn record_query(').replace('#[cfg(not(test))]', '')
         run_harness(r'''
@@ -1260,20 +1232,13 @@ SELECTORS
     assert_eq!(volumes::guard_bubble(&mut f),None);
     f.active[0]=Some((0,1));
     assert_eq!(volumes::guard_bubble(&mut f),Some(7));
-    assert!(volumes::bucket_inactive(&mut f));
-    for module in [1,2] {
-        f.active[module]=Some((3,0));
-        assert!(!volumes::bucket_inactive(&mut f));
-        f.active[module]=None;
-    }
     f.count=4;
-    assert!(!volumes::bucket_inactive(&mut f));
+    assert_eq!(volumes::guard_bubble(&mut f),None);
     f.count=5;
     f.parts=65;
-    assert!(!volumes::bucket_inactive(&mut f));
+    assert_eq!(volumes::guard_bubble(&mut f),None);
     f.parts=2;
     f.valid=false;
-    assert!(!volumes::bucket_inactive(&mut f));
     assert_eq!(volumes::guard_bubble(&mut f),None);
 }}
 '''.replace('SELECTORS', selectors))

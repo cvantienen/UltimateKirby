@@ -33,11 +33,6 @@ impl DeliveryBudget {
         true
     }
 
-    /// A phase change on the same tick must not spend the next phase's budget.
-    pub fn restart_phase(&mut self) {
-        self.attempts = 0;
-    }
-
     pub fn started(&self) -> bool {
         self.attempts != 0
     }

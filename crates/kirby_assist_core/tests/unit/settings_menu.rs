@@ -16,32 +16,25 @@ fn run_menu_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str)
 }
 
 #[test]
-fn assistance_and_tuning_pages_keep_fighter_adapters_local() {
-    use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MR_GAME_AND_WATCH, PLAYABLE_KIND_COUNT};
-    use crate::fighters::fighter_tuning::{CROUCH_RANGE, COUNTER_STARTUP, REFLECT_STARTUP};
-    let presets = MenuPresets::EMPTY;
-    for kind in -1..=PLAYABLE_KIND_COUNT {
-        let mut menu = MenuSelection::new(&presets);
-        menu.y_fighter_kind = kind;
-        menu.tuning.set("reflect_default", "true").unwrap();
-        menu.tuning.set("counter_aim_after_activation", "true").unwrap();
-        menu.tuning.set("crouch_range", "100").unwrap();
+fn roster_shares_assistance_rows_except_kirby_followups() {
+    use crate::fighters::fighter_kinds::KIRBY;
+    use crate::fighters::fighter_tuning::GRAB_DODGE_LOOKAHEAD;
+    let mut universal = None;
+    for profile in FighterProfiles::default().all_profiles() {
+        let kind = profile.fighter_kind;
+        let mut menu = MenuSelection::new(&profile.menu_options);
+        menu.apply_fighter_bindings(&profile.menu_options, kind);
         menu.show_modes();
-        for row in [MenuRow::IdleCrouch, MenuRow::ComboAssist] {
-            assert_eq!(menu.row_visible(row), kind == KIRBY, "{kind}: {row:?}");
+        let exclusive = [MenuRow::ComboAssist, MenuRow::TripFollowup, MenuRow::FairFollowup];
+        for row in exclusive {
+            assert_eq!(menu.row_visible(row), kind == KIRBY, "{}: {row:?}", profile.name);
         }
-        for row in [MenuRow::AutoCounter, MenuRow::CounterAim] {
-            assert_eq!(menu.row_visible(row), kind == LUCINA, "{kind}: {row:?}");
-        }
-        assert_eq!(menu.row_visible(MenuRow::AutoReflect), kind == MR_GAME_AND_WATCH);
-        for row in [MenuRow::AutoSpacing, MenuRow::TiltTurn, MenuRow::AutoShield,
-            MenuRow::AutoTech, MenuRow::GrabDodge, MenuRow::OutOfShield] {
-            assert!(menu.row_visible(row), "{kind}: {row:?}");
-        }
+        let rows: Vec<_> = menu.visible_rows().filter(|r| !exclusive.contains(r)).collect();
+        assert!(rows.contains(&MenuRow::IdleCrouch) && rows.contains(&MenuRow::TiltTurn));
+        assert!(!menu.idle_crouch);
+        assert_eq!(universal.get_or_insert_with(|| rows.clone()), &rows, "{}", profile.name);
         menu.set_training_category(3);
-        assert_eq!(menu.tuning_visible(CROUCH_RANGE), kind == KIRBY);
-        assert_eq!(menu.tuning_visible(COUNTER_STARTUP), kind == LUCINA);
-        assert_eq!(menu.tuning_visible(REFLECT_STARTUP), kind == MR_GAME_AND_WATCH);
+        assert!(menu.tuning_visible(GRAB_DODGE_LOOKAHEAD));
     }
 }
 
@@ -307,15 +300,16 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
 }
 
 #[test]
-fn kirby_helpers_default_on_and_classic_monitor_chord_does_not_toggle() {
+fn idle_crouch_is_opt_in_and_classic_monitor_chord_does_not_toggle() {
     let presets = file_presets(6);
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.input(0, presets);
-    assert!(menu.idle_crouch && menu.tilt_turn);
+    menu.apply_fighter_bindings(presets, 6);
+    assert!(!menu.idle_crouch && menu.tilt_turn);
     menu.row = MenuRow::IdleCrouch;
     menu.input(MAPPER_L | DPAD_RIGHT, presets);
-    assert!(!menu.idle_crouch && menu.cancel_pending);
+    assert!(menu.idle_crouch && menu.cancel_pending);
     menu.input(0, presets);
     menu.row = MenuRow::TiltTurn;
     menu.input(MAPPER_L | DPAD_RIGHT, presets);
@@ -506,7 +500,6 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
     );
     tap_menu(&mut menu, presets, MAPPER_Y);
     assert!(!menu.ledge_held(MAPPER_Y));
-    assert!(MenuSelection::ASSIST_ROWS.contains(&MenuRow::CounterAim));
 }
 
 #[test]
@@ -578,25 +571,16 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
         MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT,
         &profile.menu_options,
     );
-    assert!(menu.tuning.0[crate::fighters::fighter_tuning::GRAB_RANGE].is_some());
-    assert_eq!(
-        menu.settings(
-            &profile.menu_options,
-            profile.apply(AssistSettings::default())
-        )
-        .fighter
-        .grab
-        .standing_range,
-        menu.tuning.0[crate::fighters::fighter_tuning::GRAB_RANGE].unwrap()
-    );
+    let edited = menu.tuning_row;
+    assert!(menu.tuning.0[edited].is_some());
+    let base = profile.apply(AssistSettings::default());
+    assert_eq!(menu.settings(&profile.menu_options, base).fighter.grab.standing_range,
+        base.fighter.grab.standing_range);
     menu.input(0, &profile.menu_options);
     run_menu_action(&mut menu, &profile.menu_options, "Save fighter settings");
     assert!(menu.tuning_save_requested && !menu.save_requested);
     run_menu_action(&mut menu, &profile.menu_options, "Restore selected setting");
-    assert_eq!(
-        menu.tuning.0[crate::fighters::fighter_tuning::GRAB_RANGE],
-        None
-    );
+    assert_eq!(menu.tuning.0[edited], None);
     menu.input_with_editing(0, &profile.menu_options, false);
     assert!(menu.tuning_page);
     menu.input_with_editing(MAPPER_Y, &profile.menu_options, false);
@@ -725,7 +709,7 @@ fn appearance_geometry_edits_apply_without_changing_gameplay() {
         menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets);
     }
     let appearance = menu.appearance;
-    assert_eq!((appearance.width, appearance.height), (700, 580));
+    assert_eq!((appearance.width, appearance.height), (500, 580));
     assert_eq!(
         (
             appearance.position_x,
@@ -820,21 +804,13 @@ fn fighter_settings_display_precision_matches_fine_adjustment_steps() {
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
     menu.input(0, &presets);
     menu.open_category(3);
-    menu.tuning_expanded = 1 << MenuSelection::tuning_section_index(crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE);
-    menu.tuning_row = crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE;
-    let (_, _, step) = crate::fighters::fighter_tuning::Tuning::bounds(
-        crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE,
-    );
-    menu.tuning.0[crate::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE] =
-        Some(20.0 + step);
-
-    let line = menu
-        .recipe_panel(&presets)
-        .body
-        .into_iter()
-        .find(|line| line.contains("20.5 units"))
-        .unwrap();
-    assert!(line.contains("estimated attack reach"), "{line}");
+    use crate::fighters::fighter_tuning::{GRAB_DODGE_LOOKAHEAD, LABELS};
+    menu.tuning_expanded = 1 << MenuSelection::tuning_section_index(GRAB_DODGE_LOOKAHEAD);
+    menu.tuning_row = GRAB_DODGE_LOOKAHEAD;
+    menu.tuning.0[GRAB_DODGE_LOOKAHEAD] = Some(3.5);
+    let panel = menu.recipe_panel(&presets);
+    let line = &panel.body[panel.focus.unwrap()];
+    assert!(line.contains(LABELS[GRAB_DODGE_LOOKAHEAD]) && line.contains("3.5"), "{line}");
 }
 
 #[test]
@@ -884,35 +860,19 @@ fn fighter_settings_navigation_wraps_visible_rows() {
 }
 
 #[test]
-fn measured_body_hides_only_the_fallback_dimensions_and_preserves_overrides() {
+fn native_body_availability_does_not_change_fighter_settings() {
     use crate::fighters::fighter_tuning::*;
     let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
     menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
-    menu.tuning.0[SHIELD_BODY_HALF_WIDTH] = Some(7.);
-    for available in [false, true, false] {
+    menu.tuning.0[SHIELD_FORECAST] = Some(7.);
+    menu.tuning_expanded = u8::MAX;
+    let rows: Vec<_> = menu.tuning_rows().collect();
+    assert!(rows.contains(&SHIELD_FORECAST));
+    for available in [true, false] {
         menu.native_body_available = available;
-        for index in [SHIELD_BODY_HALF_WIDTH, SHIELD_BODY_HEIGHT, SHIELD_BODY_HALF_DEPTH] {
-            assert_eq!(menu.tuning_visible(index), !available);
-        }
-        assert!(menu.tuning_visible(SHIELD_FORECAST));
-        assert!(menu.tuning_visible(TECH_HALF_WIDTH));
-        assert_eq!(menu.tuning.0[SHIELD_BODY_HALF_WIDTH], Some(7.));
+        assert!(menu.tuning_rows().eq(rows.iter().copied()));
+        assert_eq!(menu.tuning.0[SHIELD_FORECAST], Some(7.));
     }
-}
-
-#[test]
-fn reflector_settings_are_available_before_opt_in_and_preserved_on_unsupported_layouts() {
-    use crate::fighters::fighter_tuning::*;
-    let mut menu = MenuSelection::new(&MenuPresets::EMPTY);
-    menu.y_fighter_kind = crate::fighters::fighter_kinds::MR_GAME_AND_WATCH;
-    assert!(menu.tuning_visible(REFLECT_STARTUP));
-    menu.tuning.0[REFLECT_DEFAULT] = Some(0.);
-    menu.tuning.0[REFLECT_MARGIN] = Some(4.);
-    assert!(menu.tuning_visible(REFLECT_STARTUP));
-    menu.reflect_unavailable = true;
-    assert!((REFLECT_STARTUP..=REFLECT_MARGIN).all(|i| !menu.tuning_visible(i)));
-    assert_eq!(menu.tuning.0[REFLECT_MARGIN], Some(4.));
-    assert!(menu.tuning_visible(SHIELD_FORECAST));
 }
 
 #[test]
@@ -1198,7 +1158,7 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
                 assert!(!visible[..i].contains(&row));
                 assert_eq!(menu.row, row);
                 if let Some(before) = value(&mut menu, row) {
-                    let displayed = if matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing | MenuRow::AutoCounter) {
+                    let displayed = if matches!(row, MenuRow::HeldLedge | MenuRow::AutoSpacing) {
                         !before
                     } else { before };
                     assert_eq!(menu.mode_enabled(row), Some(displayed));
@@ -1251,7 +1211,7 @@ fn page_bar_opens_every_destination_and_back_preserves_draft() {
     run_menu_action(&mut menu, &presets, "Edit sequence");
     assert!(menu.recipe_editing);
     let row = menu.row;
-    super::tests::choose_page(&mut menu, &presets, 6);
+    super::tests::choose_page(&mut menu, &presets, u8::MAX);
     assert!(menu.recipe_editing && menu.dropdown_title().is_none());
     assert_eq!(row, menu.row);
 }

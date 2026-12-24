@@ -697,31 +697,22 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let profiles = FighterProfiles::default();
-    let recipe = Catalog::parse(
-        "[bowser.roll.private]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n",
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
-    let mut bowser = profiles.settings_for_fighter(Some(15), AssistSettings::default());
-    bowser.enabled = true;
-    bowser.sequence_overrides[2] = Some(recipe);
+    let catalog = Catalog::parse(&format!(
+        "[{}.roll.private]\nstart_delay=0\nactions=input:a:0:0:3\n", crate::support::FIXTURE_NAME
+    )).unwrap();
+    let entry = &catalog.entries()[0];
+    let mut selected = profiles.settings_for_fighter(Some(entry.fighter_kind), AssistSettings::default());
+    selected.enabled = true;
+    let slot = entry.slot as usize;
+    selected.sequence_overrides[slot] = Some(entry.sequence);
     assert_eq!(
-        profiles
-            .settings_for_fighter(Some(15), bowser)
-            .sequence_overrides[2],
-        Some(recipe)
+        profiles.settings_for_fighter(Some(entry.fighter_kind), selected).sequence_overrides[slot],
+        Some(entry.sequence)
     );
-    for kind in [
-        None,
-        Some(-1),
-        Some(22),
-        Some(5),
-        Some(28),
-        Some(90),
-        Some(91),
-    ] {
-        let incoming = profiles.settings_for_fighter(kind, bowser);
+    let roster = 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT;
+    for kind in [None, Some(-1)].into_iter().chain(roster.map(Some)) {
+        if kind == Some(entry.fighter_kind) { continue; }
+        let incoming = profiles.settings_for_fighter(kind, selected);
         assert!(incoming.sequence_overrides.iter().all(Option::is_none));
         if profiles.profile(kind.unwrap_or(-1)).is_none() {
             assert!(!incoming.enabled);

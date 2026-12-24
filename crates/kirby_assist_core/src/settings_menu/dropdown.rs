@@ -6,6 +6,7 @@ use crate::config::fighter::*;
 enum Pick {
     Setting(usize),
     Fighter(i32),
+    Controller(u8),
     Assignment(usize),
     RestoreSection(usize),
     Cancel,
@@ -67,6 +68,19 @@ impl MenuSelection {
                 }
                 "Sequence details"
             }
+            "Controller" if self.tcp_page() => {
+                for player in 0..8 {
+                    if self.connected_players & (1 << player) == 0 { continue; }
+                    let label = if self.active_player == player {
+                        cursor = rows.len();
+                        format!("P{} - active", player + 1)
+                    } else {
+                        format!("P{}", player + 1)
+                    };
+                    rows.push((label, Pick::Controller(player)));
+                }
+                "Controller"
+            }
             "Change fighter" if self.browsing_without_fighter => {
                 for id in self.recent_fighters.into_iter().flatten() {
                     if let Some(&(_, name)) = self.roster.iter().find(|&&(kind, _)| kind == id) {
@@ -125,6 +139,10 @@ impl MenuSelection {
             Some(Pick::Setting(i)) if self.tuning_page && self.tuning_visible(i) => {
                 self.tuning_expanded |= 1 << Self::tuning_section_index(i);
                 self.tuning_row = i;
+            }
+            Some(Pick::Controller(player)) if self.tcp_page()
+                && self.connected_players & (1 << player) != 0 && player != self.active_player => {
+                self.player_request = Some(player);
             }
             Some(Pick::Fighter(kind)) if self.browsing_without_fighter => {
                 self.fighter_request = Some(kind);

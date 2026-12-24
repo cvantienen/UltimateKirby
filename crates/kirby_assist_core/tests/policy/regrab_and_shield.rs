@@ -1,3 +1,4 @@
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -12,7 +13,7 @@ use kirby_assist_core::sequence_config::{Action, Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[bowser.drop.test]\nstart_delay=0\ntimeout=10\nactions={actions}\n"
+        "[{FIXTURE_NAME}.drop.test]\nstart_delay=0\ntimeout=10\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -172,8 +173,8 @@ fn landing_between_visits_is_not_a_regrab_and_new_syntax_round_trips() {
     assert_eq!(v.visit_epoch(), 2);
     let s = sequence("shield_until_manual");
     let text = persist::update_named(
-        "[bowser.drop.manual]\nstart_delay=0\nactions=shield:4\n",
-        15,
+        &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions=shield:4\n"),
+        FIXTURE_KIND,
         PresetSlot::Drop,
         "manual",
         s,
@@ -211,9 +212,9 @@ fn neutral_b_holds_across_animation_loops_until_physical_takeover_without_a_rele
     assert_eq!(out.owned, 0);
     assert!(tape.finished());
     let s = sequence("facing_hold_until_manual:b:1:0");
-    let source = "[bowser.drop.manual]\nstart_delay=0\nactions=b:4\n";
+    let source = &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions=b:4\n");
     let output =
-        persist::update_named(source, 15, PresetSlot::Drop, "manual", s, false, None).unwrap();
+        persist::update_named(source, FIXTURE_KIND, PresetSlot::Drop, "manual", s, false, None).unwrap();
     assert_eq!(Catalog::parse(&output).unwrap().entries()[0].sequence, s);
 }
 

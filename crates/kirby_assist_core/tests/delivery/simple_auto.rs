@@ -1,3 +1,4 @@
+use crate::support::{FIXTURE_NAME, FIXTURE_KIND};
 use crate::support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -40,7 +41,7 @@ fn rules() -> Resolved {
         ("auto_spot_dodge", 30, 10),
         ("auto_air_dodge", 40, 20),
     ] {
-        source.push_str(&format!("[bowser.auto_react.{event}]\nstart_delay=0\ntimeout=180\nreaction={event}:{x}:{y}\nactions=up_special:4,drift:opponent:1:65\n"));
+        source.push_str(&format!("[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\ntimeout=180\nreaction={event}:{x}:{y}\nactions=up_special:4,drift:opponent:1:65\n"));
     }
     let cat = Catalog::parse(&source).unwrap();
     let mut r = Resolved::default();
@@ -69,10 +70,7 @@ fn sample(
     e.sample_simple(
         allowed,
         r,
-        AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        },
+        support::fixture_settings(),
         own,
         ts,
         Some(follow(target)),
@@ -211,7 +209,7 @@ fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
         let native = Context {
             can_up_special: false,
             ..support::shield_context(
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::GUARD,
                 0.,
             )
@@ -251,7 +249,7 @@ fn frozen_enemy_animation_does_not_delay_observed_dodge_response() {
         e.sample_simple(
             true,
             &r,
-            AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
+            support::fixture_settings(),
             c(0.),
             ts,
             Some(follow(target))
@@ -262,7 +260,7 @@ fn frozen_enemy_animation_does_not_delay_observed_dodge_response() {
 }
 #[test]
 fn duplicate_event_configs_are_rejected_instead_of_competing_by_priority() {
-    let r="[bowser.auto_react.a]\nstart_delay=0\nreaction=auto_roll:80:30\nactions=up_special:4\n[bowser.auto_react.b]\nstart_delay=0\nreaction=auto_roll:30:30\nactions=grab:4\n";
+    let r=&format!("[{FIXTURE_NAME}.auto_react.a]\nstart_delay=0\nreaction=auto_roll:80:30\nactions=up_special:4\n[{FIXTURE_NAME}.auto_react.b]\nstart_delay=0\nreaction=auto_roll:30:30\nactions=grab:4\n");
     let catalog = Catalog::parse(r).unwrap();
     assert!(catalog
         .validate(&kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default())
@@ -286,7 +284,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
             can_grab: ready,
             can_up_special: false,
             ..support::shield_context(
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                FIXTURE_KIND,
                 status,
                 n as f32,
             )
@@ -319,7 +317,7 @@ fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
         let native = Context {
             can_up_special: false,
             ..support::shield_context(
-                kirby_assist_core::fighters::fighter_kinds::BOWSER,
+                FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::GUARD,
                 n as f32,
             )
@@ -365,7 +363,7 @@ fn committed_authored_response_keeps_its_target_through_ledge_wait() {
     let out = engine.sample_simple(
         true,
         &r,
-        AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
+        support::fixture_settings(),
         c(1.),
         [None; 8],
         Some(hanging),
@@ -466,7 +464,7 @@ fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch
         };
         let native = Context {
             object: 1,
-            kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+            kind: FIXTURE_KIND,
             status,
             motion: 1,
             frame: n as f32,
@@ -523,7 +521,7 @@ fn exact_event_ranges_and_heights_have_no_far_approach() {
             let out = engine.sample_simple(
                 true,
                 &r,
-                AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() },
+                support::fixture_settings(),
                 c(0.),
                 targets,
                 Some(follow(target)),
@@ -795,7 +793,7 @@ fn controllable_grounded_movement_admits_authored_reactions() {
         "up_special:4,drift:opponent:1:30",
     ] {
         let cat = Catalog::parse(&format!(
-            "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions={actions}\n"
+            "[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions={actions}\n"
         ))
         .unwrap();
         let rules = support::auto_react_rules(cat.entries()[0].sequence);
@@ -976,10 +974,10 @@ fn wrong_native_moves_and_finished_up_b_return_control_without_extra_drift() {
 #[test]
 fn instant_roll_grab_cancels_outside_reach_and_never_queues_the_same_roll() {
     let catalog = Catalog::parse(
-        "[bowser.auto_react.instant_grab]\nstart_delay=0\nreaction=auto_roll:60:12\nactions=grab:fighter_range_instant\n",
+        &format!("[{FIXTURE_NAME}.auto_react.instant_grab]\nstart_delay=0\nreaction=auto_roll:60:12\nactions=grab:fighter_range_instant\n"),
     ).unwrap();
     let rules = support::auto_react_rules(catalog.entries()[0].sequence);
-    let settings = AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER, ..Default::default() };
+    let settings = support::fixture_settings();
     let reach = settings.fighter.grab.standing_range;
     let mut engine = Engine::default();
     let out = sample(

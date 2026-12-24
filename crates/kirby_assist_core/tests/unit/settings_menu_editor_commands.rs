@@ -379,7 +379,7 @@ fn fixed_picker_has_unique_actions_names_and_one_category_each() {
 
 #[test]
 fn editor_cheatsheet_matches_presets_when_present() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/EDITOR_ACTION_CHEATSHEET.md");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/src/EDITOR_ACTION_CHEATSHEET.md");
     let docs = match std::fs::read_to_string(path) {
         Ok(docs) => docs,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,

@@ -3,12 +3,13 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("../../workbench_ui/node_modules/jsdom");
-function dashboard({ fetch, offlineSmoke = false } = {}) {
+function dashboard({ fetch, offlineSmoke = false, initial: overrides } = {}) {
   const initial = {
     offline_smoke: offlineSmoke,
     version: "1.2.3",
     target: "all",
-    helpers: [],
+    helpers: ["build.py"],
+    servers: { silent: "Ready", diagnostic: "Unavailable", lab: "Ready" },
     fighters: ["kirby", "bowser"],
     editor_file: "/repo/fighters/kirby.toml",
     scope: "all",
@@ -16,6 +17,7 @@ function dashboard({ fetch, offlineSmoke = false } = {}) {
     source: "local",
     destination: "local",
     editor_endpoint: "local",
+    ...overrides,
   };
   const html = fs
     .readFileSync(path.join(__dirname, "../../workbench_ui/index.html"), "utf8")
@@ -171,15 +173,6 @@ test("grouped editing, transfer and release controls preserve preview and confir
   w.commitTransfer();
   assert.equal(calls.at(-1).action, "preview");
   w.tab("helpers");
-  d.getElementById("helper").add(
-    new w.Option("sync_sequences.py", "sync_sequences.py"),
-  );
-  d.getElementById("helper").value = "sync_sequences.py";
-  d.getElementById("arguments").value = "--write";
-  w.confirm = () => false;
-  const before = calls.length;
-  w.runHelper();
-  assert.equal(calls.length, before);
   d.getElementById("arguments").value = "--help";
   w.runHelper();
   assert.equal(calls.at(-1).action, "helper");
@@ -188,8 +181,8 @@ test("grouped editing, transfer and release controls preserve preview and confir
   d.getElementById("release").value = "1.2.3";
   d.getElementById("projectVersion").click();
   assert.equal(d.getElementById("release").value, version);
-  w.openFtpSettings();
-  assert.equal(d.activeElement.id, "switch1Host");
+  w.openServerReadiness();
+  assert.equal(d.activeElement.id, "ready");
   assert.equal(d.querySelector(".tab.active").id, "ship");
   w.close();
 });
@@ -264,7 +257,7 @@ test("build/upload lock immediately and start a new visible log after explicit r
   assert.equal(calls.length, 0);
   assert.match(d.getElementById("error").textContent, /ready box/);
   d.getElementById("ready").checked = true;
-  d.getElementById("target").value = "switch1";
+  d.getElementById("target").value = "lab";
   w.setConsoleOutput("previous operation log");
   d.getElementById("replaceConfig").checked = true;
   const first = w.run("ship");
@@ -272,13 +265,15 @@ test("build/upload lock immediately and start a new visible log after explicit r
   assert.equal(d.getElementById("output").textContent, "");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].data.action, "ship");
-  assert.equal(calls[0].data.target, "switch1");
+  assert.equal(calls[0].data.target, "lab");
   assert.equal(d.getElementById("release").disabled, true);
   assert.equal(d.getElementById("editorSave").disabled, true);
   release({});
   await first;
-  assert.ok(prompt.includes("switch1 at " + calls[0].data.switch1_host + ":" + calls[0].data.switch1_port));
-  assert.ok(!prompt.includes("switch2 at"));
+  assert.ok(prompt.includes("on lab?"));
+  assert.ok(!prompt.includes("diagnostic"));
+  assert.equal(Object.keys(calls[0].data).some(key => /_(host|port)$/.test(key)), false);
+  assert.equal(calls[0].data.backup, true);
   assert.equal(calls[0].data.replace_config, true);
   assert.equal(d.getElementById("replaceConfig").checked, false);
   assert.equal(d.getElementById("ready").checked, false);
@@ -415,29 +410,76 @@ test("history cards and charts use actual outcomes, and timeline search hides un
   assert.equal(d.querySelectorAll("table").length, 0);
   w.close();
 });
-test("helper safety flags after argument termination never bypass confirmation", () => {
-  const w = dashboard(),
-    d = w.document,
-    calls = [];
-  w.run = (action, extra) => calls.push({ action, extra });
-  d.getElementById("helper").add(
-    new w.Option("sync_sequences.py", "sync_sequences.py"),
-  );
-  d.getElementById("helper").value = "sync_sequences.py";
-  w.confirm = () => false;
-  for (const args of [
-    "-- --help",
-    "-- --dry-run",
-    "-- --verify-only",
-    "--write --help",
-  ]) {
-    d.getElementById("arguments").value = args;
-    w.runHelper();
-  }
-  assert.equal(calls.length, 0);
-  d.getElementById("arguments").value = "--help";
-  w.runHelper();
-  assert.equal(calls.length, 1);
+test("server changes refresh named choices, readiness and history without losing valid selections", async () => {
+  const state = {busy: false, history: [], shipped: {}, lan_editor: {}, output: "",
+    servers: {lab: "Ready", studio: "<b>offline</b>"}};
+  const w = dashboard({fetch: async () => ({ok: true, json: async () => state})});
+  const get = id => w.document.getElementById(id);
+  const choices = id => Array.from(get(id).options, option => option.value);
+  get("target").value = "lab";
+  get("ready").checked = true;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(get("target").value, "lab");
+  assert.equal(get("ready").checked, false);
+  assert.deepEqual(choices("target"), ["all", "lab", "studio"]);
+  assert.deepEqual(choices("source"), ["local", "lab", "studio"]);
+  assert.deepEqual(choices("editorEndpoint"), [...choices("source"), "live"]);
+  assert.deepEqual(choices("destination"), ["local", "lab", "studio", "both"]);
+  assert.equal(get("destination").lastChild.textContent, "All MCP servers");
+  assert.match(get("servers").textContent, /<b>offline/);
+  assert.equal(get("servers").querySelector("b"), null);
+  assert.match(get("shipped").textContent, /studio/);
+  get("destination").value = "both";
+  get("destination").dispatchEvent(new w.Event("change"));
+  assert.equal(get("swapEndpoints").disabled, true);
+  assert.equal(w.transferSettings().destination, "both");
+  w.close();
+});
+test("Docs opens separately and startup errors do not prevent local use", async () => {
+  const url = "http://127.0.0.1:9876/";
+  const online = dashboard({initial: {docs_url: url}});
+  const link = online.document.getElementById("docs");
+  assert.equal(link.hidden, false);
+  assert.equal(link.href, url);
+  assert.equal(link.target, "_blank");
+  online.close();
+  const w = dashboard({initial: {docs_url: null, docs_error: "port busy", servers: {}}});
+  assert.equal(w.document.getElementById("docs").hidden, true);
+  assert.match(w.document.getElementById("docsError").textContent, /port busy/);
+  assert.equal(w.document.getElementById("editorEndpoint").value, "local");
+  const actions = [];
+  w.api = async (_, data) => actions.push(data.action);
+  await w.run("verify");
+  await w.run("build");
+  assert.deepEqual(actions, ["build"]);
+  w.close();
+});
+test("offline refresh keeps remote actions disabled and only exposes local helpers", async () => {
+  const w = dashboard({offlineSmoke: true, initial: {helpers: ["device.py", "build.py"]},
+    fetch: async () => ({ok: true, json: async () => ({offline_smoke: true, busy: false,
+      history: [], shipped: {}, servers: {}, lan_editor: {}, output: ""})})});
+  await new Promise(resolve => setImmediate(resolve));
+  const d = w.document;
+  assert.deepEqual(Array.from(d.querySelectorAll("#helper option"), option => option.value), ["build.py"]);
+  assert.equal(d.querySelector("[data-run]:enabled"), null);
+  assert.equal(d.getElementById("lanConnect").disabled, true);
+  w.close();
+});
+test("all-server upload excludes FTP and respects the backup opt-out", async () => {
+  const w = dashboard({initial: {destination: "ftp-lab", servers: {"ftp-lab": "Configured (FTP)", silent: "Ready", diagnostic: "Unavailable", lab: "Ready"}}}), d = w.document;
+  d.getElementById("ready").checked = true;
+  assert.equal(d.getElementById("destination").value, "silent");
+  d.getElementById("createBackup").checked = false;
+  d.getElementById("replaceFighters").checked = true;
+  let prompt, request;
+  w.confirm = message => { prompt = message; return true; };
+  w.api = async (_, data) => { request = data; };
+  await w.run("upload");
+  assert.match(prompt, /silent, diagnostic, lab/);
+  assert.doesNotMatch(prompt, /ftp-lab/);
+  assert.match(prompt, /NO recovery backups/);
+  assert.equal(request.target, "all");
+  assert.equal(request.backup, false);
   w.close();
 });
 test("local validation never uses a hidden remote endpoint file path", () => {
@@ -500,7 +542,7 @@ test("non-JSON API errors retain HTTP context and unavailable state blocks write
   assert.equal(d.getElementById("badge").textContent, "Idle");
   w.close();
 });
-test("Training disconnect cannot resurrect a late connection response", async () => {
+test("Live Editor disconnect cannot resurrect a late connection response", async () => {
   const w = dashboard();
   let resolveConnect;
   w.api = (path, data) =>
@@ -511,15 +553,16 @@ test("Training disconnect cannot resurrect a late connection response", async ()
       : Promise.resolve({});
   w.refresh = async () => {};
   w.document.getElementById("lanHost").value = "192.168.1.20";
+  w.document.getElementById("lanToken").value = "012345ABCDEF";
   const connect = w.lanConnect();
   await w.lanDisconnect();
-  resolveConnect({ connected: true });
+  resolveConnect({ connected: true, editing: true, session: "stale" });
   await connect;
   assert.equal(w.document.getElementById("lanConnect").disabled, false);
   assert.equal(w.document.getElementById("lanDisconnect").disabled, true);
   w.close();
 });
-test("shared FTP group is reachable from editing and transfers without sending requests", () => {
+test("shared MCP group is reachable from editing and transfers without sending requests", () => {
   const w = dashboard(),
     d = w.document;
   let requests = 0;
@@ -530,18 +573,18 @@ test("shared FTP group is reachable from editing and transfers without sending r
   for (const page of ["editor", "sequences"]) {
     w.tab(page);
     d.getElementById(page)
-      .querySelector('[onclick="openFtpSettings()"]')
+      .querySelector('[onclick="openServerReadiness()"]')
       .click();
     assert.equal(d.querySelector(".tab.active").id, "ship");
-    assert.equal(d.activeElement.id, "switch1Host");
+    assert.equal(d.activeElement.id, "ready");
   }
   assert.equal(
-    d.getElementById("ready").closest("fieldset").id,
-    "ftp-operations",
+    d.getElementById("servers").closest("fieldset").id,
+    "server-readiness",
   );
   assert.equal(
-    d.getElementById("switch1Host").closest("fieldset").id,
-    "ftp-operations",
+    d.getElementById("ready").closest("fieldset").id,
+    "server-readiness",
   );
   assert.equal(
     d.querySelector("#workbenchNav a").getAttribute("href"),
@@ -582,5 +625,173 @@ test("static workspace removes monitoring and falls back from retired saved page
   }
   const ids = [...d.querySelectorAll("[id]")].map((node) => node.id);
   assert.equal(new Set(ids).size, ids.length);
+  w.close();
+});
+
+test("TCP live sessions bind load, preview and acknowledged save without release flags", async () => {
+  const calls = [];
+  const state = { busy: false, history: [], shipped: {}, output: "", servers: { "ftp-lab": "Ready" },
+    lan_editor: { connected: false, available: true, port: 42421 } };
+  const w = dashboard({fetch: async () => ({ok: true, json: async () => state})});
+  await new Promise(resolve => setImmediate(resolve));
+  const get = id => w.document.getElementById(id);
+  assert.match(get("editorEndpoint").querySelector('[value="ftp-lab"]').text, /non-live/);
+  w.api = async (path, data) => {
+    if (path === "/api/state") return state;
+    calls.push(JSON.parse(JSON.stringify(data)));
+    if (data.operation === "connect") {
+      state.lan_editor = {connected: true, editing: true, host: data.host, port: 42421};
+      return {...state.lan_editor, session: "memory-only"};
+    }
+    if (data.operation === "disconnect") return state.lan_editor = {connected: false};
+    if (data.operation === "preset-list") return {presets: []};
+    assert.equal(path, "/api/run");
+    state.action = state.result_id = data.action;
+    state.result = {
+      "editor-load": {load_id: "l", fighters: ["kirby"], source: "live", draft: "[kirby.settings]\ngrab_range=9\n"},
+      "editor-preview": {load_id: "l", fighter: "kirby", plan_id: "p", destination: "live", requires_ready: false,
+        changes: {added: [], changed: ["settings"], removed: []}, diff: "+grab_range=10"},
+      "editor-commit": {saved: true},
+    }[data.action];
+    return {};
+  };
+  get("lanHost").value = "192.168.1.20";
+  get("lanToken").value = "invalid";
+  await w.lanConnect();
+  assert.equal(calls.length, 0);
+  get("lanToken").value = "012345abcDEF";
+  await w.lanConnect();
+  assert.deepEqual(calls[0], {operation: "connect", host: "192.168.1.20", token: "012345abcDEF"});
+  assert.equal(get("lanToken").value, "");
+  w.openLiveEditor();
+  assert.equal(get("editorFile").readOnly, true);
+  await w.editorLoad();
+  assert.deepEqual(calls[1], {action: "editor-load", editor_endpoint: "live", editor_fighter: "kirby",
+    editor_file: "/ultimate/kirby_assist/fighters/kirby.toml", live_session: "memory-only"});
+  const range = get("sequenceBuilder").querySelector('input[type="number"]');
+  range.value = "10";
+  range.oninput();
+  assert.equal(w.dirty(), true);
+  await w.editorPreviewEdit();
+  assert.deepEqual(calls.at(-1), {action: "editor-preview", load_id: "l", fighter: "kirby", text: "[kirby.settings]\ngrab_range=10\n"});
+  w.confirm = () => true;
+  await w.editorCommit();
+  assert.deepEqual(calls.at(-1), {action: "editor-commit", load_id: "l", plan_id: "p", confirmed: true});
+  assert.match(get("editorLoaded").textContent, /acknowledged/);
+  assert.equal(w.dirty(), false);
+  get("editorText").value += "# unsaved";
+  await w.lanDisconnect();
+  assert.equal(w.dirty(), true);
+  assert.equal(get("editorPreview").disabled, true);
+  assert.equal(get("loadFighter").disabled, true);
+  assert.ok(!JSON.stringify({...w.localStorage}).includes("memory-only"));
+  get("lanToken").value = "012345abcDEF";
+  await w.lanConnect();
+  w.confirm = () => false;
+  await w.editorLoad();
+  assert.equal(calls.at(-1).operation, "connect");
+  assert.equal(get("editorPreview").disabled, true);
+  w.confirm = () => true;
+  await w.editorLoad();
+  get("editorText").value += "# verify";
+  await w.editorPreviewEdit();
+  const api = w.api;
+  w.api = async (path, data) => {
+    if (data?.action === "editor-commit") throw Error("Timeout");
+    return api(path, data);
+  };
+  await w.editorCommit();
+  assert.match(get("editorLoaded").textContent, /No live save acknowledgement/);
+  assert.equal(get("editorSave").disabled, true);
+  assert.equal(get("editorPreview").disabled, true);
+  assert.equal(w.dirty(), true);
+  w.close();
+});
+
+test("local presets save the full draft, rename and switch without writing a fighter", async () => {
+  const w = dashboard(), calls = [], get = id => w.document.getElementById(id);
+  const draft = '[kirby.settings]\nenabled=true # keep\n[kirby.x.combo]\nactions="a:1"\n';
+  w.api = async (path, data) => {
+    assert.equal(path, "/api/lan");
+    calls.push(JSON.parse(JSON.stringify(data)));
+    if (data.operation === "preset-list") return {presets: []};
+    if (data.operation === "preset-load") return {presets: ["Second"], text: draft.replace("a:1", "a:2")};
+    return {presets: [data.new_name || data.name]};
+  };
+  w.applyResult({result_id: "load", action: "editor-load", result: {load_id: "l", fighters: ["kirby"], source: "local", draft}});
+  await w.fighterPreset("list");
+  get("sequenceBuilder").querySelector('input[type="checkbox"]').click();
+  for (const invalid of ["-First", "é", "a".repeat(65), "a/b"]) {
+    get("presetName").value = invalid;
+    await w.fighterPreset("save");
+    assert.equal(calls.at(-1).operation, "preset-list");
+  }
+  get("presetName").value = "First";
+  await w.fighterPreset("save");
+  assert.deepEqual(calls.at(-1), {operation: "preset-save", name: "First", fighter: "kirby", text: draft.replace("true", "false")});
+  assert.equal(w.dirty(), true);
+  get("presetName").value = "First";
+  await w.fighterPreset("save");
+  assert.match(get("error").textContent, /already exists/);
+  get("presetName").value = "Second";
+  await w.fighterPreset("rename");
+  assert.deepEqual(calls.at(-1), {operation: "preset-rename", name: "First", new_name: "Second", fighter: "kirby"});
+  w.confirm = () => false;
+  await w.fighterPreset("load");
+  assert.equal(calls.at(-1).operation, "preset-rename");
+  w.confirm = () => true;
+  await w.fighterPreset("load");
+  assert.deepEqual(calls.at(-1), {operation: "preset-load", name: "Second", fighter: "kirby"});
+  assert.equal(get("editorText").value, draft.replace("a:1", "a:2"));
+  assert.equal(get("sequenceBuilder").querySelector('input[type="checkbox"]').checked, true);
+  assert.equal(get("editorSave").disabled, true);
+  assert.equal(w.dirty(), true);
+  w.close();
+});
+
+
+test("FTP-only servers require explicit selection and remain selectable", async () => {
+  const ftp = "ftp-lab";
+  const w = dashboard({initial: {servers: {[ftp]: "Configured (FTP)"}, target: ftp,
+    source: ftp, destination: ftp, editor_endpoint: ftp}});
+  const get = id => w.document.getElementById(id);
+  assert.match(get("servers").textContent, /Configured \(FTP\)/);
+  assert.equal(get("target").querySelector('[value="all"]'), null);
+  assert.equal(get("destination").querySelector('[value="both"]'), null);
+  for (const id of ["target", "source", "destination", "editorEndpoint"]) {
+    assert.notEqual(get(id).value, ftp);
+    get(id).value = ftp;
+    assert.equal(get(id).value, ftp);
+  }
+  get("ready").checked = true;
+  let request;
+  w.confirm = text => text.includes(ftp);
+  w.api = async (_, data) => { request = data; };
+  await w.run("upload");
+  assert.equal(request.target, ftp);
+  w.close();
+});
+
+test('inherited fighter settings only become overrides on explicit request', () => {
+  const w = dashboard(), d = w.document;
+  const draft = '[kirby.x.custom]\nstart_delay=0\nactions="a:1"\n';
+  w.applyResult({result_id:'load', action:'editor-load',result:{load_id:'l',fighters:['kirby'],source:'local',draft,
+    settings:[{key:'grab_range',label:'Grab range',group:'Grab',min:1,max:40,base:12}]}});
+  const number = d.querySelector('#sequenceBuilder details input[type=number]');
+  number.value = '19';
+  assert.equal(d.getElementById('editorText').value, draft);
+  number.parentElement.querySelector('button').click();
+  assert.match(d.getElementById('editorText').value, /\[kirby.settings\]\ngrab_range = 19/);
+  w.close();
+});
+
+test('retired specialist fields stay in saved text without becoming editable actions', () => {
+  const w = dashboard(), d = w.document;
+  const draft = '[lucina.settings]\ncounter_startup=6\nreflect_default=true\ntilt_turn_down=true\n[lucina.y.old]\nbuiltin="counter_hold"\n';
+  w.applyResult({result_id:'loaded', action:'editor-load', result:{load_id:'l', fighters:['lucina'], source:'local', draft}});
+  const settings = d.getElementById('sequenceBuilder').textContent;
+  assert.doesNotMatch(settings, /Counter startup|Reflect default|lucina\.y\.old/);
+  assert.match(settings, /Tilt turn down/);
+  assert.equal(d.getElementById('editorText').value, draft);
   w.close();
 });

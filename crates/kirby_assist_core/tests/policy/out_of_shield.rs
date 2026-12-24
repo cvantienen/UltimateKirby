@@ -1,4 +1,5 @@
 //! Configured defensive responses: native events gate a shared input timeline.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::support;
 
 use kirby_assist_core::assistance::defense_response::Response;
@@ -10,7 +11,7 @@ use kirby_assist_core::sequence_config::{Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::assistance::spot_dodge;
 fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {
-    let source=format!("[bowser.auto_react.response]\nstart_delay=0\ndefault=false\nreaction={trigger}:{max}:20\nactions={actions}\n");
+    let source=format!("[{FIXTURE_NAME}.auto_react.response]\nstart_delay=0\ndefault=false\nreaction={trigger}:{max}:20\nactions={actions}\n");
     let c = Catalog::parse(&source).unwrap();
     support::auto_react_rules(c.entries()[0].sequence)
 }
@@ -24,7 +25,7 @@ fn context(status: i32, frame: f32) -> GameplayContext {
 fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::assistance::out_of_shield::Context {
     kirby_assist_core::assistance::out_of_shield::Context {
         object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kind: FIXTURE_KIND,
         status: c.status,
         motion: c.motion_kind,
         frame: c.motion_frame,
@@ -125,7 +126,7 @@ fn grab() -> spot_dodge::Target {
         position: [4., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(3.),
         first: 7,
         last: 9,
         reach: 10.,
@@ -238,9 +239,9 @@ fn forecast_is_bounded_and_fighter_settings_round_trip_new_defaults_as_booleans(
     t.set("grab_dodge_default", "true").unwrap();
     t.set("out_of_shield_default", "false").unwrap();
     t.set("grab_dodge_lookahead", "3.5").unwrap();
-    let output = persist::update_tuning("", 15, t).unwrap();
+    let output = persist::update_tuning("", FIXTURE_KIND, t).unwrap();
     assert!(output.contains("grab_dodge_lookahead = 3.5"));
-    assert_eq!(Catalog::parse(&output).unwrap().tuning[&15], t);
+    assert_eq!(Catalog::parse(&output).unwrap().tuning[&FIXTURE_KIND], t);
     use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
     let mut menu = MenuSelection::default();
     menu.tuning = t;
@@ -291,7 +292,7 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
         0
     );
     assert!(s.attack_hold());
-    targets[0] = Some(spot_dodge::Target { id: 3, position: [100., 0.], ..grab() });
+    targets[0] = Some(spot_dodge::Target { id: 3, position: [100., 0.], forecast: spot_dodge::GrabForecast::NoContact, ..grab() });
     assert_eq!(
         s.sample(true, dodge_context(0, 31.), targets).requested & MAPPER_ZR,
         0

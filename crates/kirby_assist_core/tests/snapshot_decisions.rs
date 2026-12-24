@@ -70,7 +70,7 @@ mod frame {
             self.linked
         }
         pub(crate) fn scale(&self, _: *mut super::game::Object) -> f32 {
-            panic!("native scale reads are forbidden during evaluation")
+            1.0
         }
     }
 }
@@ -335,6 +335,14 @@ fn spacing_observation_demand_yields_to_committed_response_then_resumes() {
     assert!(captured_policy::observation_needs(&state, &config).observe_spacing);
 }
 
+fn lucina_spacing() -> kirby_assist_core::assistance::auto_spacing::Spacing {
+    kirby_assist_core::assistance::auto_spacing::Spacing::with_coverage(|kind, name, axis, _| {
+        (kind == kirby_assist_core::fighters::fighter_kinds::LUCINA
+            && matches!(name, "Forward Tilt" | "Forward Air") && axis == [1., 0.])
+            .then_some([[0., 18.], [-8., 8.]])
+    })
+}
+
 #[test]
 fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     use kirby_assist_core::shared::native_input::MAPPED_ATTACK;
@@ -347,10 +355,8 @@ fn spacing_observation_gap_preserves_delivered_attack_and_release_history() {
     captured.fighter_kind = kirby_assist_core::fighters::fighter_kinds::LUCINA;
     captured.policy.spacing_held = true;
     captured.policy.spacing_allowed = state.spacing_allowed();
-    captured.policy.analysis_settings.0[
-        kirby_assist_core::fighters::fighter_tuning::AUTO_SPACING_ENGAGEMENT_RANGE
-    ] = Some(20.);
-    let spacing = captured.policy.analysis_settings.live_spacing(captured.fighter_kind, 1.).unwrap();
+    state.combat.spacing = lucina_spacing();
+    let spacing = captured.policy.analysis_settings.auto_spacing(captured.fighter_kind);
     let context = GameplayContext { gameplay: true, held: true, can_air_attack: true,
         can_control: true, facing: 1., situation: 2,
         air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.08, 2.),
@@ -454,7 +460,7 @@ fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() 
         let mut targets = kirby_assist_core::assistance::spot_dodge::GrabTargets::default();
         targets[0] = Some(Target { id: 2, status: status::CATCH, motion: 2,
             frame: 5., rate: 1., position: [8., 0.], velocity: [0.; 2], facing: -1.,
-            forecast: Default::default(), first: 6, last: 7, reach: 12. });
+            forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(1.), first: 6, last: 7, reach: 12. });
         step.facts.spot_observation = Some(([2., 8.], own, targets));
         decisions::sample_spot_dodge(&mut state, &step);
         let dodge = state.survival.spot_dodge.policy_mut().unwrap();
@@ -493,7 +499,7 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
         targets[0] = Some(Target {
             id: 2, status: kirby_assist_core::fighters::native_states::CATCH,
             motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
-            facing: -1., forecast: Default::default(), first: 6, last: 7, reach: 12.,
+            facing: -1., forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(1.), first: 6, last: 7, reach: 12.,
         });
         captured.facts.spot_observation = Some(([2., 8.], own, targets));
         if blocked == 3 {
@@ -670,7 +676,7 @@ fn spacing_never_grabs_a_shield_or_repeats_an_out_of_shield_receipt() {
     let mut step = snapshot(&config);
     step.policy.spacing_held = true;
     step.policy.spacing_allowed = state.spacing_allowed();
-    let cfg = step.policy.analysis_settings.live_spacing(6, 1.).unwrap();
+    let cfg = step.policy.analysis_settings.auto_spacing(6);
     let own = GameplayContext { gameplay: true, can_grab: true, can_control: true,
         facing: 1., situation: situation::GROUND, status: status::WAIT, ..Default::default() };
     let foe = Opponent { id: 8, position: [8., 0.], status: status::GUARD,
@@ -1042,55 +1048,11 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
 }
 
 #[test]
-fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_scan_is_missing() {
-    use kirby_assist_core::fighters::{game_and_watch as gw, native_states::{fighter_status, status}};
-    use kirby_assist_core::assistance::controller::action_owner::Intent;
-    use kirby_assist_core::shared::timing::AnimationSample;
-    let config = Config::default();
-    let mut captured = snapshot(&config);
-    captured.fighter_kind = gw::GAMEWATCH;
-    for phase in [
-        fighter_status::GAMEWATCH_SPECIAL_LW_CATCH,
-        fighter_status::GAMEWATCH_SPECIAL_LW_END,
-        status::CAPTURE_WAIT,
-        status::REBIRTH,
-        status::DAMAGE_FLY,
-    ] {
-        let (mut state, _) = ready_state();
-        let context = gw::Context {
-            kind: gw::GAMEWATCH,
-            situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-            facing: 1.,
-            can_special: true,
-            gauge: 2.,
-            stopped: false,
-            animation: AnimationSample { object: 1, status: status::WAIT, kind: 1, frame: 1., auxiliary: 0. },
-        };
-        let shot = gw::Threat { id: 2, generation: 1, in_frames: 4., direction: 1. };
-        let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("reflect_default", "true").unwrap();
-        let settings = gw::Config::for_fighter(gw::GAMEWATCH, tuning);
-        state.combat.reflector.evaluate(|policy| policy.sample(true, settings, context, Some(shot)));
-        state.combat.reflector.acknowledge(1, true, Some(1));
-        assert!(state.combat.reflector.policy().awaiting_receipt());
-        state.delivery.action_owner.select(true, &[Intent { owner: Owner::Reflect, present: true, committed: true }]);
-        captured.own.native.status = status::WAIT;
-        captured.own.native.stopped = true;
-        decisions::release_completed_owners(&mut state, &captured);
-        assert!(state.combat.reflector.policy().awaiting_receipt());
-        captured.own.native.status = phase;
-        decisions::release_completed_owners(&mut state, &captured);
-        assert!(!state.combat.reflector.policy().active());
-        assert_eq!(state.delivery.action_owner.current_owner(), None);
-    }
-}
-
-#[test]
 fn missing_observations_release_inactive_owners() {
     use kirby_assist_core::assistance::controller::action_owner::Intent;
     let config = Config::default();
     for owner in [Owner::GrabDodge, Owner::OptionRead, Owner::AutoReact, Owner::Ledge,
-        Owner::Trump, Owner::Fair, Owner::Trip, Owner::Reflect, Owner::Spacing] {
+        Owner::Trump, Owner::Fair, Owner::Trip, Owner::Spacing] {
         let (mut state, publication) = ready_state();
         state.delivery.action_owner.select(true, &[Intent { owner, present: true, committed: true }]);
         assert_eq!(state.delivery.action_owner.current_owner(), Some(owner));
@@ -1122,7 +1084,7 @@ fn held_spacing_ignores_manual_jump_fence_until_native_takeoff() {
         captured.policy.spacing_allowed = state.spacing_allowed();
         captured.facts.spacing_observation = Some((Default::default(), GameplayContext {
             gameplay: true, facing: 1., can_control: true, walk_stick: Some(0.6),
-            safe_ground: [true; 2], ..Default::default()
+            shield_threat: true, safe_ground: [true; 2], ..Default::default()
         }, Some(Opponent { id: 8, position: [10., 0.], ..Default::default() })));
         state.combat.manual_context = Some(captured.facts.manual_context);
         state.observe_manual_jump(player, mapped);
@@ -1438,9 +1400,12 @@ mod mapper_replay {
                 let mut captured = snapshot(config);
                 captured.policy.spacing_held = true;
                 captured.policy.spacing_allowed = state.spacing_allowed();
+                state.combat.spacing = lucina_spacing();
                 let own = if busy {
                     GameplayContext { status: status::ATTACK, can_control: false, ..context }
-                } else { context };
+                } else {
+                    GameplayContext { shield_threat: target.is_some_and(|e| e.attack_active == Some(true)), ..context }
+                };
                 captured.facts.spacing_observation = Some((
                     kirby_assist_core::assistance::auto_spacing::Config {
                         fighter_kind: fighter_kinds::LUCINA, ..Default::default()

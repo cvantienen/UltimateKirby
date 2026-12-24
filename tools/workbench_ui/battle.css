@@ -1,4 +1,11 @@
 [hidden] { display: none !important; }
+#scene-status:not(:empty) {
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: #19283e;
+  color: #deedff;
+  line-height: 1.6;
+}
 :root {
   color-scheme: dark;
   font: 15px system-ui;

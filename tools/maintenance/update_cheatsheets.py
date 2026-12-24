@@ -52,8 +52,8 @@ def main() -> None:
     args = parser.parse_args()
     changed = []
     for page in PAGES:
-        source = (ROOT / "docs" / f"{page}.md").read_text()
-        destination = ROOT / "docs" / f"{page}.html"
+        source = (ROOT / "docs/src" / f"{page}.md").read_text()
+        destination = ROOT / "docs/src" / f"{page}.html"
         expected = render(source)
         if not destination.exists() or destination.read_text() != expected:
             changed.append(destination.name)

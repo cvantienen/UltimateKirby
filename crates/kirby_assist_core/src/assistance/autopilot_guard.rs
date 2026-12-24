@@ -1,8 +1,6 @@
-//! Live hitbox sweeps and bounded startup estimates for defensive inputs.
+//! Live hitbox sweeps and guard input timing.
 
 use crate::shared::observations::gameplay;
-use crate::shared::observations::projectile_geometry;
-use crate::shared::observations::trajectory::Motion;
 
 /// Contact predictions are estimates. Proximity warnings alone never start guard.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -20,10 +18,6 @@ impl IncomingAssessment {
         let rank = |value: Self| match value {
             Self::ObservedGeometry { time: Some(time), hit: true, .. }
                 if time.is_finite() && time >= 0. => (4, -time, true),
-            Self::PredictedStrike { time, .. }
-                if time.is_finite() && time >= 0. => (4, -time, false),
-            Self::CatalogEstimate { time: Some(time), .. }
-                if time.is_finite() && time >= 0. => (3, -time, false),
             value if value.requires_guard() => (2, 0., false),
             Self::ObservedGeometry { .. } => (1, 0., false),
             _ => (0, 0., false),
@@ -34,8 +28,7 @@ impl IncomingAssessment {
     /// Allow four frames plus delivery delay. Root proximity alone never starts guard.
     pub fn imminent(self, delay: f32) -> bool {
         let time = match self {
-            Self::ObservedGeometry { hit: true, time: Some(time), .. }
-            | Self::PredictedStrike { time, .. } => time,
+            Self::ObservedGeometry { hit: true, time: Some(time), .. } => time,
             _ => return false,
         };
         (0.0..=12.).contains(&delay) && (0.0..=delay + 4.).contains(&time)
@@ -52,7 +45,7 @@ impl IncomingAssessment {
         match self {
             Self::Clear => false,
             Self::ObservedGeometry { hit, .. } => hit,
-            Self::PredictedStrike { .. } | Self::CatalogEstimate { .. } => true,
+            Self::PredictedStrike { .. } | Self::CatalogEstimate { .. } => false,
             Self::WarningOnly { requires_guard, .. } => requires_guard,
         }
     }
@@ -72,8 +65,6 @@ impl IncomingAssessment {
         match self {
             Self::ObservedGeometry { time: Some(time), hit: true, .. } =>
                 ContactEstimate::new(time, ContactConfidence::ObservedGeometry),
-            Self::PredictedStrike { time, .. } | Self::CatalogEstimate { time: Some(time), .. } =>
-                ContactEstimate::new(time, ContactConfidence::Estimated),
             _ => None,
         }
     }
@@ -84,185 +75,16 @@ pub use crate::shared::observations::projectile_geometry::Hitbox;
 pub const LOOKAHEAD_FRAMES: f32 = 10.0;
 /// How many frames to hold before letting go of the shield.
 pub const HOLD_FRAMES: f32 = 4.0;
-/// Represents the warning envelope for detecting approaching attacks.
-/// This envelope defines the scanning and warning regions along the x and y axes, as well as the dimensions and forecast time for detecting incoming attacks.
-/// containss:
-/// - `recovery_depth`: Downward warning depth for known recovery startups.
-/// - `warning_x` and `warning_y`: The warning region along the x and y axes.
-/// - `half_width`, `height`, and `half_depth`: The dimensions of the envelope.
-/// - `forecast`: The forecast time for detecting incoming attacks.
+/// Geometry comes from native observations, not the scan settings.
 #[derive(Clone, Copy)]
 pub struct Envelope {
-    pub recovery_depth: f32,
-    pub warning_x: f32,
-    pub warning_y: f32,
-    pub half_width: f32,
-    pub height: f32,
-    pub half_depth: f32,
     pub forecast: f32,
 }
-impl Envelope {
-    pub fn fallback_bounds(self, origin: [f32; 3], scale: f32)
-        -> Option<projectile_geometry::BodyBounds>
-    {
-        if !origin.iter().all(|v| v.is_finite()) { return None; }
-        let size = self.scaled_body(scale)?;
-        Some(projectile_geometry::BodyBounds {
-            origin, dimensions: [size.half_width, size.height, size.half_depth],
-        })
-    }
-
-    /// Scale only the estimated body; scan distances and forecast stay in world units.
-    pub fn scaled_body(mut self, scale: f32) -> Option<Self> {
-        [self.half_width, self.height, self.half_depth] =
-            projectile_geometry::scaled_body_dimensions(
-                [self.half_width, self.height, self.half_depth], scale,
-            )?;
-        Some(self)
-    }
-}
-
 impl Default for Envelope {
-    fn default() -> Self {
-        Self::BASE
-    }
+    fn default() -> Self { Self::BASE }
 }
-
 impl Envelope {
-    pub const BASE: Self = Self {
-        recovery_depth: 96.,
-        warning_x: 24.,
-        warning_y: 28.,
-        half_width: 6.,
-        height: 18.,
-        half_depth: 6.,
-        forecast: LOOKAHEAD_FRAMES,
-    };
-}
-
-/// Root positions/velocities are in world units and game frames. Five-frame
-/// linear projection helps with approaching aerials, but cannot predict startup,
-/// acceleration, teleports, projectiles or the actual shape of an attack.
-pub fn approaching_active_attack(
-    own: [f32; 2],
-    own_velocity: [f32; 2],
-    enemy: [f32; 2],
-    enemy_velocity: [f32; 2],
-) -> bool {
-    approaching_active_attack_with(own, own_velocity, enemy, enemy_velocity, Envelope::default())
-}
-/// Checks whether approaching active attack with the given envelope.
-pub fn approaching_active_attack_with(
-    own: [f32; 2],
-    own_velocity: [f32; 2],
-    enemy: [f32; 2],
-    enemy_velocity: [f32; 2],
-    e: Envelope,
-) -> bool {
-    nearby_contact(
-        Motion { position: own, velocity: own_velocity, air: None },
-        Motion { position: enemy, velocity: enemy_velocity, air: None }, e,
-    ).is_some()
-}
-
-pub fn nearby_contact(own: Motion, enemy: Motion, e: Envelope) -> Option<f32> {
-    own.entry(enemy, warning_bounds(e), 0., e.forecast)
-}
-
-fn warning_bounds(e: Envelope) -> [[f32; 2]; 2] {
-    [[-e.warning_x, e.warning_x], [-e.warning_y, e.warning_y]]
-}
-
-/// Forecast a future active span only outside live hit windows and within plausible reach.
-#[derive(Clone, Copy)]
-pub struct Strike {
-    pub kind: i32,
-    pub status: i32,
-    pub motion: u64,
-    pub frame: f32,
-    pub rate: f32,
-    pub facing: f32,
-    pub scale: f32,
-    pub z: f32,
-    pub movement: Motion,
-}
-
-impl Strike {
-    /// Sweep across the active interval. A moving strike can enter reach after
-    /// its first active frame or pass the defender before it starts.
-    pub fn contact(
-        self, player: Motion, body: projectile_geometry::BodyBounds,
-        forecast: f32,
-    ) -> Option<f32> {
-        use crate::fighters::{fighter_data, native_states::status};
-        use crate::shared::timing::motion_hash;
-        let Self { kind, status, motion, frame, rate, facing, scale, z, movement } = self;
-        if !matches!(status, status::ATTACK..=status::ATTACK_LW3 | status::ATTACK_S4
-            | status::ATTACK_HI4 | status::ATTACK_LW4 | status::ATTACK_AIR)
-            || !(0.01..=10.).contains(&scale) || !crate::fighters::valid_facing(facing)
-            || !body.dimensions.iter().all(|n| n.is_finite() && *n > 0.)
-        {
-            return None;
-        }
-        let [width, height, depth] = body.dimensions;
-        if !(0.0..=depth + width).contains(&(z - body.origin[2]).abs()) { return None; }
-        let reach = fighter_data::spacing_reach(kind, status, false) * scale;
-        let direction = match status {
-            status::ATTACK_HI3 | status::ATTACK_HI4 | status::ATTACK_LW4 => 0.,
-            status::ATTACK_AIR if motion == motion_hash("attack_air_b") => -facing,
-            status::ATTACK_AIR if motion != motion_hash("attack_air_f") => 0.,
-            _ => facing,
-        };
-        let horizontal = if direction > 0. { [-width, reach] }
-            else if direction < 0. { [-reach, width] }
-            else { [-reach, reach] };
-        let defender = Motion { position: [body.origin[0], body.origin[1]], ..player };
-        let bounds = [horizontal, [-height - 4. * scale, 4. * scale]];
-        let attack = fighter_data::fighter(kind)?.move_for_motion(motion)?;
-        // A measured active miss wins, but a gap can precede another hit.
-        if super::active_span(attack, frame).is_some() {
-            return None;
-        }
-        super::forecast_contact(attack, frame, rate, forecast, |start, stop| {
-            movement.entry(defender, bounds, start, stop)
-        })
-    }
-}
-
-/// Earliest overlap with a catalog active window. This is only a root estimate.
-pub fn startup_contact(
-    own: Motion, enemy: Motion, kind: i32, motion: u64,
-    frame: f32, rate: f32, e: Envelope,
-) -> Option<f32> {
-    let attack = crate::fighters::fighter_data::fighter(kind)?.move_for_motion(motion)?;
-    super::forecast_contact(attack, frame, rate, e.forecast, |start, stop| {
-        own.entry(enemy, warning_bounds(e), start, stop)
-    })
-}
-
-/// A nearby Up-B can reach the stage before its first active-hitbox observation.
-/// Reserve shield conservatively during its native startup/first continuation;
-/// active geometry handles later phases. This does not confirm a hit or punish.
-#[expect(clippy::too_many_arguments, reason = "preserve the public autopilot guard API used by host tests and adapters")]
-pub fn recovery_warning(
-    kind: i32,
-    status: i32,
-    previous: i32,
-    own: [f32; 2],
-    velocity: [f32; 2],
-    enemy: [f32; 2],
-    enemy_velocity: [f32; 2],
-    envelope: Envelope,
-) -> bool {
-    // Recovery startup can have zero speed before a sudden upward burst. Use
-    // the existing scan depth below the stage, rather than extrapolating zero
-    // velocity and waiting until the rising hitbox is already beside us.
-    let mut warning = envelope;
-    if enemy[1] < own[1] - warning.warning_y && enemy_velocity[1] >= velocity[1] {
-        warning.warning_y = warning.warning_y.max(warning.recovery_depth);
-    }
-    crate::assistance::reaction_rules::automatic_up_b_status(kind, status, previous)
-        && approaching_active_attack_with(own, velocity, enemy, enemy_velocity, warning)
+    pub const BASE: Self = Self { forecast: LOOKAHEAD_FRAMES };
 }
 
 /// Predict whether an opponent's attack will become active within the forecast window.
@@ -283,29 +105,6 @@ pub fn referenced_imminent_attack_with(kind: i32, motion: u64, frame: f32, rate:
             })
         }
     })
-}
-/// Swept hitbox capsule versus a conservative standing defensive envelope.
-/// Body bounds are estimates, not live hurtboxes; reads never alter attack geometry.
-pub fn active_hitbox_threat(position: [f32; 3], velocity: [f32; 2], h: Hitbox) -> bool {
-    active_hitbox_threat_with(position, velocity, h, Envelope::default())
-}
-/// Swept hitbox capsule versus a caller-supplied estimated body envelope.
-pub fn active_hitbox_threat_with(position: [f32; 3], velocity: [f32; 2], h: Hitbox, e: Envelope) -> bool {
-    active_hitbox_contact_with_air(position, velocity, h, e, [None; 2]).is_some()
-}
-
-pub fn active_hitbox_contact_with_air(
-    position: [f32; 3],
-    velocity: [f32; 2],
-    h: Hitbox,
-    e: Envelope,
-    air: [Option<gameplay::AirPhysics>; 2],
-) -> Option<gameplay::ContactEstimate> {
-    projectile_geometry::body_contact(
-        h, position, velocity, [e.half_width, e.height, e.half_depth], e.forecast, air,
-    ).and_then(|time| gameplay::ContactEstimate::new(
-        time, gameplay::ContactConfidence::ObservedGeometry,
-    ))
 }
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]

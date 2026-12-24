@@ -10,26 +10,31 @@ use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 
-pub fn bowser_settings() -> AssistSettings {
-    fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
+pub const FIXTURE_KIND: i32 = kirby_assist_core::fighters::fighter_kinds::MARIO;
+pub const FIXTURE_NAME: &str = kirby_assist_core::fighters::fighter_profiles::profile_name(FIXTURE_KIND).unwrap();
+
+pub fn fixture_settings() -> AssistSettings {
+    fighter_settings(FIXTURE_KIND)
 }
 
 pub fn fighter_settings(kind: i32) -> AssistSettings {
     AssistSettings {
         fighter_kind: kind,
+        fighter: kirby_assist_core::fighters::fighter_profiles::FighterGrabData::from_kind(kind),
         ..Default::default()
     }
 }
 
-pub fn bowser_presets(text: &str) -> MenuPresets {
+pub fn fixture_presets(text: &str) -> MenuPresets {
     let mut p = FighterProfiles::default();
     p.add_sequence_choices(&Catalog::parse(text).unwrap())
         .unwrap();
-    p.profile(15).unwrap().menu_options
+    p.profile(FIXTURE_KIND).unwrap().menu_options
 }
 
 pub fn held_context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
+        grab_scale: Some(1.),
         held: true,
         gameplay: true,
         status,
@@ -86,7 +91,7 @@ pub fn auto_react_rules(sequence: Sequence) -> Resolved {
 }
 
 pub fn dodge_followup() -> Sequence {
-    Catalog::parse("[bowser.auto_react.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_special:4,drift:opponent:1:69\n")
+    Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_special:4,drift:opponent:1:69\n"))
         .unwrap().entries()[0].sequence
 }
 
@@ -153,5 +158,24 @@ pub fn shield_gameplay(c: ShieldContext) -> GameplayContext {
 }
 
 pub fn auto_recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
-    Catalog::parse(&format!("[bowser.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
+    Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
+}
+
+
+pub fn roster_catalog() -> Catalog {
+    let mut source = String::from("[template.press]\nstart_delay=0\nactions=input:a:0:0:1\n");
+    for profile in FighterProfiles::default().all_profiles() {
+        let name = profile.name;
+        source.push_str(&format!(
+            "[{name}.settings]\nshield_forecast=4\n\
+             [{name}.neutral.custom]\nstart_delay=0\nactions=shield:4\n"
+        ));
+        for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge", "auto_shield_grab"] {
+            let button = if event == "auto_shield_grab" { "r" } else { "a" };
+            source.push_str(&format!(
+                "[{name}.auto_react.{event}]\nstart_delay=0\nreaction={event}:20:12\nactions=input:{button}:0:0:2\n"
+            ));
+        }
+    }
+    Catalog::parse(&source).unwrap()
 }

@@ -68,8 +68,8 @@ pub(super) struct Snapshot {
     #[cfg(test)]
     pub(super) dropdown: Option<CString>,
     pub(super) command_heading: Option<CString>,
+    pub(super) action_footer: Vec<CString>,
     pub(super) summary: Option<CString>,
-    pub(super) controls_strip: &'static CStr,
     pub(super) popup_scroll: u8,
     pub(super) editor_workspace: bool,
     pub(super) editor_note: Option<CString>,
@@ -155,6 +155,7 @@ pub(super) enum PanelWidget {
     Text,
     Field { label: CString, value: CString },
     Choice { label: CString, value: CString },
+    Meter { label: CString, value: CString, fraction: f32 },
     Toggle { label: CString, enabled: bool },
     Action { label: CString },
 }
@@ -172,6 +173,9 @@ pub(super) fn panel_widgets(panel: &RecipePanel, body: &[CString]) -> Result<Vec
             Some(Widget::Field { label, value }) => PanelWidget::Field {
                 label: text(label)?,
                 value: text(value)?,
+            },
+            Some(Widget::Meter { label, value, fraction }) if fraction.is_finite() => PanelWidget::Meter {
+                label: text(label)?, value: text(value)?, fraction: fraction.clamp(0.0, 1.0),
             },
             Some(Widget::Choice { label, value } | Widget::Meter { label, value, .. }) => PanelWidget::Choice {
                 label: text(label)?,
@@ -317,9 +321,6 @@ fn row_value(
         return Some(slot_value(profile, selection, slot));
     }
     let toggle = match row {
-        MenuRow::AutoReflect if selection.reflect_unavailable => {
-            return Some(("Unavailable".to_owned(), 0, 0));
-        }
         MenuRow::AutoMash => auto_mash,
         _ => selection.mode_enabled(row)?,
     };
@@ -411,6 +412,36 @@ fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: 
         return format!("{name} · {list} · {row_number} of {}", values.len());
     };
     format!("{name} · {title}")
+}
+
+/// Cache complete labels in descending width so drawing never formats or allocates.
+fn action_footer(selection: &MenuSelection, commands: &[CString]) -> Vec<CString> {
+    let single = |label: &str| vec![CString::new(format!("L+R3  {label}")).unwrap()];
+    if let Some(cursor) = selection.menu_action_cursor {
+        return commands.get(cursor).map_or_else(|| single("Confirm"), |label| {
+            single(&format!("Confirm: {}", label.to_string_lossy()))
+        });
+    }
+    if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
+        let section = selection.tuning_row - kirby_assist_core::config::fighter::COUNT;
+        return single(if selection.tuning_section_expanded(section) { "Collapse section" } else { "Expand section" });
+    }
+    if selection.appearance_page() && selection.appearance_row >= 12 {
+        return single(if selection.appearance_row == 12 { "Restore defaults" } else { "Undo appearance" });
+    }
+    let mut actions = commands;
+    if actions.len() > 1 && actions.last().is_some_and(|s| s.as_bytes() == b"Back") {
+        actions = &actions[..actions.len() - 1];
+    }
+    let labels: Vec<_> = actions.iter().take(4).map(|s| s.to_string_lossy()).collect();
+    let mut previews = Vec::new();
+    for shown in (1..=labels.len()).rev() {
+        let mut text = format!("L+R3  {}", labels[..shown].join("  /  "));
+        if shown < actions.len() { text.push_str(&format!("  +{}", actions.len() - shown)); }
+        previews.push(CString::new(text).unwrap());
+    }
+    previews.push(CString::new(format!("L+R3  Actions ({})", actions.len())).unwrap());
+    previews
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -548,51 +579,22 @@ pub(super) fn build(
 
     #[cfg(test)]
     let row_context = Vec::new();
-    let actions_open = selection.menu_action_cursor.is_some();
     let editor_workspace = selection.recipe_editing || selection.managing() || selection.assist_rule_page();
     let commands = selection.command_labels().into_iter()
         .map(|label| CString::new(label).map_err(|_| "Invalid menu command"))
         .collect::<Result<Vec<_>, _>>()?;
     let draft_focus = context.as_ref().and_then(|panel| panel.focus);
     let draft = context.map(|panel| text_cache::copy_lines(&panel.body)).transpose()?.unwrap_or_default();
-    let section = if selection.managing() {
-        if selection.rename_presentation().is_some() { "Rename sequence" }
-        else if selection.delete_presentation(&profile.menu_options).is_some() { "Delete sequence?" }
-        else { "Sequence library" }
-    } else if selection.assist_rule_page() && !selection.recipe_editing {
-        "Reaction rules"
-    } else if selection.tuning_page {
-        "Fighter settings"
-    } else if selection.appearance_page() {
-        match panel.focus.unwrap_or(0) {
-            0..=2 => "Theme and text",
-            3..=4 => "Panel size",
-            5..=9 => "Placement",
-            10..=11 => "Surface",
-            _ => "Restore and undo",
-        }
-    } else if selection.telemetry_page() {
-        MenuSelection::TELEMETRY_SECTIONS.get(selection.telemetry_section).copied().unwrap_or("Overview")
-    } else if selection.recipe_editing {
-        selection.editor_tool_title().unwrap_or("Sequence editor")
-    } else if selection.testing_sequence() {
-        "Test running"
-    } else {
-        use MenuRow::*;
-        match selection.row {
-            AutoReact | AutoReactRecipe => "Auto React",
-            OutOfShield => "Shield punishes",
-            GrabDodge | AutoShield => "Defense",
-            HeldLedge | AutoSpacing => "Ledge and spacing",
-            AutoTech | AutoDi | AutoSdi | AutoMash => "Survival",
-            ManualAssist | TiltTurn => "Manual tools and movement",
-            ComboAssist | TripFollowup | FairFollowup | IdleCrouch | AutoCounter | CounterAim | AutoReflect => "Fighter specific",
-            DpadUp | DpadDown | DpadLeft | DpadRight => "D-pad sequences",
-            XSequence | YSequence | L3Sequence | R3Sequence => "Button sequences",
-            _ => "Ledge options",
-        }
-    };
     let heading = if editor_workspace {
+        let section = if selection.managing() {
+            if selection.rename_presentation().is_some() { "Rename sequence" }
+            else if selection.delete_presentation(&profile.menu_options).is_some() { "Delete sequence?" }
+            else { "Sequence library" }
+        } else if selection.assist_rule_page() && !selection.recipe_editing {
+            "Reaction rules"
+        } else {
+            selection.editor_tool_title().unwrap_or("Sequence editor")
+        };
         let name = selection.row.slot().filter(|_| selection.recipe_editing)
             .and_then(|slot| selection.choice(&profile.menu_options, slot, selection.choices[slot as usize]))
             .map(|choice| choice.name).unwrap_or(selection.row.label());
@@ -606,10 +608,7 @@ pub(super) fn build(
         format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
-        if selection.telemetry_page() && section == "Training diagnostics" {
-            format!("{} / Diagnostics", profile.name)
-        } else if section == page { format!("{} / {page}", profile.name) }
-        else { format!("{} / {page} / {section}", profile.name) }
+        format!("{} / {page}", profile.name)
     };
     let location = text_cache::copy_text(&heading)?.ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
@@ -636,18 +635,14 @@ pub(super) fn build(
             else if selection.tuning.0[i].is_some() { "Fighter override" } else { "Inherited" }
         });
         let status = match row {
-            AutoReflect if selection.reflect_unavailable => "Unavailable: no verified projectile data",
             AutoMash if !auto_mash => "Disabled",
             _ if selection.mode_enabled(row) == Some(false) => "Disabled",
             TripFollowup | FairFollowup if !selection.combo_assist => "Blocked: enable Combo follow-ups",
             IdleCrouch | TiltTurn if !selection.manual_assist => "Blocked: enable Manual tools",
-            CounterAim if selection.counter_disabled => "Blocked: enable Counter bindings",
             AutoSpacing if !selection.l_spacing_selected() => "Waiting: select Spacing with R3",
             HeldLedge if selection.l_spacing_selected() => "Waiting: select Ledge with R3",
             AutoSpacing if selection.auto_spacing_held() => "Active hold: Spacing",
-            AutoCounter if selection.counter_held() => "Active hold: Counter",
             HeldLedge | AutoSpacing => "Waiting: hold L",
-            AutoCounter => "Waiting: use a counter binding",
             _ => "Enabled",
         };
         Some(format!("{origin} / {status}"))
@@ -666,39 +661,11 @@ pub(super) fn build(
             selection.recipe_input_error(&profile.menu_options)
         } else { None }
     } else { None };
-    let controls_strip = if actions_open {
-        c"L   Up/Down Select    R3 Confirm    Left/Right Back"
-    } else if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
-        c"Hold L   Left Close   Right Open   R3 Toggle   ZL/ZR Pages"
-    } else if selection.tuning_page {
-        c"L   Up/Down Row    Left/Right Adjust    R3 Actions"
-    } else if let Some(tool) = selection.editor_tool_title() {
-        match tool {
-            "Button combination" => c"L   Up/Down Button   Left/Right Toggle   R3 Actions",
-            "Delete step?" => c"L   R3 Actions   Back cancels deletion",
-            _ => c"L   Up/Down Item    Left/Right Group    R3 Actions",
-        }
-    } else if selection.rename_presentation().is_some() {
-        c"L   D-pad Edit name    R3 Actions"
-    } else if selection.recipe_editing && !selection.managing() {
-        if panel.focus.is_some_and(|i| matches!(body_widgets.get(i), Some(PanelWidget::Action { .. }))) {
-            c"L   Up/Down Field   Left/Right Picker   R3 Actions"
-        } else {
-            c"L   Up/Down Field   Left/Right Adjust   R3 Actions"
-        }
-    } else if selection.telemetry_page() {
-        c"L   Up/Down Scroll    Left/Right Report    R3 Actions"
-    } else if selection.appearance_page() && selection.appearance_row >= 12 {
-        c"L+Up/Down Row   L+R3 Apply   L+ZL/ZR Pages"
-    } else {
-        c"- Menu   L+D-pad   L+R3 Actions   L+ZL/ZR Pages"
-    };
     Ok(Snapshot {
-        controls_strip,
         summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
         #[cfg(test)]
-        actions_open,
+        actions_open: selection.menu_action_cursor.is_some(),
         command_cursor: selection.menu_action_cursor,
         command_heading: selection.menu_action_cursor.map(|cursor| {
             let title = selection.dropdown_title().unwrap_or("Actions");
@@ -706,6 +673,7 @@ pub(super) fn build(
         }),
         #[cfg(test)]
         dropdown: selection.dropdown_title().map(|s| CString::new(s).unwrap()),
+        action_footer: action_footer(selection, &commands),
         commands,
         popup_scroll: selection.popup_scroll,
         editor_workspace,

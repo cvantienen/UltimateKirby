@@ -185,12 +185,14 @@ pub struct Body {
     pub floor_padding: f32,
     pub ceiling_padding: f32,
 }
+#[cfg(test)]
 impl Default for Body {
     fn default() -> Self {
         Self::BASE
     }
 }
 impl Body {
+    #[cfg(test)]
     pub const BASE: Self = Self {
         half_width: 2.5,
         floor_origin: 1.,
@@ -200,19 +202,6 @@ impl Body {
         ceiling_padding: 2.,
     };
 
-    /// Forecast dimensions are local fighter units. Native contacts remain
-    /// authoritative; do not use hurtbox/model height as an invented ECB size.
-    pub fn scaled(self, scale: f32) -> Self {
-        let scale = if (0.01..=10.).contains(&scale) { scale } else { 1. };
-        Self {
-            half_width: self.half_width * scale,
-            floor_origin: self.floor_origin * scale,
-            wall: self.wall.map(|v| v * scale),
-            ceiling_origin: self.ceiling_origin * scale,
-            floor_padding: self.floor_padding * scale,
-            ceiling_padding: self.ceiling_padding * scale,
-        }
-    }
     /// Finite, non-negative and bounded: rejects corrupted per-fighter tuning.
     fn plausible(&self) -> bool {
         [
@@ -230,6 +219,7 @@ impl Body {
     }
 }
 /// Three probes per approaching surface; unused directions stay empty.
+#[cfg(test)]
 pub fn tech_probes(x: f32, y: f32, vx: f32, vy: f32, horizon: f32) -> [Option<CollisionRay>; 9] {
     tech_probes_with_body(x, y, vx, vy, horizon, Body::default())
 }
@@ -325,6 +315,7 @@ fn refine_contact(
 /// Estimate first contact using bounded ray refinement. The native query only
 /// reports a hit, so this brackets time rather than assuming the full lookahead
 /// is the collision time. At most five refinement queries per hit ray.
+#[cfg(test)]
 pub fn first_contact_in(
     x: f32,
     y: f32,
@@ -339,6 +330,7 @@ pub fn first_contact_in(
 /// Use at most five one-frame floor sweeps when recent native motion shows
 /// downward acceleration. Rising segments before an apex are excluded.
 /// Wall/ceiling rays and fallback geometry are unchanged.
+#[cfg(test)]
 pub fn first_contact_with_floor_acceleration(
     x: f32,
     y: f32,

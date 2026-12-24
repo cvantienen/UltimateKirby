@@ -4,23 +4,6 @@ use crate::shared::timing::{motion_hash, MOTION_ATTACK_AIR_F};
 use crate::shared::native_input::MAPPER_A;
 use crate::shared::observations::gameplay::ControllerOutput;
 
-/// 13.0.5 standing grab slot 1 (air only) has a root-relative Y of
-/// 5.5 and a radius of 1.55. The wider ground capsule cannot catch aerials.
-pub fn standing_air_grab_height(scale: Option<f32>) -> Option<f32> {
-    scale.filter(|s| (0.01..=10.).contains(s)).map(|s| (5.5 + 1.55) * s)
-}
-
-pub(crate) fn standing_grab_reaches(kind: i32, situation: i32, scale: Option<f32>, dy: f32) -> bool {
-    kind != crate::fighters::fighter_kinds::KIRBY
-        || situation != crate::fighters::native_states::situation::AIR
-        || standing_air_grab_height(scale).is_some_and(|limit| dy.abs() <= limit)
-}
-
-/// Kirby prefers a contacting down tilt over a forward tilt in grounded spacing.
-pub fn prefers_low_spacing(kind: i32) -> bool {
-    kind == crate::fighters::fighter_kinds::KIRBY
-}
-
 pub fn supports_fair_followup(kind: i32) -> bool {
     crate::fighters::capabilities::supports(
         kind,

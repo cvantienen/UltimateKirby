@@ -74,6 +74,8 @@ class GuiTests(unittest.TestCase):
             mocked.start()
             self.addCleanup(mocked.stop)
         self.app = workbench.Workbench(History(self.root / 'state'))
+        self.app.servers.status = {'switch1': 'Ready', 'switch2': 'Ready'}
+        self.app.servers.devices = {name: SimpleNamespace(name=name) for name in self.app.servers.status}
         self.gui = gui.Controller(self.app)
 
 
@@ -87,10 +89,6 @@ class GuiTests(unittest.TestCase):
         self.app.preferences.update(gui_source_file=str(self.root / 'saved-templates.toml'))
         urls = queue.Queue()
         failures = []
-        from workbench_local_broker import LocalBroker
-        broker = LocalBroker(
-            route_check=lambda host: self.fail('No device route checks'),
-            socket_factory=lambda *args: self.fail('No device sockets'))
         def serve():
             try:
                 gui.launch(self.app)
@@ -98,7 +96,6 @@ class GuiTests(unittest.TestCase):
                 failures.append(error)
         with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
              patch.object(gui, 'version', return_value='1.2.3'), \
-             patch('workbench_local_broker._SHARED', broker), \
              contextlib.redirect_stdout(io.StringIO()):
             thread = threading.Thread(target=serve)
             thread.start()
@@ -118,7 +115,9 @@ class GuiTests(unittest.TestCase):
                 initial = json.loads(re.search(r'INITIAL\s*=\s*(\{[^\n]+\})', html)[1])
                 self.assertEqual(initial['source_file'], str(self.root / 'saved-templates.toml'))
                 self.assertEqual(initial['destination_file'], '/ultimate/kirby_assist')
-                self.assertIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
+                self.assertNotIn('cdn.jsdelivr.net', headers['Content-Security-Policy'])
+                for component in ('buttons', 'forms'):
+                    self.assertEqual(request('GET', f'/ui/vendor/{component}.css')[0], 200)
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
                 self.assertEqual(request('GET', '/ui/sequences.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
@@ -149,7 +148,6 @@ class GuiTests(unittest.TestCase):
                 thread.join(timeout=3)
             self.assertFalse(thread.is_alive())
             self.assertEqual(failures, [])
-            self.assertFalse(broker.state()['connected'])
 
     def test_offline_smoke_direct_controller_and_lan_guards(self):
         app = workbench.Workbench(History(self.root / 'offline'), offline_smoke=True)
@@ -161,7 +159,7 @@ class GuiTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
                     controller.perform({'action': action})
             execute.assert_not_called()
-        with patch('workbench.command') as command, patch('workbench.BrokerEditorPeer') as peer:
+        with patch('workbench.command') as command, patch('live_editor.socket.create_connection') as peer:
             with self.assertRaisesRegex(RuntimeError, 'Offline smoke'):
                 app.execute(['python', 'upload_switch.py'])
             for client in (app.lan,):
@@ -171,92 +169,10 @@ class GuiTests(unittest.TestCase):
             command.assert_not_called()
             peer.assert_not_called()
 
-    def test_connection_settings_can_be_started_via_http_controller(self):
-        with patch.object(self.gui, 'perform', return_value={'saved': True}) as perform:
-            self.gui.start({'action': 'connection-settings'})
-            self.gui.thread.join(timeout=2)
-        perform.assert_called_once_with({'action': 'connection-settings'})
-        self.assertEqual(self.gui.snapshot()['result'], {'saved': True})
-        self.assertFalse(self.gui.snapshot()['busy'])
-
-    def test_helper_mode_flags_cannot_bypass_confirmation(self):
-        with patch.object(self.app, 'run') as run:
-            with self.assertRaisesRegex(ValueError, 'Close Smash'):
-                self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--check'})
-            run.assert_not_called()
-            self.gui.perform({'action': 'helper', 'helper': 'upload_switch.py', 'arguments': '--help'})
-            run.assert_called_once()
-
-    def test_abbreviated_writing_helper_flags_require_confirmation(self):
-        with patch.object(self.app, 'run') as run:
-            for flag in ('--u', '--upl', '-u', '-upl'):
-                with self.subTest(flag=flag), self.assertRaisesRegex(ValueError, 'Close Smash'):
-                    self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': flag})
-            run.assert_not_called()
-            self.gui.perform({'action': 'helper', 'helper': 'build.py', 'arguments': '--u', 'ready': True})
-            run.assert_called_once()
-
-    @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
-    def test_browser_helper_transfer_confirmation_and_endpoint_defaults(self):
-        script = r'''
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
-const inputs = Object.fromEntries(['helper', 'arguments', 'source', 'sourceFile', 'destination', 'destinationFile']
-  .map(id => [id, {value: '', addEventListener(event, fn) { this[event] = fn; }}]));
-let accepted = false, prompts = 0, calls = [], invalidations = 0;
-const context = {$: id => inputs[id], INITIAL: {file: '/repo'},
-  confirm: () => { prompts++; return accepted; },
-  run: (...args) => calls.push(args), invalidate: () => invalidations++};
-vm.createContext(context);
-vm.runInContext(code.slice(code.indexOf('function runHelper()'), code.indexOf('function editorSettings()')), context);
-inputs.helper.value = 'sync_sequences.py';
-for (const args of ['--confirm', '--dry-run', '--fighter kirby']) {
-  inputs.arguments.value = args;
-  context.runHelper();
-}
-assert.equal(prompts, 3); assert.equal(calls.length, 0);
-accepted = true; context.runHelper();
-assert.equal(calls[0][1].confirmed, true);
-inputs.helper.value = 'sequence_sources.py';
-inputs.arguments.value = '--check'; context.runHelper();
-assert.equal(prompts, 4); assert.equal(calls[1][1].confirmed, false);
-vm.runInContext(code.slice(code.indexOf('for (const [endpoint, file]'), code.indexOf('function previewTransfer()')), context);
-inputs.destination.value = 'switch2'; inputs.destination.change();
-assert.equal(inputs.destinationFile.value, '/ultimate/kirby_assist');
-inputs.source.value = 'local'; inputs.source.change();
-assert.equal(inputs.sourceFile.value, '/repo'); assert.equal(invalidations, 2);
-'''
-        subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
-
-    @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
-    def test_browser_standard_upload_confirmation(self):
-        script = r'''
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const code = fs.readFileSync('tools/workbench_ui/operations.js', 'utf8');
-const inputs = new Map();
-const input = id => { if (!inputs.has(id)) inputs.set(id, {value: '', checked: false, addEventListener() {}}); return inputs.get(id); };
-let prompt = '';
-const context = {$: input, offlineSmoke: false, busy: false, runPending: false, lanBusy: false,
-  showError: () => {}, confirm: text => {prompt = text; return false;}};
-vm.createContext(context);
-vm.runInContext(code.slice(code.indexOf('function settings()'), code.indexOf('function operationControls()')), context);
-vm.runInContext(code.slice(code.indexOf('async function run('), code.indexOf('function runHelper()')), context);
-input('ready').checked = true;
-(async () => {
-  assert.ok(!('diagnostic' in context.settings()));
-  input('createBackup').checked = true;
-  assert.equal(context.settings().backup, true);
-  input('createBackup').checked = false;
-  assert.equal(context.settings().backup, false);
-  await context.run('upload');
-  assert.ok(prompt.includes('libkirby_assist.nro') && prompt.includes('libgame_reader.nro'), prompt);
-})().catch(error => { console.error(error); process.exitCode = 1; });
-'''
-        subprocess.run(['node', '-e', script], check=True, capture_output=True, text=True)
+    def test_device_commands_are_not_exposed_as_helpers(self):
+        for name in ('upload_switch.py', 'sync_sequences.py', '../other.py'):
+            with self.assertRaises(ValueError):
+                self.gui.perform({'action': 'helper', 'helper': name})
 
     def test_diagnostic_history_survives_compaction_and_missing_target(self):
         record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',
@@ -291,22 +207,6 @@ input('ready').checked = true;
         self.assertEqual(state['shipped']['switch2']['details']['build'], 'DiagnosticHook')
         self.assertEqual(list(state['shipped']), ['switch2'])
 
-    def test_connection_settings_are_lan_only_atomic_and_do_not_connect(self):
-        settings = {'action': 'connection-settings', 'switch1_host': '10.0.0.1',
-                    'switch2_host': '10.0.0.2', 'switch1_port': 5000, 'switch2_port': 6000}
-        with patch.object(self.app.lan, 'perform', side_effect=AssertionError('No connection')):
-            self.assertEqual(self.gui.perform(settings), {'saved': True})
-        previous = dict(self.app.preferences)
-        for host in ['8.8.8.8', '127.0.0.1', '169.254.1.2', '::1', 'localhost']:
-            with self.subTest(host=host), self.assertRaises(ValueError):
-                self.gui.perform({**settings, 'switch2_host': host})
-            self.assertEqual(self.app.preferences, previous)
-        with patch.object(self.app, 'save_preferences', side_effect=OSError('disk full')):
-            with self.assertRaises(OSError):
-                self.gui.perform({**settings, 'switch2_host': '10.0.0.3'})
-        self.assertEqual(self.app.preferences, previous)
-
-
     @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
     def test_idle_gui_shutdown_releases_workbench_after_browser_disappears(self):
         closed = []
@@ -332,39 +232,6 @@ input('ready').checked = true;
             gui.stop_when_ui_disconnected(server, controller, app, last_activity)
         self.assertEqual(closed, ['lan', True])
 
-
-    def test_lan_setup_is_local_only_persists_without_connecting(self):
-        with patch('socket.socket', side_effect=AssertionError('No network sockets')), \
-             patch('socket.getaddrinfo', side_effect=AssertionError('No DNS')), \
-             patch.object(self.app, 'host', side_effect=AssertionError('No FTP settings')), \
-             patch.object(self.app, 'run', side_effect=AssertionError('No helper execution')):
-            result = self.gui.perform({'action': 'lan-editor-configure',
-                                       'lan_host': '192.168.1.20', 'lan_port': '4244'})
-            self.assertEqual(result['host'], '192.168.1.20')
-            self.assertTrue(result['available'])
-            self.assertFalse(result['connected'])
-            self.assertFalse(result['listening'])
-            restarted = workbench.Workbench(self.app.history)
-            self.assertEqual(restarted.lan_editor_state(), result)
-            self.assertEqual(self.gui.snapshot()['lan_editor'], result)
-            self.assertEqual(self.app.history.rows(), [])
-
-    def test_invalid_lan_setup_cannot_change_saved_preferences(self):
-        self.app.configure_lan_editor('10.0.0.20', 4244)
-        saved = self.app.preferences_path.read_bytes()
-        for host, port in [('localhost', 4244), ('https://192.168.1.20', 4244),
-                           ('8.8.8.8', 4244), ('127.0.0.1', 4244), ('169.254.1.2', 4244),
-                           ('::ffff:192.168.1.20', 4244), ('192.168.1.20', 0),
-                           ('192.168.1.20', 65536), ('192.168.1.20', True),
-                           ('192.168.1.20', 42.5), ('192.168.1.20', '1e3')]:
-            with self.subTest(host=host, port=port), self.assertRaises(ValueError):
-                self.gui.perform({'action': 'lan-editor-configure', 'lan_host': host, 'lan_port': port})
-            self.assertEqual(self.app.preferences_path.read_bytes(), saved)
-        before = dict(self.app.preferences)
-        with patch.object(self.app, 'save_preferences', side_effect=OSError('disk full')):
-            with self.assertRaises(OSError):
-                self.app.configure_lan_editor('10.0.0.21', 4243)
-        self.assertEqual(self.app.preferences, before)
 
     def test_lan_cannot_use_journal_worker_and_state_does_not_wait_for_network(self):
         with patch('socket.socket', side_effect=AssertionError('No network sockets')):
@@ -404,11 +271,8 @@ input('ready').checked = true;
         with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(sources, 'config_files') as config_read, patch.object(self.app, 'build_release', side_effect=lambda *a: events.append('build')), patch.object(self.app, 'run', side_effect=lambda *a: events.append(a)), patch.object(self.app, 'upload_release', return_value=True) as upload:
             self.gui.perform({'action': 'ship', 'version': '2.2.5', 'target': 'all', 'ready': True})
         assert events[0] == 'build'
-        previews = [event[1] for event in events[1:]]
-        assert len(previews) == 2
-        assert all('--dry-run' in command and '--replace-sequences' not in command for command in previews)
         config_read.assert_not_called()
-        upload.assert_called_once_with('2.2.5', list(workbench.TARGETS), verify=False)
+        upload.assert_called_once_with('2.2.5', ['switch1', 'switch2'], verify=False)
 
     def test_retired_and_invalid_diagnostic_api_options_are_rejected(self):
         for selection in ({'diagnostic_no_startup': True}, {'diagnostic_retained_live': True},
@@ -450,101 +314,40 @@ input('ready').checked = true;
         for root in (origin, destination):
             root.mkdir()
             (root / 'fighters').mkdir()
-            (root / 'templates.toml').write_text('[template.example]\nactions="wait:1"\n')
-            (root / 'fighters/kirby.toml').write_text('[kirby.settings]\nenabled=true\n')
+            (root / 'templates.toml').write_text('[template.example]\nstart_delay=0\nactions="wait:1"\n')
+            (root / 'fighters/kirby.toml').write_text('[kirby.settings]\n')
         result = self.gui.perform({'action': 'preview', 'source': 'local', 'destination': 'local',
                                   'source_file': str(origin), 'destination_file': str(destination)})
         assert len(result['files']) == 2
         saved = self.gui.perform({'action': 'commit', 'plan_id': self.gui.plan_id, 'confirmed': True})
         assert saved['unchanged']
 
-    def test_changed_only_sync_to_both_switches_with_independent_backups(self):
-        source = self.root / 'repo'
-        (source / 'fighters').mkdir(parents=True)
-        raw = b'[kirby.x.test]\nstart_delay=0\nactions="check:enemy_next_x_within:5:2,grab"\n'
-        (source / 'fighters/kirby.toml').write_bytes(raw)
-        path = '/ultimate/kirby_assist/fighters/kirby.toml'
-        old = b'[kirby.x.test]\nstart_delay=0\nactions="wait:1"\n'
-        files = {'switch1': {path: old}, 'switch2': {path: raw}}
-        writes = []
-        class Device:
-            def __init__(self, endpoint):
-                self.name = endpoint.kind
-            def __enter__(self): return self
-            def __exit__(self, *args): pass
-            def cwd(self, path): pass
-            def storbinary(self, command, handle):
-                assert command[5:].endswith('.pending')
-                files[self.name][command[5:]] = handle.read()
-            def rename(self, source, destination):
-                if source.endswith('.pending'):
-                    writes.append((self.name, destination))
-                files[self.name][destination] = files[self.name].pop(source)
-            def delete(self, path):
-                del files[self.name][path]
-        data = {'action': 'preview', 'source': 'local', 'source_file': str(source),
-                'destination': 'both', 'destination_file': '/ultimate/kirby_assist',
-                'scope': 'fighters', 'switch1_host': '192.168.1.2', 'switch2_host': '192.168.1.3'}
-        with patch.object(controller_module.transfer, 'connect', Device), \
-             patch.object(controller_module.transfer, 'remote_read', lambda peer, name: files[peer.name].get(name)):
-            preview = self.gui.perform(data)
-            assert preview['changed_bytes'] == len(raw)
-            assert not writes
-            commit = {'action': 'commit', 'plan_id': self.gui.plan_id, 'ready': True, 'confirmed': True}
-            result = self.gui.perform(commit)
-            assert result['destinations'][0]['verified']
-            assert result['destinations'][1]['unchanged']
-            assert writes == [('switch1', path)]
-            backup = Path(result['destinations'][0]['backup'])
-            assert (backup / 'before/fighters/kirby.toml').read_bytes() == old
-            assert files['switch1'][path] == raw
-            assert path + '.workbench.bak' not in files['switch1']
-
-    def test_single_device_upload_uses_selected_device_only(self):
-        with patch.object(self.app, 'run') as preview, patch.object(self.app, 'upload_release', return_value=True) as upload:
-            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True})
-        assert [name for _, name in upload.call_args.args[1]] == ['switch2']
-        assert '--replace-sequences' not in preview.call_args.args[1]
-
-    def test_configured_switch_ips_must_be_private_ipv4_addresses(self):
-        with self.assertRaises(ValueError):
-            self.gui.perform({'action': 'validate', 'switch1_host': 'bad-ip'})
-
-    def test_one_switch_settings_persist_and_allow_either_device(self):
-        settings = {'switch1_host': '10.0.0.2', 'switch2_host': '10.0.0.2',
-                    'switch1_port': 5000, 'switch2_port': 5000}
-        self.assertEqual(self.gui.perform({'action': 'connection-settings', **settings}), {'saved': True})
-        reloaded = workbench.Workbench(History(self.root / 'state'))
-        self.assertEqual(reloaded.targets(), (('10.0.0.2', 'switch1'), ('10.0.0.2', 'switch2')))
-        for target in ('switch1', 'switch2'):
-            with self.subTest(target=target), patch.object(self.app, 'run') as preview, \
-                 patch.object(self.app, 'upload_release', return_value=True) as upload:
-                self.gui.perform({'action': 'verify', 'version': '2.2.5', 'target': target})
-                self.assertEqual(upload.call_args.args[1], [('10.0.0.2', target)])
-                self.assertEqual(preview.call_count, 1)
-
-    def test_one_switch_both_stops_before_build_sync_or_upload(self):
-        for action in ('ship', 'upload', 'verify'):
-            for switch2_port in (5000, 6000):
-                with self.subTest(action=action, port=switch2_port), \
-                     patch.object(self.app, 'build_release') as build, \
-                     patch.object(self.app, 'run') as preview, \
-                     patch.object(self.app, 'upload_release') as upload:
-                    with self.assertRaisesRegex(ValueError, 'select just its saved route'):
-                        self.gui.perform({'action': action, 'version': '2.2.5', 'target': 'all',
-                                          'ready': True, 'switch1_host': '10.0.0.2',
-                                          'switch2_host': '10.0.0.2', 'switch2_port': switch2_port})
-                    for operation in (build, preview, upload):
-                        operation.assert_not_called()
-
-    def test_one_switch_can_build_standard_without_uploading(self):
+    def test_direct_ftp_ship_does_not_use_mcp_or_pass_device_to_build(self):
+        request = dict(action='ship', version='2.2.5', ready=True, target='direct',
+                       ftp_host='192.168.1.105', ftp_port=5000, replace_fighters=True)
         with patch.object(controller_module, 'version', return_value='2.2.5'), \
              patch.object(self.app, 'build_release') as build, \
-             patch.object(self.app, 'upload_release') as upload:
-            self.gui.perform({'action': 'build', 'version': '2.2.5', 'target': 'all',
-                              'switch1_host': '10.0.0.2', 'switch2_host': '10.0.0.2'})
-            self.assertEqual(build.call_args.args, ('',))
-            upload.assert_not_called()
+             patch.object(self.app, 'upload_release', return_value=True) as upload, \
+             patch.object(self.app.servers, 'get', side_effect=AssertionError):
+            with self.assertRaises(ValueError):
+                self.gui.perform({**request, 'ftp_host': '8.8.8.8'})
+            build.assert_not_called()
+            self.gui.perform(request)
+            build.assert_called_once_with('')
+            self.assertEqual(upload.call_args.kwargs['direct_ftp'].name, 'ftp-192-168-1-105-5000')
+            self.assertEqual(upload.call_args.kwargs['config_parts'], ['fighters'])
+        self.assertEqual(self.app.targets(), ['switch1', 'switch2'])
+
+    def test_single_device_upload_uses_selected_device_only(self):
+        with patch.object(self.app, 'upload_release', return_value=True) as upload:
+            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2', 'ready': True})
+            upload.assert_called_once_with('2.2.5', ['switch2'], verify=False)
+
+    def test_build_without_connected_devices(self):
+        self.app.servers.status.clear()
+        with patch.object(controller_module, 'version', return_value='2.2.5'), patch.object(self.app, 'build_release') as build:
+            self.gui.perform({'action': 'build', 'version': '2.2.5'})
+            build.assert_called_once_with('')
 
     def test_upload_requires_ready_and_source_version_change_blocks_ship(self):
         with patch.object(self.app, 'run') as run:
@@ -567,16 +370,6 @@ input('ready').checked = true;
             self.gui.perform({'action': 'commit', 'plan_id': 'preview-id', 'confirmed': True, 'ready': True})
             commit.assert_called_once()
         self.assertIsNone(self.gui.plan_id)
-
-    def test_helpers_preserve_original_whitelist_and_sequence_confirmation(self):
-        with patch.object(self.app, 'run') as run:
-            with self.assertRaises(ValueError):
-                self.gui.perform({'action': 'helper', 'helper': '../not-allowed.py'})
-            with self.assertRaisesRegex(ValueError, 'Confirm sequence'):
-                self.gui.perform({'action': 'helper', 'helper': 'sync_sequences.py', 'arguments': '--replace --smash-closed', 'ready': True})
-            run.assert_not_called()
-            self.gui.perform({'action': 'helper', 'helper': 'sync_sequences.py', 'arguments': '--help'})
-            self.assertIn('--help', run.call_args.args[1])
 
     def test_new_job_cannot_overlap_and_failure_releases_busy_state(self):
         self.gui.busy = True
@@ -610,6 +403,8 @@ class FighterEditorTests(unittest.TestCase):
         self.file = self.root / 'kirby.toml'
         self.file.write_bytes(b'[kirby.neutral.a]\nstart_delay=0\nactions=\"a:4\"\n')
         self.app = workbench.Workbench(History(self.root / 'state'))
+        self.app.servers.status = {'switch1': 'Ready', 'switch2': 'Ready'}
+        self.app.servers.devices = {name: SimpleNamespace(name=name) for name in self.app.servers.status}
         self.gui = gui.Controller(self.app)
 
     def load(self, endpoint='local'):

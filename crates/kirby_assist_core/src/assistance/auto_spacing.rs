@@ -1,4 +1,4 @@
-//! Intercept reachable targets first, otherwise scale movement on supported ground.
+//! Only confirmed contact geometry permits attack prediction or automatic retreat.
 use crate::shared::observations::trajectory::Motion;
 use crate::fighters::native_states::{self, situation, status};
 use crate::shared::native_input::{self, MAPPER_A};
@@ -10,13 +10,10 @@ pub struct Config {
     pub poke: u8,
     pub aerial: u8,
     pub fighter_kind: i32,
-    pub engagement_range: f32,
-    pub engagement_height: f32,
 }
 impl Config {
     pub(crate) const BASE: Self = Self {
         tilt_stick: true, poke: 0, aerial: 0, fighter_kind: -1,
-        engagement_range: 20., engagement_height: 12.,
     };
 }
 impl Default for Config {
@@ -31,8 +28,13 @@ pub struct Output {
     pub dashing: bool,
 }
 
+// The current catalog has active windows, but no tilt or aerial geometry.
+// Bounds must be specific to the fighter, move and oriented attack.
+pub type Coverage = fn(i32, &str, [f32; 2], f32) -> Option<[[f32; 2]; 2]>;
+
 #[derive(Default)]
 pub struct Spacing {
+    coverage: Option<Coverage>,
     tick: Option<i64>,
     output: Output,
     delivered_tick: Option<i64>,
@@ -49,13 +51,18 @@ pub type Runtime = Spacing;
 impl Spacing {
     pub const fn new() -> Self {
         Self {
-            tick: None, delivered_tick: None, release_tick: None, press_clock: None,
+            coverage: None, tick: None, delivered_tick: None, release_tick: None, press_clock: None,
             aim: None, stopped: false, walk_caps: [0.; 2], planned_x: 0.,
             output: Output {
                 controller: ControllerOutput::NONE, right_stick: [0.; 2], attack: false, dashing: false,
             },
         }
     }
+    /// Supply a verified, move-specific resolver. Missing entries never inherit another move's bounds.
+    pub fn with_coverage(coverage: Coverage) -> Self {
+        Self { coverage: Some(coverage), ..Self::new() }
+    }
+
     pub fn output(&self) -> Output { self.output }
     pub fn evaluate(&mut self, tick: i64, config: Config, context: GameplayContext, target: Option<Opponent>) {
         // Held spacing reserves neutral too, but never buffers inputs through
@@ -63,7 +70,7 @@ impl Spacing {
         let can_move = context.can_control && crate::manual_controls::turbo_movement_allowed(
             context.status, context.situation, context.stopped,
         ) || context.situation == situation::AIR && context.can_air_attack;
-        if !self.update(tick, config, context, target) || !can_move || config.engagement_range <= 0. {
+        if !self.update(tick, config, context, target) || !can_move {
             self.suspend_for_manual();
             return;
         }
@@ -77,11 +84,6 @@ impl Spacing {
             let toward = side(context, enemy);
             if !valid_target(&enemy) || !prediction_known(context, enemy) || toward.abs() != 1. {
                 self.walk_caps = [0.; 2];
-            } else if in_retreat_range(config, context, enemy)
-                || proximity_entry(context, enemy, context.input_delay + 1.,
-                    [config.engagement_range, config.engagement_height]).is_some()
-            {
-                self.walk_caps[usize::from(toward > 0.)] = 0.;
             }
         }
     }
@@ -113,7 +115,7 @@ impl Spacing {
     }
 
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self { coverage: self.coverage, ..Self::default() };
     }
 
     pub fn mapped(&mut self, tick: i64) {
@@ -189,9 +191,9 @@ impl Spacing {
             if repeated_poll {
                 let (id, situation, direction) = previous_attack?;
                 return (enemy.id == id && context.situation == situation
-                    && attack_contact(config, context, enemy, direction).is_some()).then_some(direction);
+                    && attack_contact(self.coverage, config, context, enemy, direction).is_some()).then_some(direction);
             }
-            select_attack(config, context, enemy)
+            select_attack(self.coverage, config, context, enemy)
         });
         if previous_attack.is_some() && repeated_poll && attack.is_none() && !releasing {
             return true;
@@ -236,26 +238,9 @@ impl Spacing {
     }
 }
 
-// Stay outside estimated enemy reach when possible. Against longer weapons
-// keep a narrow tip window instead of making every neutral poke impossible.
-fn tip(config: Config, context: GameplayContext) -> f32 {
-    let minimum = config.engagement_range * 0.8;
-    context.spacing_reach.map_or(minimum, |reach| {
-        minimum.max((reach + 1.).min(config.engagement_range * 0.95))
-    })
-}
-
-pub fn in_retreat_range(config: Config, context: GameplayContext, enemy: Opponent) -> bool {
-    let reach = context.spacing_reach.unwrap_or(config.engagement_range);
-    if !context.can_control || !crate::manual_controls::turbo_movement_allowed(context.status, context.situation, context.stopped)
-        || !valid_target(&enemy)
-    {
-        return false;
-    }
-    // Measured contact from the selected fighter outranks estimated reach.
-    context.shield_threat || reach.is_finite() && reach > 0.
-        && proximity_entry(context, enemy, context.input_delay + 4.,
-            [(reach + 1.).max(tip(config, context)), config.engagement_height]).is_some()
+pub fn in_retreat_range(_config: Config, context: GameplayContext, enemy: Opponent) -> bool {
+    context.shield_threat && context.can_control && valid_target(&enemy)
+        && crate::manual_controls::turbo_movement_allowed(context.status, context.situation, context.stopped)
 }
 
 fn open_neutral(enemy: Opponent) -> bool {
@@ -274,86 +259,26 @@ fn quiet_ground(context: GameplayContext, enemy: Opponent) -> bool {
 // The reader uses this same decision to gate native ground and walk queries.
 pub fn walk_adjustment(config: Config, context: GameplayContext, enemy: Opponent) -> Option<(f32, bool)> {
     let toward = side(context, enemy);
-    if toward.abs() != 1. { return None; }
-    let gap = (enemy.position[0] - context.position[0]).abs();
-    let range = config.engagement_range;
-    let step = range * 0.1;
-    if in_retreat_range(config, context, enemy) {
-        if quiet_ground(context, enemy) && (enemy.velocity[0] - context.velocity[0]) * toward >= 0. {
-            let distance = tip(config, context);
-            let future = projected_offset(context, enemy, context.input_delay + 1.)?[0] * toward;
-            if future >= distance { return None; }
-            return Some((-toward, distance - gap <= step));
-        }
-        return Some((-toward, false));
-    }
-    // Correct a small overshoot, never chase a retreating or armed opponent.
-    let reach = context.spacing_reach?;
-    let forward = ready(context, [toward, 0.]);
-    let low = toward * context.facing > 0. && ready(context, [0., -1.]);
-    let can_poke = match config.poke {
-        0 => forward || low,
-        1 => forward,
-        2 => low,
-        _ => false,
-    };
-    if !can_poke || context.situation != situation::GROUND || !context.can_control || context.stopped
-        || !matches!(context.status, status::WAIT | status::WALK | status::WALK_BRAKE | status::TURN)
-        || !valid_target(&enemy) || !quiet_ground(context, enemy)
-        || !(reach > 0. && reach + 1. < range)
-        || !(gap > range && gap <= range + step * 2.)
-        || enemy.velocity[0] * toward > 0.
-    {
-        return None;
-    }
-    let [x, y] = projected_offset(context, enemy, context.input_delay + 2.)?;
-    let height = if config.poke == 2 || !forward {
-        config.engagement_height.min(4.)
-    } else {
-        config.engagement_height
-    };
-    (x * toward > range && y.abs() <= height).then_some((toward, true))
+    (in_retreat_range(config, context, enemy) && toward.abs() == 1.).then_some((-toward, false))
 }
 
 fn walk_limit(context: GameplayContext) -> Option<f32> {
     context.walk_stick.filter(|v| v.is_finite() && *v > 0. && *v < 1.)
 }
 
-/// Interpolate within native walk limits before crossing the dash threshold.
-/// Only a verified extended floor path may admit the faster axis.
+/// A measured threat permits walking away, not a predicted dash.
 pub fn retreat_axis(context: GameplayContext, enemy: Opponent, direction: f32, limits: (f32, f32)) -> Option<f32> {
     let (slow, walk) = limits;
-    if !(slow > 0. && slow <= walk && walk < 1.) { return None; }
-    let reach = context.spacing_reach?;
-    if !context.can_control || context.stopped || context.situation != situation::GROUND
-        || !(status::WAIT..=status::TURN_RUN_BRAKE).contains(&context.status)
-        || direction.abs() != 1. || direction != -side(context, enemy)
-        || !context.safe_ground[usize::from(direction > 0.)] || !valid_target(&enemy)
-        || !reach.is_finite() || reach <= 0. || !(0.0..=12.).contains(&context.input_delay)
-    {
-        return None;
-    }
-    let approach = enemy.velocity[0] * direction;
-    let closing = approach - context.velocity[0] * direction;
-    if !closing.is_finite() || approach <= 0. || closing <= 0. { return None; }
-    let pressure = closing * (4. + context.input_delay) / reach;
-    if pressure < 0.4 {
-        let gap = (enemy.position[0] - context.position[0]).abs();
-        let intrusion = ((reach - gap) / reach).clamp(0., 1.);
-        let pace = (pressure / 0.4).max(intrusion);
-        return Some(direction * (slow + (walk - slow) * pace).min(walk));
-    }
-    let dash = ((walk * 127.).round() + 1.) / 127.;
-    let strength = dash + (1. - dash) * ((pressure - 0.4) / 0.4).min(1.);
-    Some(direction * strength.min(1.))
+    (slow > 0. && slow <= walk && walk < 1. && direction.abs() == 1.
+        && direction == -side(context, enemy) && context.safe_ground[usize::from(direction > 0.)]
+        && in_retreat_range(Config::BASE, context, enemy)).then_some(direction * walk)
 }
 
 fn adjust_spacing(config: Config, context: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
     let walk = walk_limit(context)?;
     let (direction, _) = walk_adjustment(config, context, enemy)?;
     if !context.safe_ground[usize::from(direction > 0.)] { return None; }
-    let axis = context.retreat_stick.filter(|x| x.signum() == direction && (walk..=1.).contains(&x.abs()));
-    Some([axis.unwrap_or(direction * walk), 0.])
+    Some([direction * walk, 0.])
 }
 
 fn release_output() -> Output {
@@ -402,9 +327,9 @@ fn fixed_aim(config: Config, context: GameplayContext, enemy: Opponent) -> Optio
     }
 }
 
-fn select_attack(config: Config, context: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+fn select_attack(coverage: Option<Coverage>, config: Config, context: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
     if let Some(direction) = fixed_aim(config, context, enemy) {
-        return attack_contact(config, context, enemy, direction).is_some().then_some(direction);
+        return attack_contact(coverage, config, context, enemy, direction).is_some().then_some(direction);
     }
     let [x, y] = [enemy.position[0] - context.position[0], enemy.position[1] - context.position[1]];
     let horizontal = [if x.abs() <= 0.001 { context.facing.signum() } else { x.signum() }, 0.];
@@ -415,7 +340,7 @@ fn select_attack(config: Config, context: GameplayContext, enemy: Opponent) -> O
         // then the shorter remaining commitment, then the natural aim axis.
         return [first, second, [-first[0], -first[1]], [-second[0], -second[1]]]
             .into_iter().filter_map(|direction| {
-                let hit = attack_contact(config, context, enemy, direction)?;
+                let hit = attack_contact(coverage, config, context, enemy, direction)?;
                 Some((direction, hit.in_frames, hit.commitment))
             }).min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2))).map(|best| best.0);
     }
@@ -423,13 +348,10 @@ fn select_attack(config: Config, context: GameplayContext, enemy: Opponent) -> O
         && y.abs() <= 1. && x * context.facing > 0.
     {
         let down = [0., -1.];
-        let prefer_low = crate::fighters::kirby::prefers_low_spacing(config.fighter_kind);
-        let timed = enemy.actionable_in.is_some_and(|frames| frames > 0.);
-        if prefer_low || timed {
-            if let Some(low) = attack_contact(config, context, enemy, down) {
-                if timed && attack_contact(config, context, enemy, horizontal)
-                    .is_some_and(|v| v.in_frames < low.in_frames
-                        || !prefer_low && v.in_frames == low.in_frames)
+        if enemy.actionable_in.is_some_and(|frames| frames > 0.) {
+            if let Some(low) = attack_contact(coverage, config, context, enemy, down) {
+                if attack_contact(coverage, config, context, enemy, horizontal)
+                    .is_some_and(|hit| hit.in_frames <= low.in_frames)
                 {
                     return Some(horizontal);
                 }
@@ -441,8 +363,23 @@ fn select_attack(config: Config, context: GameplayContext, enemy: Opponent) -> O
     // fallback when their trajectory takes them through the fighter.
     [first, [-first[0], -first[1]], second, [-second[0], -second[1]]]
         .into_iter()
-        .find(|&direction| attack_contact(config, context, enemy, direction).is_some())
+        .find(|&direction| attack_contact(coverage, config, context, enemy, direction).is_some())
 }
+
+// 13.0.5 Training, motion 0xa18b4d5e5, scale 1. Root-relative world sphere
+// centers (forward, up, depth), right then left; native frames 3–5 = chart 4–6.
+const KIRBY_DOWN_TILT: [[[[f32; 3]; 2]; 3]; 2] = [
+    [
+        [[18.001, 3.035, 1.969], [8.404, 1.947, 1.241]],
+        [[18.882, 3.071, -4.743], [9.266, 2.017, 0.639]],
+        [[16.271, 2.511, -7.229], [9.539, 2.029, -0.164]],
+    ],
+    [
+        [[18.017, 3.009, 1.922], [8.410, 1.940, 1.228]],
+        [[18.879, 3.029, -4.793], [9.268, 2.009, 0.624]],
+        [[16.260, 2.467, -7.264], [9.539, 2.020, -0.179]],
+    ],
+];
 
 struct AttackContact {
     in_frames: f32,
@@ -450,6 +387,7 @@ struct AttackContact {
 }
 
 fn attack_contact(
+    coverage: Option<Coverage>,
     config: Config,
     context: GameplayContext,
     enemy: Opponent,
@@ -457,7 +395,7 @@ fn attack_contact(
 ) -> Option<AttackContact> {
     use crate::assistance::opening::Contact;
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
-    if !ready(context, direction) || config.engagement_range <= 0.
+    if !ready(context, direction)
         || !context.input_delay.is_finite() || context.input_delay < 0.
         || fixed_aim(config, context, enemy).is_some_and(|aim| aim != direction)
         || enemy.attack_active != Some(false)
@@ -468,21 +406,52 @@ fn attack_contact(
     {
         return None;
     }
-    let vulnerable_from =
-        if enemy.vulnerable { enemy.vulnerable_in.unwrap_or(0.) } else { enemy.vulnerable_in? };
+    let vulnerable_from = enemy.vulnerable_in?;
     if !vulnerable_from.is_finite() || vulnerable_from < 0. || !enemy.vulnerable && vulnerable_from == 0. {
         return None;
     }
     let player = Motion::timed_player(&context)?;
     let target = Motion::timed_target(&enemy)?;
     let wall_out = open_neutral(enemy);
-    let mut bounds = attack_bounds(config, context.situation, direction);
-    if context.situation == situation::GROUND && direction[1] < 0. {
-        // A down tilt cannot turn behind us or cover an overhead target.
-        if side(context, enemy) * context.facing < 0. { return None; }
-        bounds[0][usize::from(context.facing < 0.)] = 0.;
-        let low = config.engagement_height.min(4.);
-        bounds[1] = [-low, low];
+    let airborne = context.situation == situation::AIR;
+    let name = if airborne {
+        Contact::aerial_move(direction, context.facing)
+    } else {
+        Contact::first_tilt(config.fighter_kind, direction)
+    };
+    let data = crate::fighters::fighter_data::named_move(config.fighter_kind, name)?;
+    let Some(coverage) = coverage else {
+        if config.fighter_kind != crate::fighters::fighter_kinds::KIRBY || name != "Down Tilt"
+            || airborne || context.grab_scale != Some(1.) || context.facing.abs() != 1.
+            || context.velocity != [0.; 2] || enemy.situation != situation::GROUND
+        {
+            return None;
+        }
+        let (id, bottom, depth, dimensions) = context.spacing_body?;
+        if id != enemy.id || !bottom.is_finite() || !depth.is_finite() { return None; }
+        for (i, spheres) in KIRBY_DOWN_TILT[usize::from(context.facing < 0.)].iter().enumerate() {
+            let frame = 4 + i as u16;
+            if !data.active.iter().any(|s| (s.first..=s.last).contains(&frame)) { continue; }
+            let time = f32::from(frame) + context.input_delay;
+            let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
+            if time < vulnerable_from || !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
+                continue;
+            }
+            let [x, y] = player.offset_to(target, time)?;
+            if spheres.iter().any(|&[forward, up, z]| {
+                use crate::shared::observations::projectile_geometry::{body_contact, Hitbox};
+                let center = [forward * context.facing, up, z];
+                let hit = Hitbox { start: center, end: center, radius: 3.7, velocity: [0.; 2] };
+                body_contact(hit, [x, y + bottom, depth], [0.; 2], dimensions, 0., [None; 2]).is_some()
+            }) {
+                return Some(AttackContact { in_frames: time, commitment: data.total? });
+            }
+        }
+        return None;
+    };
+    let bounds = coverage(config.fighter_kind, name, direction, context.facing)?;
+    if !bounds.iter().all(|[lo, hi]| lo.is_finite() && hi.is_finite() && lo <= hi) {
+        return None;
     }
     let eligible = |time: f32| {
         let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
@@ -492,13 +461,6 @@ fn attack_contact(
         let offset = player.offset_to(target, contact.in_frames)?;
         inside_bounds(offset, bounds).then_some(contact)
     };
-    let airborne = context.situation == situation::AIR;
-    let name = if airborne {
-        Contact::aerial_move(direction, context.facing)
-    } else {
-        Contact::first_tilt(config.fighter_kind, direction)
-    };
-    let data = crate::fighters::fighter_data::named_move(config.fighter_kind, name)?;
     let hit = data.active.iter().filter_map(|span| {
         // Inclusive integer active frames occupy [first, last + 1).
         let first = f32::from(span.first) + context.input_delay;
@@ -510,28 +472,15 @@ fn attack_contact(
             eligible(time)
         })
     }).min_by(|a, b| a.in_frames.total_cmp(&b.in_frames))?;
-    let end = if airborne { data.landing_lag.or(data.total) } else { data.total };
-    Some(AttackContact { in_frames: hit.in_frames, commitment: end.unwrap_or(u16::MAX) })
-}
-
-fn attack_bounds(config: Config, situation: i32, direction: [f32; 2]) -> [[f32; 2]; 2] {
-    let vertical = direction[1] > 0. || situation == situation::AIR && direction[1] < 0.;
-    let reach = if vertical {
-        [config.engagement_height, config.engagement_range]
-    } else {
-        [config.engagement_range, config.engagement_height]
-    };
-    std::array::from_fn(|axis| {
-        [if direction[axis] > 0. { 0. } else { -reach[axis] },
-         if direction[axis] < 0. { 0. } else { reach[axis] }]
-    })
+    let commitment = if airborne { data.landing_lag? } else { data.total? };
+    Some(AttackContact { in_frames: hit.in_frames, commitment })
 }
 
 fn inside_bounds(offset: [f32; 2], bounds: [[f32; 2]; 2]) -> bool {
     offset.into_iter().zip(bounds).all(|(value, [low, high])| (low..=high).contains(&value))
 }
 
-/// Earliest entry into both proximity axes for ranking wall-out targets.
+/// Earliest entry into caller-supplied proximity bounds.
 /// This estimate uses the attack forecast's relative velocity and aerial gravity.
 pub fn proximity_entry(context: GameplayContext, enemy: Opponent, horizon: f32, reach: [f32; 2]) -> Option<f32> {
     if !reach.iter().all(|v| v.is_finite() && *v >= 0.) || !horizon.is_finite() {
@@ -540,11 +489,6 @@ pub fn proximity_entry(context: GameplayContext, enemy: Opponent, horizon: f32, 
     let bounds = reach.map(|axis| [-axis, axis]);
     if !context.input_delay.is_finite() || context.input_delay < 0. { return None; }
     Motion::timed_player(&context)?.entry(Motion::timed_target(&enemy)?, bounds, 0., horizon.min(120.))
-}
-
-fn projected_offset(context: GameplayContext, enemy: Opponent, horizon: f32) -> Option<[f32; 2]> {
-    if !context.input_delay.is_finite() || context.input_delay < 0. { return None; }
-    Motion::contact_offset(&context, &enemy, horizon)
 }
 
 /// Late ordinary airborne damage may accept fresh inputs, not resume an old tape.
@@ -580,8 +524,7 @@ fn prediction_known(context: GameplayContext, enemy: Opponent) -> bool {
 
 fn valid_context(config: Config, context: GameplayContext) -> bool {
     context.gameplay && matches!(context.situation, situation::GROUND | situation::AIR)
-        && [config.engagement_range, config.engagement_height, context.input_delay]
-            .into_iter().all(|v| v.is_finite() && v >= 0.)
+        && context.input_delay.is_finite() && context.input_delay >= 0.
         && config.poke <= 3 && config.aerial <= 5
         && context.position.iter().chain(context.velocity.iter()).all(|v| v.is_finite())
 }

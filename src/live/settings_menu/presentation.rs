@@ -20,6 +20,11 @@ unsafe fn begin_child(label: &CStr, size: ImVec2_c, no_saved_settings: bool) -> 
 #[derive(Clone, Copy)]
 pub(super) enum MenuIcon {
     Grid,
+    Grab,
+    Shield,
+    Tilt,
+    Spacing,
+    Movement,
     Controller,
     Recipe,
     Settings,
@@ -66,6 +71,31 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
         }
     };
     match icon {
+        MenuIcon::Grab => {
+            for x in [0.2, 0.4, 0.6, 0.8] { bar(x, 0.12, 0.12, 0.5); }
+            bar(0.2, 0.48, 0.72, 0.35);
+            bar(0.04, 0.36, 0.13, 0.32);
+        }
+        MenuIcon::Shield => {
+            bar(0.15, 0.12, 0.7, 0.45);
+            bar(0.25, 0.57, 0.5, 0.16);
+            bar(0.4, 0.73, 0.2, 0.15);
+        }
+        MenuIcon::Tilt => {
+            line(0.12, 0.8, 0.82, 0.15);
+            bar(0.48, 0.1, 0.4, 0.1);
+            bar(0.78, 0.1, 0.1, 0.4);
+        }
+        MenuIcon::Spacing => {
+            for x in [0.08, 0.82] { bar(x, 0.2, 0.1, 0.6); }
+            bar(0.23, 0.45, 0.54, 0.1);
+        }
+        MenuIcon::Movement => {
+            for x in [0.08, 0.47] {
+                line(x, 0.16, x + 0.36, 0.5);
+                line(x, 0.84, x + 0.36, 0.5);
+            }
+        }
         MenuIcon::Grid => {
             for x in [0.1, 0.6] {
                 for y in [0.1, 0.6] {
@@ -89,7 +119,12 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             dot(0.68, 0.44, 0.06);
             dot(0.8, 0.56, 0.06);
         }
-        MenuIcon::Settings | MenuIcon::Appearance => {
+        MenuIcon::Appearance => {
+            for (x, y, r) in [(0.28, 0.32, 0.19), (0.71, 0.32, 0.19), (0.5, 0.72, 0.19)] {
+                dot(x, y, r);
+            }
+        }
+        MenuIcon::Settings => {
             for (y, x) in [(0.15, 0.3), (0.45, 0.65), (0.75, 0.4)] {
                 bar(0.1, y, 0.8, 0.0);
                 dot(x, y + 0.04, 0.11);
@@ -119,7 +154,13 @@ unsafe fn draw_icon(icon: MenuIcon, scale: f32, tint: ImVec4_c) {
             bar(0.1, 0.05, 0.0, 0.3);
             bar(0.1, 0.3, 0.25, 0.0);
         }
-        MenuIcon::Recipe | MenuIcon::Tcp | MenuIcon::Save => {
+        MenuIcon::Tcp => {
+            for i in 0..4 {
+                let h = 0.2 * (i + 1) as f32;
+                bar(0.05 + i as f32 * 0.24, 0.9 - h, 0.15, h);
+            }
+        }
+        MenuIcon::Recipe | MenuIcon::Save => {
             bar(0.1, 0.1, 0.0, 0.8);
             bar(0.1, 0.1, 0.8, 0.0);
             bar(0.82, 0.1, 0.0, 0.8);
@@ -143,12 +184,22 @@ fn category_icon(index: usize) -> MenuIcon {
         2 => MenuIcon::Recipe,
         3 => MenuIcon::Settings,
         4 => MenuIcon::Appearance,
-        _ => MenuIcon::Tcp,
+        5 => MenuIcon::Tcp,
+        _ => MenuIcon::Recipe,
     }
 }
 
 fn action_icon(label: &CStr) -> MenuIcon {
     let text = label.to_bytes();
+    if let Some(title) = text.strip_prefix(b"[+] ").or_else(|| text.strip_prefix(b"[-] ")) {
+        const ICONS: [MenuIcon; MenuSelection::TUNING_SECTIONS.len()] = [
+            MenuIcon::Grab, MenuIcon::Shield,
+            MenuIcon::Tilt, MenuIcon::Spacing, MenuIcon::Movement,
+        ];
+        if let Some(index) = MenuSelection::TUNING_SECTIONS.iter().position(|name| name.as_bytes() == title) {
+            return ICONS[index];
+        }
+    }
     if text.windows(4).any(|part| part == b"Save") {
         MenuIcon::Save
     } else if text.windows(4).any(|part| part == b"Back") || text.windows(6).any(|part| part == b"Return") {
@@ -178,35 +229,6 @@ pub(super) unsafe fn section(label: &CStr, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-unsafe fn page_strip(view: &Snapshot, scale: f32) {
-    let active = view.training_category as usize;
-    let labels = [c"Ledge", c"Buttons", c"Assists", c"Fighter", c"Style", c"TCP"];
-    let compact = [c"Ldg", c"Btn", c"Ast", c"Ftr", c"UI", c"TCP"];
-    let width = igGetContentRegionAvail().x;
-    let cell_width = labels.iter().chain([c"Actions"].iter())
-        .map(|label| measure_text(label, f32::MAX).x + 8.0 * scale)
-        .fold(0.0, f32::max);
-    let columns = if width >= cell_width * 7. { 7 } else { 4 };
-    let labels = if width >= cell_width * 4. { &labels } else { &compact };
-    if igBeginTable(c"##bookmarks".as_ptr(), columns, ImGuiTableFlags_SizingStretchProp as _,
-        ImVec2_c { x: 0.0, y: 0.0 }, 0.0) {
-        for _ in 0..columns {
-            igTableSetupColumn(c"".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1.0, 0);
-        }
-        for (index, label) in labels.iter().enumerate() {
-            if index % columns as usize == 0 { igTableNextRow(0 as _, 0.0); }
-            igTableNextColumn();
-            igPushID_Int(index as i32);
-            style::tab(label, active == index, scale, palette::action());
-            igPopID();
-        }
-        igTableNextColumn();
-        let action = if width < cell_width * 4. { c"Act" } else { c"Actions" };
-        style::tab(action, view.command_cursor.is_some(), scale, palette::value());
-        igEndTable();
-    }
-}
-
 /// Draws the cached panel frame, heading, content, and status within display bounds.
 pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // Keep padding and controls proportional to the selected font, not just the display.
@@ -224,23 +246,28 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     // Short pages fit their contents within the configured maximum height.
     let line = igGetTextLineHeightWithSpacing();
     let inside = (width - 12.0 * scale).max(1.0);
+    let max_height = height;
     let height = if view.editor_workspace { height } else if let Some(report) = dashboard.as_ref() {
-        let lines_per_row = if inside >= line * 16.0 { 1.6 } else { 3.0 };
-        height.min(line * (10.0 + report.metric_count() as f32 * lines_per_row) + 24.0 * scale)
+        let lines_per_row = if inside >= line * 20.0 { 1.15 } else { 2.2 };
+        height.min(line * (5.0 + report.metric_count() as f32 * lines_per_row) + 24.0 * scale)
+    } else if view.training_category == 3 && view.body_widgets.iter().all(|w| matches!(w, view::PanelWidget::Action { .. })) && !view.body.is_empty() {
+        height.min(line * (4.0 + view.body.len() as f32 * 1.5) + 24.0 * scale)
     } else if view.mode == 0 && view.focus.is_none() && !view.values.is_empty()
         && view.body.is_empty() && (view.training_category <= 1 || view.values.len() == 1)
     {
         let rows: f32 = view.values.iter().map(|value|
             value_row_height(value, inside, scale) + 2.0 * scale).sum();
         let status = view.status.as_ref().map_or(0.0, |status| measure_text(status, inside).y + 4.0 * scale);
-        height.min(rows + line * 4.0 + status + 24.0 * scale)
+        let groups = view.values.iter().filter(|v| row_group(v.row).is_some()).count();
+        height.min(rows + line * (3.0 + groups as f32) + status + 24.0 * scale)
     } else { height };
+    let height = (height + line + 6.0 * scale).min(max_height);
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
             color(r, g, b, view.appearance.opacity as f32 / 100.0)
         }),
-        (ImGuiCol_Border, palette::muted()),
+        (ImGuiCol_Border, palette::action()),
         (ImGuiCol_Separator, color(palette::action().x, palette::action().y, palette::action().z, 0.28)),
         (ImGuiCol_Text, palette::text()),
         (ImGuiCol_ChildBg, color(0.0, 0.0, 0.0, 0.0)),
@@ -286,10 +313,9 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 /// The compact heading and navigation leave the controller-focused list room to scroll.
 unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
     let origin = ImVec2_c { x: igGetCursorPosX(), y: igGetCursorPosY() };
-    let area = igGetContentRegionAvail();
-    page_strip(view, scale);
-    let after_tabs = igGetCursorPosY();
+    let mut area = igGetContentRegionAvail();
     icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
+    let after_heading = igGetCursorPosY();
     igSeparator();
     if let Some(status) = &view.status {
         let icon = if view.training_category == MenuSelection::APPEARANCE_CATEGORY {
@@ -301,38 +327,34 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&Tel
     }
     let width = igGetContentRegionAvail().x.max(1.0);
     let line = igGetTextLineHeightWithSpacing();
-    let controls = if measure_text(view.controls_strip, f32::MAX).x <= width {
-        view.controls_strip
-    } else if view.command_cursor.is_some() { c"L + R3 OK   Left Back" }
-    else if view.editor_workspace { c"L + D-pad   R3 Actions" }
-    else if view.mode == 3 && view.focus.is_some_and(|focus| matches!(view.body_widgets.get(focus), Some(view::PanelWidget::Action { .. }))) {
-        c"L + Left/Right or R3"
-    } else if view.mode == 3 { c"L + R3 Actions" }
-    else { c"L+D-pad L+R3 L+ZL/ZR" };
-    let footer = if igGetContentRegionAvail().y >= line * 5.0 { line + 4.0 * scale } else { 0.0 };
     if let Some(summary) = &view.summary {
         if igGetContentRegionAvail().y >= line * 6.0 + measure_text(summary, width).y {
             section(summary, if view.editor_workspace { palette::warning() } else { palette::muted() });
         }
     }
+    let footer = line + 6.0 * scale;
+    area.y = (area.y - footer).max(1.0);
     let height = (igGetContentRegionAvail().y - footer - 2.0 * scale).max(1.0);
     let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
     if shown {
         draw_workspace(view, scale, dashboard);
     }
     igEndChild();
-    if footer > 0.0 {
-        igSeparator();
-        style::inline_text(controls, width, palette::muted());
+    igSeparator();
+    let preview = view.action_footer.iter().find(|text| measure_text(text, f32::MAX).x <= width)
+        .or_else(|| view.action_footer.last());
+    if let Some(text) = preview {
+        let tint = if view.command_cursor.is_some() { palette::action() } else { palette::muted() };
+        style::inline_text(text, width, tint);
     }
     if let Some(cursor) = view.command_cursor {
-        draw_commands(view, cursor, origin, area, after_tabs, scale);
+        draw_commands(view, cursor, origin, area, after_heading, scale);
     }
 }
 
 /// Last sibling of the workspace. Its own opaque draw list stays above all page children
 /// without taking focus from the game or relying on top-level window ordering.
-unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: ImVec2_c, after_tabs: f32, scale: f32) {
+unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: ImVec2_c, after_heading: f32, scale: f32) {
     let Some(heading) = &view.command_heading else { return };
     if cursor >= view.commands.len() { return; }
     let line = igGetTextLineHeightWithSpacing();
@@ -362,7 +384,7 @@ unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: 
     }
     let height = (header + rows + 2. * scale).ceil().min(area.y).max(1.);
     igSetCursorPosX(origin.x + (area.x - width).max(0.));
-    igSetCursorPosY(after_tabs.min(origin.y + area.y - height).max(origin.y));
+    igSetCursorPosY(after_heading.min(origin.y + area.y - height).max(origin.y));
     if begin_child(c"##actions_dropdown", ImVec2_c { x: width, y: height }, true) {
         let p = igGetCursorScreenPos();
         ImDrawList_AddRectFilled(igGetWindowDrawList(), p, ImVec2_c { x: p.x + width, y: p.y + height },
@@ -599,16 +621,16 @@ pub(super) fn message_tint(line: &CStr) -> ImVec4_c {
 fn row_group(row: kirby_assist_core::settings_menu::MenuRow) -> Option<&'static CStr> {
     use kirby_assist_core::settings_menu::MenuRow::*;
     match row {
-        Neutral => Some(c"Ledge reactions"),
+        Neutral => Some(c"Opponent options"),
         XSequence => Some(c"Face buttons"),
         DpadUp => Some(c"Directional pad"),
         L3Sequence => Some(c"Stick clicks"),
-        AutoReact => Some(c"Reactions and shield punishes"),
+        AutoReact => Some(c"Punish windows"),
         GrabDodge => Some(c"Defense"),
-        HeldLedge => Some(c"Ledge and spacing"),
-        AutoTech => Some(c"Damage and escape"),
-        ManualAssist => Some(c"Manual tools and movement"),
-        ComboAssist | AutoCounter | AutoReflect => Some(c"Fighter specific"),
+        HeldLedge => Some(c"Positioning"),
+        AutoTech => Some(c"Survival"),
+        ManualAssist => Some(c"Movement"),
+        ComboAssist => Some(c"Fighter specific"),
         _ => None,
     }
 }
@@ -625,43 +647,18 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             true,
         );
     if visible {
-        let wide = browsing && view.training_category == 2
-            && igGetContentRegionAvail().x >= igGetTextLineHeight() * 23.0;
-        for group in view.values.chunk_by(|previous, next| {
-            row_group(next.row).is_none() || row_group(previous.row) == row_group(next.row)
-        }) {
+        for value in view.values.iter().filter(|v| browsing || v.row == view.row) {
+            let row_start = igGetCursorScreenPos().y;
             if browsing {
-                if let Some(title) = row_group(group[0].row) {
-                    section(title, palette::muted());
+                if let Some(title) = row_group(value.row) {
+                    section(title, palette::value());
                 }
             }
-            igPushID_Int(group[0].row as i32);
-            let grid = wide && group.len() > 1 && igBeginTable(
-                c"##assist_group".as_ptr(), 2, ImGuiTableFlags_SizingStretchProp as _,
-                ImVec2_c { x: 0.0, y: 0.0 }, 0.0,
-            );
-            if grid {
-                for label in [c"Left", c"Right"] {
-                    igTableSetupColumn(label.as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1.0, 0);
-                }
-            }
-            for (index, value) in group.iter().enumerate().filter(|(_, v)| browsing || v.row == view.row) {
-                if grid {
-                    if index % 2 == 0 { igTableNextRow(0 as _, 0.0); }
-                    igTableNextColumn();
-                }
-                let selected = browsing && value.row == view.row && view.focus.is_none();
-                let row_start = igGetCursorScreenPos().y;
-                igPushID_Int(value.row as i32);
-                style::choice(
-                    &value.label, &value.value, value.enabled,
-                    false, selected, scale, palette::action(),
-                );
-                igPopID();
-                if selected { keep_focus_visible(row_start); }
-            }
-            if grid { igEndTable(); }
+            let selected = browsing && value.row == view.row && view.focus.is_none();
+            igPushID_Int(value.row as i32);
+            style::choice(&value.label, &value.value, value.enabled, false, selected, scale, palette::action());
             igPopID();
+            if selected { keep_focus_visible(row_start); }
         }
     }
     if browsing {
@@ -672,7 +669,7 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
 unsafe fn widget_inset(view: &Snapshot, index: usize, scale: f32) -> f32 {
     match view.body_widgets.get(index) {
         Some(view::PanelWidget::Action { .. }) => igGetTextLineHeightWithSpacing() * 0.9 + 6.0 * scale,
-        Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. }) => 0.0,
+        Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. } | view::PanelWidget::Meter { .. }) => 0.0,
         _ => 6.0 * scale,
     }
 }
@@ -721,6 +718,13 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
             push_style_spacing(ImGuiStyleVar_ItemSpacing as _, 2.0 * scale, size * 0.12);
         }
         for (index, line) in view.body.iter().enumerate() {
+            if view.training_category == MenuSelection::APPEARANCE_CATEGORY && !view.editor_workspace {
+                let group = match index {
+                    0 => Some(c"Theme and text"), 3 => Some(c"Panel size"), 5 => Some(c"Placement"),
+                    10 => Some(c"Surface"), 12 => Some(c"Reset"), _ => None,
+                };
+                if let Some(title) = group { section(title, palette::value()); }
+            }
             let focused = view.focus == Some(index);
             let row_start = igGetCursorScreenPos().y;
             igPushID_Int(index as i32);
@@ -731,7 +735,7 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
             let widget = view.body_widgets.get(index);
             let inset = widget_inset(view, index, scale);
             let width = (igGetContentRegionAvail().x - inset).max(1.0);
-            if !matches!(widget, Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. })) {
+            if !matches!(widget, Some(view::PanelWidget::Choice { .. } | view::PanelWidget::Field { .. } | view::PanelWidget::Meter { .. })) {
                 style::surface(body_row_height(view, index, width, scale), scale, palette::action(), focused);
             }
             if inset > 0.0 { igIndent(6.0 * scale); }
@@ -744,6 +748,9 @@ unsafe fn draw_recipe_body(view: &Snapshot, scale: f32, available: f32) {
                     view::PanelWidget::Choice { label, value } | view::PanelWidget::Field { label, value },
                 ) => {
                     style::choice(label, value, None, false, focused, scale, palette::action());
+                }
+                Some(view::PanelWidget::Meter { label, value, fraction }) => {
+                    style::meter(label, value, *fraction, focused, scale);
                 }
                 Some(view::PanelWidget::Action { label }) => {
                     style::button(label, focused, scale, palette::action());

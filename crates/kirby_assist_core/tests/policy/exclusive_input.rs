@@ -1,3 +1,4 @@
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use kirby_assist_core::assistance::controller::action_owner::{
     ActionOwnership, Intent, Owner, exclusive_output, safety_output,
 };
@@ -10,7 +11,7 @@ use kirby_assist_core::shared::native_input::{
 };
 use kirby_assist_core::assistance::survival::tech_input::TechOutput;
 
-const SEQUENCES: [Owner; 10] = [
+const SEQUENCES: [Owner; 9] = [
     Owner::Safety,
     Owner::GrabDodge,
     Owner::OptionRead,
@@ -20,7 +21,6 @@ const SEQUENCES: [Owner; 10] = [
     Owner::Ledge,
     Owner::AutoReact,
     Owner::OutOfShield,
-    Owner::Reflect,
 ];
 fn intent(owner: Owner) -> Intent {
     Intent {
@@ -275,13 +275,13 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let catalog = Catalog::parse(
-        "[bowser.neutral.exclusive]\nstart_delay=0\nactions=wait:2,input:a:0:0:2,wait:2\n",
+        &format!("[{FIXTURE_NAME}.neutral.exclusive]\nstart_delay=0\nactions=wait:2,input:a:0:0:2,wait:2\n"),
     )
     .unwrap();
     let sequence = catalog.entries()[0].sequence;
     let mut settings = AssistSettings {
         enabled: true,
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        fighter_kind: FIXTURE_KIND,
         ..Default::default()
     };
     settings.sequence_overrides[PresetSlot::Neutral as usize] = Some(sequence);
@@ -472,7 +472,7 @@ fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
 fn winning_report_suppresses_held_inputs_without_reserving_the_next_poll() {
     use kirby_assist_core::assistance::controller::action_owner::winning_output;
     let human = ButtonTrace { held: GAMEPLAY_BUTTONS, ..Default::default() };
-    for owner in SEQUENCES.into_iter().chain([Owner::Counter, Owner::Defense, Owner::Spacing, Owner::Turbo]) {
+    for owner in SEQUENCES.into_iter().chain([Owner::Defense, Owner::Spacing, Owner::Turbo]) {
         let mut overlay = ManualOverlay::default();
         for requested in [MAPPER_B, 0, 0] {
             let output = winning_output(Some(owner), owner == Owner::Turbo, ControllerOutput {
@@ -515,21 +515,21 @@ fn first_poll_recognizes_the_other_physical_source_of_a_held_action() {
 #[test]
 fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
     use kirby_assist_core::assistance::controller::action_owner::winning_output;
-    for (owner, button) in [(Owner::Counter, MAPPER_B), (Owner::Reflect, MAPPER_B), (Owner::Spacing, MAPPER_A)] {
-        let mut overlay = ManualOverlay::default();
-        let human = ButtonTrace { held: button, previous: button, ..Default::default() };
-        overlay.apply_for_owner(None, human, [0.; 2], 0, ControllerOutput::NONE);
-        assert!(overlay.needs_release(Some(owner), button));
-        assert!(!overlay.needs_release(Some(Owner::AutoReact), button));
-        for (requested, pressed, released) in [(0, 0, button), (button, button, 0), (button, 0, 0)] {
-            let output = winning_output(Some(owner), false, ControllerOutput {
-                requested, ..ControllerOutput::NONE
-            });
-            let report = overlay.apply_for_owner(Some(owner), human, [0.; 2], 0, output);
-            assert_eq!(report.buttons.pressed & button, pressed);
-            assert_eq!(report.buttons.released & button, released);
-            assert!(!overlay.needs_release(Some(owner), button));
-        }
+    let button = MAPPER_A;
+    let owner = Owner::Spacing;
+    let mut overlay = ManualOverlay::default();
+    let human = ButtonTrace { held: button, previous: button, ..Default::default() };
+    overlay.apply_for_owner(None, human, [0.; 2], 0, ControllerOutput::NONE);
+    assert!(overlay.needs_release(Some(owner), button));
+    assert!(!overlay.needs_release(Some(Owner::AutoReact), button));
+    for (requested, pressed, released) in [(0, 0, button), (button, button, 0), (button, 0, 0)] {
+        let output = winning_output(Some(owner), false, ControllerOutput {
+            requested, ..ControllerOutput::NONE
+        });
+        let report = overlay.apply_for_owner(Some(owner), human, [0.; 2], 0, output);
+        assert_eq!(report.buttons.pressed & button, pressed);
+        assert_eq!(report.buttons.released & button, released);
+        assert!(!overlay.needs_release(Some(owner), button));
     }
 }
 

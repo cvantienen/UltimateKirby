@@ -1834,7 +1834,11 @@ def test_viewer_live_latest_only_and_disconnect_interrupts_partial_read(tmp_path
             assert state['status'] == 'Live', state
             assert state['frames'] == 2 and state['row']['index'] == 1 and state['winner'] == 2
             assert 'row' not in viewer.perform(dict(operation='poll', after=2, **session))
-            viewer.perform(dict(operation='disconnect', **session))
+            saved = viewer.perform(dict(operation='disconnect', **session))
+            assert not saved['error']
+            assert (tmp_path / saved['filename']).read_bytes() == (
+                envelope(1) + envelope(2, 1, live_frame(), 7) + envelope(2, 2, live_frame(), 7)
+                + envelope(3, 3, b'\x02', 7))
             assert not worker.is_alive() and peer.recv(1) == b''
         finally:
             viewer.close()
@@ -1846,6 +1850,8 @@ def test_game_logger_partial_events_seek_and_validate(tmp_path):
     from types import SimpleNamespace
     from receive_telemetry import envelopes
     from workbench_telemetry import Telemetry
+    from receive_telemetry import decode_menu
+    assert decode_menu(struct.pack('<BBHi', 1, 6, 0, -1))['page'] == 'Diagnostics'
     menu = struct.pack('<BBHi', 1, 5, 0, -1)
     scene = struct.pack('<BBBBIII', 1, 255, 255, 9, 123, 6, 0x80000000)
     raw = envelope(1) + envelope(6, 1, menu) + envelope(5, 2, scene) + envelope(5, 3, bytes(16))
@@ -1866,7 +1872,7 @@ def test_game_logger_partial_events_seek_and_validate(tmp_path):
         viewer.close()
     for kind, payload in ((5, scene[:-1]), (5, scene + b'x'), (5, b'\x04' + scene[1:]),
                           (5, b'\x01\x02' + scene[2:]), (6, menu[:-1]), (6, menu + b'x'),
-                          (6, b'\x02' + menu[1:]), (6, b'\x01\x06' + menu[2:]),
+                          (6, b'\x02' + menu[1:]), (6, b'\x01\x07' + menu[2:]),
                           (6, menu[:2] + b'\x01' + menu[3:])):
         with pytest.raises(ValueError):
             list(envelopes(io.BytesIO(envelope(1) + envelope(kind, 1, payload))))
@@ -1900,7 +1906,7 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
 
             peer.sendall(envelope(1) + envelope(4, 1) + envelope(6, 2, struct.pack('<BBHi', 1, 0, 0, 6)))
             assert poll(2)['menu']['page'] == 'Ledge'
-            viewer.perform(dict(operation='record_start', **session))
+            assert poll(2)['recording']
             peer.sendall(envelope(5, 3, struct.pack('<BBBBIII', 2, 0, 1, 9, 123, 5, 4))
                          + envelope(2, 4, live_frame(), 7) + envelope(4, 5))
             live = poll(5)
@@ -1909,11 +1915,12 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             results = poll(7, after=1)
             assert results['row'] is None and results['menu'] is None
             assert results['events'][-1]['text'].startswith('Scene: Results')
-            saved = viewer.perform(dict(operation='record_stop', **session))
+            saved = viewer.perform(dict(operation='disconnect', **session))
+            assert not saved['recording'] and not saved['error']
             with viewer.perform(dict(operation='download', **session)) as file:
                 clip = file.read()
             assert clip == (tmp_path / saved['filename']).read_bytes()
-            assert [p.kind for p in envelopes(io.BytesIO(clip), full=True)] == [1, 6, 5, 2, 4, 3, 5]
+            assert [p.kind for p in envelopes(io.BytesIO(clip), full=True)] == [1, 4, 6, 5, 2, 4, 3, 5]
             first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(clip).decode()))
             frame = viewer.perform(dict(operation='seek', index=2, token=first['token']))
             assert frame['row']['fighters'] and frame['menu']['page'] == 'Ledge'
@@ -1921,3 +1928,55 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             assert result['winner'] == 2 and result['row'] is None
         finally:
             viewer.close()
+
+
+def test_peer_close_saves_original_packets_and_counts_only_same_match_gaps(tmp_path):
+    import base64
+    import socket
+    from types import SimpleNamespace
+    from workbench_telemetry import Telemetry
+
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=False)
+    peer, receiver = socket.socketpair()
+    wire = envelope(1) + b''.join(envelope(2, i, with_ticks(live_frame(), [tick]), 7)
+                                  for i, tick in enumerate([0xffffffff, 0, 5], 1))
+    with peer, receiver, patch('workbench_telemetry.require_direct_lan_route'), \
+            patch.object(socket, 'create_connection', return_value=receiver):
+        try:
+            session = viewer.perform(dict(operation='connect', host='192.168.1.10'))
+            peer.sendall(wire)
+            peer.shutdown(socket.SHUT_WR)
+            viewer.worker.join(2)
+            state = viewer.perform(dict(operation='poll', **session))
+            assert state['status'] == 'Closed' and not state['recording']
+            assert state['skipped_ticks'] == 4
+            recent = viewer.perform(dict(operation='poll', since=1, **session))['recent']
+            assert [item['row']['global_counter'] for item in recent] == [0, 5]
+            assert not viewer.perform(dict(operation='poll', since=3, **session))['recent']
+            assert (tmp_path / state['filename']).read_bytes() == wire
+            replay = viewer.perform(dict(operation='archive', offset=0, final=True,
+                                         content=base64.b64encode(wire).decode()))
+            assert replay['skipped_ticks'] == 4 and replay['frames'] == 3
+        finally:
+            viewer.close()
+
+
+def test_game_logger_bounded_windows_preserve_scene_transitions(tmp_path):
+    import base64
+    from types import SimpleNamespace
+    from workbench_telemetry import Telemetry
+
+    raw = envelope(1) + b''.join(envelope(6, i, struct.pack('<BBHi', 1, i % 7, 0, -1))
+                                 for i in range(1, 32))
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=True)
+    try:
+        first = viewer.perform(dict(operation='archive', offset=0, final=True, window=True,
+                                    content=base64.b64encode(raw).decode()))
+        assert [sample['index'] for sample in first['neighbors']] == list(range(1, 13))
+        middle = viewer.perform(dict(operation='seek', token=first['token'], window=True, index=15))
+        assert [sample['index'] for sample in middle['neighbors']] == [i for i in range(8, 28) if i != 15]
+        assert all(not sample['is_frame'] and sample['row'] is None for sample in middle['neighbors'])
+        assert middle['menu']['page'] == 'Assists'
+        assert middle['neighbors'][7]['menu']['page'] == 'Fighter'
+    finally:
+        viewer.close()

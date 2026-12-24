@@ -72,10 +72,6 @@ unsafe fn poll_scene_menu() {
     {
         return;
     }
-    let Some(hid) = selected_hid_buttons() else {
-        return;
-    };
-    let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
     // Reserve the assistance mapper through maintenance and menu publication.
     // Checking their flags alone leaves a gap while the worker waits for STATE.
     let Some(_mapping) = super::super::controller::CallbackGuard::acquire(
@@ -95,6 +91,8 @@ unsafe fn poll_scene_menu() {
         return;
     }
     drop(last);
+    let Some(hid) = selected_hid_buttons() else { return };
+    let physical = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
     let scene = super::scene_sample(now);
     let training = scene.is_some_and(|sample| sample.training);
     let ready = scene.and_then(|sample| sample.ready);
@@ -145,8 +143,8 @@ static BATTLE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static BATTLE_HUD: view::BattleHud = view::BattleHud::new();
 
 pub(super) fn publish_battle_hud(selection: &MenuSelection) {
-    if let Some(config) = super::super::CONFIG.get() {
-        publish_hud(selection, config.player_index);
+    if super::super::CONFIG.get().is_some() {
+        publish_hud(selection, super::super::master_switch::player());
     } else {
         BATTLE_HUD.clear();
     }
@@ -350,13 +348,14 @@ pub(super) fn install() {
                 std::thread::sleep(Duration::from_millis(16));
                 reclaim_retired_views();
                 finish_deferred_clear();
+                crate::live::live_editor::poll();
                 diagnostics::refresh_telemetry_report();
                 unsafe {
                     poll_scene_menu();
                     let visible=MENU_VISIBLE.load(Ordering::Acquire) && super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
                     let page=VIEW.try_lock().ok().and_then(|v|v.as_ref().map(|s|s.training_category)).unwrap_or(255);
                     let state=(visible,if visible {page}else{255},REQUESTED_FIGHTER.load(Ordering::Acquire).max(-1));
-                    let _:Option<()>=crate::game_reader::call(crate::api::OVERLAY,&state);
+                    let _:Option<()>=crate::reader_client::call(crate::api::OVERLAY,&state);
                 }
             }
         });

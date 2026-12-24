@@ -1,4 +1,4 @@
-//! Ordinary grab defense uses live contact when available and forecasts startup from move data.
+//! Ordinary grab defense requires a measured catch volume and defender body.
 use crate::shared::observations::projectile_geometry;
 use crate::config::fighter as fighter_tuning;
 use crate::fighters::native_states::{self as states, situation};
@@ -84,8 +84,8 @@ fn dodge_output(delivered: bool) -> ControllerOutput {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum GrabForecast {
-    #[default]
     Estimate,
+    #[default]
     NoContact,
     Contact(f32),
 }
@@ -116,42 +116,19 @@ pub struct Target {
 
 pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
-/// Startup charts use floor-relative heights. Use the measured body center on X
-/// and keep live capsule contacts independent of the fallback tuning.
+/// Discard legacy startup estimates without invalidating measured contacts.
 pub fn startup_geometry(
     targets: &mut GrabTargets,
-    position: &mut [f32; 2],
-    body: impl FnOnce() -> projectile_geometry::Body,
-    shape: impl FnOnce() -> Option<[f32; 2]>,
+    _position: &mut [f32; 2],
+    _body: impl FnOnce() -> projectile_geometry::Body,
+    _shape: impl FnOnce() -> Option<[f32; 2]>,
 ) -> [f32; 2] {
-    use crate::shared::observations::projectile_geometry::Body;
-    if !targets.iter().flatten().any(|t| t.forecast == GrabForecast::Estimate) {
-        return [0.; 2];
-    }
-    let center = match body() {
-        Body::Measured(bounds) => Some(bounds.origin[0]),
-        Body::Unsupported => Some(position[0]),
-        Body::Inactive | Body::Unknown => None,
-    };
-    if let Some(x) = center.filter(|x| x.is_finite()) {
-        if let Some(shape) = shape() {
-            position[0] = x;
-            return shape;
-        }
-    }
     for target in targets.iter_mut().flatten() {
         if target.forecast == GrabForecast::Estimate {
             target.forecast = GrabForecast::NoContact;
         }
     }
     [0.; 2]
-}
-
-#[derive(Clone, Copy)]
-struct ThreatWindow {
-    lookahead: f32,
-    padding: f32,
-    height: f32,
 }
 
 fn is_grab_target(target: Target) -> bool {
@@ -167,7 +144,7 @@ fn track_grabs(
     targets: &[Option<Target>],
     context: Context,
     request_ready: bool,
-    window: ThreatWindow,
+    lookahead: f32,
 ) -> (Tracks, Option<(u32, f32)>) {
     let mut tracks = [None; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
     let mut threat: Option<(u32, f32)> = None;
@@ -183,7 +160,7 @@ fn track_grabs(
         if track.used || !request_ready {
             continue;
         }
-        let Some(contact) = contact_with_shape(context, target, window.lookahead, window.padding, window.height)
+        let Some(contact) = contact_with_lookahead(context, target, lookahead)
         else { continue };
         if threat.is_none_or(|(id, earliest)| (contact, target.id) < (earliest, id)) {
             threat = Some((target.id, contact));
@@ -209,12 +186,12 @@ pub fn contact_with_lookahead(context: Context, target: Target, lookahead: f32) 
         context,
         target,
         lookahead,
-        fighter_tuning::DEFAULT_GRAB_DODGE_PADDING,
-        fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
+        0.,
+        0.,
     )
 }
 pub fn contact_with_shape(
-    context: Context, target: Target, lookahead: f32, padding: f32, height: f32,
+    _context: Context, target: Target, lookahead: f32, _padding: f32, _height: f32,
 ) -> Option<f32> {
     if !valid_lookahead(lookahead)
         || !is_grab_target(target)
@@ -236,101 +213,9 @@ pub fn contact_with_shape(
     }
     let last = (f32::from(target.last) + 1.0 - target.frame) / target.rate;
     match target.forecast {
-        GrabForecast::Contact(time) => {
-            return ((0.0..=lookahead).contains(&time) && time < last).then_some(time)
-        }
-        GrabForecast::NoContact => return None,
-        GrabForecast::Estimate => {}
+        GrabForecast::Contact(time) if (0.0..=lookahead).contains(&time) && time < last => Some(time),
+        _ => None,
     }
-    // Authored reach is bounded before native scaling. The interval checks
-    // below reject nonfinite relative positions and velocities, including overflow.
-    if !(0.0..=fighter_tuning::MAX_GRAB_DODGE_PADDING).contains(&padding)
-        || !(0.0..=fighter_tuning::MAX_GRAB_DODGE_HEIGHT).contains(&height)
-        || !target.facing.is_finite() || target.facing.abs() < 0.5
-        || !(0.01..=600.0).contains(&target.reach)
-    {
-        return None;
-    }
-    let first = ((f32::from(target.first) - target.frame) / target.rate).max(0.0);
-    if first > lookahead || last <= 0.0 {
-        return None;
-    }
-    // Intersect the active-time interval with both relative-motion slabs.
-    // Sampling every half frame can step over a fast/short-lived contact.
-    // Two fixed axis checks replace up to 17 sampled position checks.
-    let mut interval = [first, last.min(lookahead)];
-    let facing = target.facing.signum();
-    let relative = [(context.position[0] - target.position[0]) * facing, context.position[1] - target.position[1]];
-    let velocity = [(context.velocity[0] - target.velocity[0]) * facing, context.velocity[1] - target.velocity[1]];
-    interval = clip_axis(interval, relative[0], velocity[0], -padding, target.reach + padding)?;
-    interval = clip_axis(interval, relative[1], velocity[1], -height, height)?;
-    // The catalog supplies reach, not native catch/hurtbox geometry. Round
-    // the padded root/reach corners instead of treating every slab corner as
-    // contact; this remains a conservative, root-space capsule estimate.
-    let contact = capsule_contact(interval, relative, velocity, target.reach, padding, height)?;
-    (contact < last).then_some(contact)
-}
-
-/// Intersect the active window with the time spent inside one spatial interval.
-fn clip_axis([start, end]: [f32; 2], position: f32, speed: f32, low: f32, high: f32) -> Option<[f32; 2]> {
-    if !position.is_finite() || !speed.is_finite() { return None; }
-    if speed == 0. {
-        return (low..=high).contains(&position).then_some([start, end]);
-    }
-    let a = (low - position) / speed;
-    let b = (high - position) / speed;
-    let enter = start.max(a.min(b));
-    let leave = end.min(a.max(b));
-    (enter <= leave).then_some([enter, leave])
-}
-
-fn capsule_contact(
-    interval: [f32; 2],
-    position: [f32; 2],
-    velocity: [f32; 2],
-    reach: f32,
-    padding: f32,
-    height: f32,
-) -> Option<f32> {
-    // Degenerate user-authored shapes retain their exact slab semantics.
-    if padding == 0.0 || height == 0.0 {
-        return Some(interval[0]);
-    }
-    let mut earliest = None;
-    for (low, high, center) in
-        [(0.0, reach, None), (-padding, 0.0, Some(0.0)), (reach, reach + padding, Some(reach))]
-    {
-        let Some(mut time) = clip_axis(interval, position[0], velocity[0], low, high) else { continue };
-        if let Some(center) = center {
-            let x = f64::from(position[0] - center) / f64::from(padding);
-            let y = f64::from(position[1]) / f64::from(height);
-            let vx = f64::from(velocity[0]) / f64::from(padding);
-            let vy = f64::from(velocity[1]) / f64::from(height);
-            let a = vx * vx + vy * vy;
-            let b = 2.0 * (x * vx + y * vy);
-            let c = x * x + y * y - 1.0;
-            if a == 0.0 {
-                if c > 0.0 {
-                    continue;
-                }
-            } else {
-                let discriminant = b * b - 4.0 * a * c;
-                if discriminant < 0.0 {
-                    continue;
-                }
-                let root = discriminant.sqrt();
-                time[0] = time[0].max(((-b - root) / (2.0 * a)) as f32);
-                time[1] = time[1].min(((-b + root) / (2.0 * a)) as f32);
-                if time[0] > time[1] {
-                    continue;
-                }
-            }
-        }
-        if earliest.is_none_or(|previous| time[0] < previous) {
-            earliest = Some(time[0]);
-        }
-    }
-    earliest
 }
 
 /// Owns the defensive dodge and configured punish proposal without merging their lifecycles.
@@ -623,8 +508,8 @@ impl SpotDodge {
             context,
             targets,
             lookahead,
-            fighter_tuning::DEFAULT_GRAB_DODGE_PADDING,
-            fighter_tuning::DEFAULT_GRAB_DODGE_HEIGHT,
+            0.,
+            0.,
         )
     }
     /// Rank current grab contacts and advance only the selected attempt.
@@ -634,8 +519,8 @@ impl SpotDodge {
         context: Context,
         targets: [Option<Target>; N],
         lookahead: f32,
-        padding: f32,
-        height: f32,
+        _padding: f32,
+        _height: f32,
     ) -> ControllerOutput {
         if self.object != Some(context.object) {
             *self = Self::default();
@@ -682,7 +567,7 @@ impl SpotDodge {
             &targets,
             context,
             request_ready,
-            ThreatWindow { lookahead, padding, height },
+            lookahead,
         );
         self.tracks = tracks;
         if context.status == ESCAPE && context.situation == situation::GROUND {

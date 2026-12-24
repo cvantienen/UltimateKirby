@@ -1,7 +1,7 @@
 use super::*;
 use crate::sequence_config::{persist, Catalog};
 #[test]
-fn spacing_settings_round_trip_and_display_in_their_own_units() {
+fn spacing_attack_choices_round_trip_and_display() {
     let mut tuning = Tuning::default();
     tuning.set("auto_spacing_poke", "2").unwrap();
     tuning.set("auto_spacing_aerial", "1").unwrap();
@@ -9,7 +9,6 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
         ("auto_spacing_aerial", "1.5")] {
         assert!(Tuning::default().set(key, invalid).is_err());
     }
-    tuning.set("auto_spacing_engagement_height", "7.5").unwrap();
     let saved = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::KIRBY, tuning).unwrap();
     let catalog = Catalog::parse(&saved).unwrap();
     let loaded = catalog.tuning[&crate::fighters::fighter_kinds::KIRBY];
@@ -17,34 +16,23 @@ fn spacing_settings_round_trip_and_display_in_their_own_units() {
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::KIRBY);
     assert_eq!(config.poke, 2);
     assert_eq!(config.aerial, 1);
-    assert_eq!(config.engagement_height, 7.5);
-    for invalid in ["-0.01", "150.01", "NaN", "inf"] {
-        assert!(Tuning::default().set("auto_spacing_engagement_range", invalid).is_err());
-    }
-    for invalid in ["-0.01", "100.01", "NaN", "inf"] {
-        assert!(Tuning::default().set("auto_spacing_engagement_height", invalid).is_err());
-    }
     let p = crate::fighters::fighter_profiles::presets::MenuPresets::default();
     let mut menu = crate::settings_menu::MenuSelection::new(&p);
     menu.tuning = loaded;
     menu.set_training_category(3);
-    menu.tuning_row = COUNT + crate::settings_menu::MenuSelection::tuning_section_index(AUTO_SPACING_ENGAGEMENT_HEIGHT);
+    menu.tuning_row = COUNT + crate::settings_menu::MenuSelection::tuning_section_index(AUTO_SPACING_POKE);
     menu.menu_hidden = false;
     menu.input(crate::shared::native_input::MAPPER_L, &p);
     menu.input(crate::shared::native_input::MAPPER_L | crate::settings_menu::MENU_STICK_CLICK, &p);
     menu.input(crate::shared::native_input::MAPPER_L, &p);
     let panel = menu.recipe_panel(&p);
-    assert!(panel.rows.iter().any(|row| matches!(&row.widget,
-        crate::settings_menu::PanelWidget::Choice { label, value }
-        if label == "Est. cross-axis coverage" && value == "7.5 units *"
-    )));
     let body = panel.body.join("\n");
     assert!(body.contains("Spacing: ground attack: Down tilt"), "{body}");
     assert!(body.contains("Spacing: air attack: Fair / Bair"), "{body}");
     assert!(!body.contains("Spacing: legacy ground retreat"), "{body}");
     assert!(!body.contains("Spacing: max air retreat stick"));
     assert!(!body.contains("Spacing: retreat forecast"));
-    assert!(body.contains("Spacing: estimated cross-axis coverage (units): 7.5"), "{body}");
+    assert!(!body.contains("cross-axis coverage"), "{body}");
 }
 
 /// Startup-loaded per-fighter tuning overrides.
@@ -52,10 +40,9 @@ const SOURCE: &str = "# keep recipes\n[kirby.neutral.nair]\nstart_delay=0\nactio
 #[test]
 fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_engagement_range", "28").unwrap();
-    tuning.set("grab_range", "14.5").unwrap();
+    tuning.set("auto_spacing_poke", "2").unwrap();
+    tuning.set("grab_dodge_lookahead", "3.5").unwrap();
     tuning.set("auto_di_default", "true").unwrap();
-    tuning.set("counter_aim_after_activation", "true").unwrap();
     let output = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     assert!(output.starts_with(SOURCE));
     let catalog = Catalog::parse(&output).unwrap();
@@ -94,7 +81,7 @@ fn invalid_settings_reject_before_loading() {
     for text in [
         "walk_strength=NaN",
         "walk_strength=0.9",
-        "grab_range=-1",
+        "grab_dodge_lookahead=-1",
         "unknown=4",
         "manual_spacing=1",
         "walk_strength=0.2\nwalk_strength=0.3",
@@ -116,12 +103,13 @@ fn removed_spacing_settings_are_rejected() {
 #[test]
 fn active_auto_spacing_overrides_roundtrip_independently() {
     let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_engagement_range", "23.5").unwrap();
+    tuning.set("auto_spacing_aerial", "1").unwrap();
     let output = persist::update_tuning(SOURCE, crate::fighters::fighter_kinds::YOSHI, tuning).unwrap();
     let loaded = Catalog::parse(&output).unwrap().tuning[&crate::fighters::fighter_kinds::YOSHI];
     assert_eq!(loaded, tuning);
     let config = loaded.auto_spacing(crate::fighters::fighter_kinds::YOSHI);
-    assert_eq!(config.engagement_range, 23.5);
+    assert_eq!(config.aerial, 1);
+    assert_eq!(loaded.0[AUTO_SPACING_POKE], None);
 }
 #[test]
 fn auto_spacing_rejects_invalid_fields() {
@@ -160,29 +148,16 @@ fn auto_spacing_defaults_resolve_by_fighter_and_match_menu() {
             fighter_kind: kind,
             ..AssistSettings::default()
         });
-        assert_eq!(config.engagement_height, menu[AUTO_SPACING_ENGAGEMENT_HEIGHT]);
-        assert_eq!(config.engagement_height, 12.);
-        assert_eq!(config.engagement_range, 20.);
-        assert!(Tuning::visible(kind, AUTO_SPACING_ENGAGEMENT_HEIGHT));
+        assert_eq!(config.fighter_kind, kind);
+        assert_eq!(config.poke as f32, menu[AUTO_SPACING_POKE]);
+        assert_eq!(config.aerial as f32, menu[AUTO_SPACING_AERIAL]);
     }
 }
 #[test]
 fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_available() {
-    use crate::config::button_bindings::Mode;
     use crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT;
     for kind in -1..=PLAYABLE_KIND_COUNT {
-        for index in [CROUCH_RANGE, CROUCH_HEIGHT] {
-            assert_eq!(Tuning::visible(kind, index), Mode::IdleCrouch.supports(kind));
-        }
-        for index in COUNTER_STARTUP..=COUNTER_MARGIN {
-            assert_eq!(Tuning::visible(kind, index), crate::fighters::lucina::supports(kind));
-        }
-        assert_eq!(Tuning::visible(kind, COUNTER_AIM_AFTER_ACTIVATION),
-            crate::fighters::lucina::supports(kind));
-        for index in REFLECT_DEFAULT..=REFLECT_MARGIN {
-            assert_eq!(Tuning::visible(kind, index), crate::fighters::game_and_watch::supports(kind));
-        }
-        for index in [GRAB_RANGE, SHIELD_FORECAST, TECH_HALF_WIDTH,
+        for index in [GRAB_DODGE_LOOKAHEAD, SHIELD_FORECAST,
             AUTO_SPACING_POKE, AUTO_SPACING_AERIAL] {
             assert!(Tuning::visible(kind, index));
         }
@@ -190,13 +165,19 @@ fn fighter_local_tuning_follows_verified_adapters_and_shared_policies_remain_ava
 }
 
 #[test]
-fn applied_values_change_grab_range_without_changing_recipe_inputs() {
-    let base = AssistSettings::default();
-    let mut tuning = Tuning::default();
-    tuning.set("grab_range", "14.5").unwrap();
-    let settings = tuning.apply(base);
-    assert_eq!(settings.fighter.grab.standing_range, 14.5);
-    assert_eq!(settings.sequence_overrides, base.sequence_overrides);
+fn retired_geometry_and_startup_overrides_are_rejected_in_both_formats() {
+    for key in [
+        "grab_range", "auto_grab_close_range", "shield_body_half_width", "shield_body_height",
+        "shield_body_half_depth", "tech_half_width", "tech_floor_origin", "tech_ceiling_padding",
+        "tech_wall_low", "tech_wall_mid", "tech_wall_high", "grab_dodge_padding", "grab_dodge_height",
+        "auto_spacing_engagement_range", "auto_spacing_engagement_height", "crouch_range",
+        "crouch_height", "counter_margin", "counter_aim_after_activation", "reflect_default", "reflect_margin", "counter_startup", "reflect_startup",
+    ] {
+        let source = format!("[kirby.settings]\n{key}=4\n");
+        assert!(Tuning::default().set(key, "4").is_err(), "{key}");
+        assert!(Catalog::parse(&source).is_err(), "{key}");
+        assert!(Catalog::parse_toml(&source).is_err(), "{key}");
+    }
 }
 
 #[test]
@@ -214,8 +195,7 @@ fn every_tuning_row_has_unique_metadata_and_round_trips_at_its_limits() {
             let value = if upper { hi } else { lo };
             let text = if Tuning::is_bool(i) { upper.to_string() } else { value.to_string() };
             tuning.set(key, &text).unwrap();
-            let reset = Tuning::body_dimension(i) && value == 0.;
-            assert_eq!(tuning.0[i], (!reset).then_some(value), "{key}");
+            assert_eq!(tuning.0[i], Some(value), "{key}");
             for bad in [lo - step, hi + step, f32::NAN, f32::INFINITY] {
                 assert!(Tuning::default().set(key, &bad.to_string()).is_err(), "{key}");
             }
@@ -235,7 +215,7 @@ fn invalid_in_memory_overrides_cannot_be_saved_in_either_format() {
         (AUTO_DI_DEFAULT, 0.5),
         (AUTO_SPACING_AERIAL, 1.5),
         (GRAB_DODGE_LOOKAHEAD, 9.),
-        (TECH_HALF_WIDTH, f32::NAN),
+        (SHIELD_FORECAST, f32::NAN),
     ] {
         let mut tuning = Tuning::default();
         tuning.0[index] = Some(value);

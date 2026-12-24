@@ -1,12 +1,12 @@
 //! Ledge ownership, literal shield timing, and first-legal-frame shield grabs.
-use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use crate::support::FIXTURE_KIND;
 use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::{
     ControllerOutput, GameplayContext, ObservedOpponent as Target, Opponent,
 };
-use kirby_assist_core::sequence_config::{Catalog, Sequence};
+use kirby_assist_core::sequence_config::Sequence;
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 fn c(status: i32, frame: f32) -> GameplayContext {
@@ -15,7 +15,7 @@ fn c(status: i32, frame: f32) -> GameplayContext {
 fn own(context: GameplayContext) -> Context {
     Context {
         object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kind: FIXTURE_KIND,
         status: context.status,
         motion: context.motion_kind,
         frame: context.motion_frame,
@@ -46,21 +46,15 @@ fn enemy(status: i32, x: f32, frame: f32) -> Opponent {
     }
 }
 use crate::support;
-use support::bowser_settings as settings;
+use support::fixture_settings as settings;
 fn recipe(event: &str, actions: &str) -> Sequence {
-    Catalog::parse(&format!(
-        "[bowser.auto_react.test]\nstart_delay=0\nreaction={event}:35:24\nactions={actions}\n"
-    ))
-    .unwrap()
-    .entries()[0]
-        .sequence
+    support::auto_recipe(event, 35., 24., actions)
 }
 fn sample(
     tool: &mut OutOfShield,
     context: GameplayContext,
     ts: [Option<Target>; 8],
     shielded: bool,
-    _grab: &Sequence,
     shield: &Sequence,
 ) -> ControllerOutput {
     tool.sample_automatic_configured(
@@ -88,23 +82,14 @@ fn shield() -> ControllerOutput {
     }
 }
 #[test]
-fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
-    let catalog = Catalog::parse_toml(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/fighters/bowser.toml"
-    ))
-    .unwrap();
-    assert!(catalog.find(15, PresetSlot::AutoReact, "auto_grab").is_none());
-    let grab = &recipe("auto_shield_grab", "drift:opponent:1:69,input:r:0:0:4");
-    let shield = &catalog
-        .find(15, PresetSlot::AutoReact, "auto_shield_grab")
-        .unwrap();
+fn shield_chase_recipe_cannot_start_unshielded_or_retain_drift_after_catch() {
+    let shield = &recipe("auto_shield_grab", "drift:opponent:1:69,input:r:0:0:4");
     let mut tool = OutOfShield::new();
     let out = sample(
         &mut tool,
         c(0, 0.),
         targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
         false,
-        grab,
         shield,
     );
     assert_eq!(out, ControllerOutput::default());
@@ -122,7 +107,6 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
                 frame as f32,
             ),
             false,
-            grab,
             shield,
         );
         assert_eq!(
@@ -137,7 +121,6 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
         c(0, 0.),
         targets(kirby_assist_core::fighters::native_states::GUARD, 30., 0.),
         false,
-        grab,
         shield,
     );
     assert_eq!(out.requested, 0);
@@ -147,7 +130,6 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
         c(3, 1.),
         targets(kirby_assist_core::fighters::native_states::GUARD, 30., 1.),
         false,
-        grab,
         shield,
     );
     assert_eq!(
@@ -157,7 +139,6 @@ fn saved_bowser_chase_grab_cannot_restore_retired_unshielded_runs() {
 }
 #[test]
 fn a_fresh_shield_grab_is_sent_on_its_first_legal_observation_without_dropping_guard() {
-    let grab = recipe("auto_shield_grab", "input:r:0:0:4");
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     for status in [
         kirby_assist_core::fighters::native_states::GUARD_ON,
@@ -175,7 +156,6 @@ fn a_fresh_shield_grab_is_sent_on_its_first_legal_observation_without_dropping_g
                 c(status, 0.),
                 targets(enemy_status, 10., 0.),
                 true,
-                &grab,
                 &shield,
             );
             assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -186,7 +166,6 @@ fn a_fresh_shield_grab_is_sent_on_its_first_legal_observation_without_dropping_g
 }
 #[test]
 fn shield_entry_starts_without_inheriting_an_obsolete_unshielded_grab_plan() {
-    let grab = recipe("auto_shield_grab", "wait:10,input:r:0:0:4");
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     let mut tool = OutOfShield::new();
     assert_eq!(
@@ -195,7 +174,6 @@ fn shield_entry_starts_without_inheriting_an_obsolete_unshielded_grab_plan() {
             c(0, 0.),
             targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
             false,
-            &grab,
             &shield
         )
         .requested,
@@ -206,7 +184,6 @@ fn shield_entry_starts_without_inheriting_an_obsolete_unshielded_grab_plan() {
         c(kirby_assist_core::fighters::native_states::GUARD, 1.),
         targets(0, 10., 1.),
         true,
-        &grab,
         &shield,
     );
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -214,7 +191,6 @@ fn shield_entry_starts_without_inheriting_an_obsolete_unshielded_grab_plan() {
 }
 #[test]
 fn an_undelivered_custom_grab_cannot_chase_a_lost_unshielded_or_rear_target() {
-    let grab = recipe("auto_shield_grab", "wait:10,input:r:0:0:4");
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     for (status, x) in [
         (0, 10.),
@@ -227,7 +203,6 @@ fn an_undelivered_custom_grab_cannot_chase_a_lost_unshielded_or_rear_target() {
             c(0, 0.),
             targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
             false,
-            &grab,
             &shield,
         );
         assert_eq!(
@@ -236,7 +211,6 @@ fn an_undelivered_custom_grab_cannot_chase_a_lost_unshielded_or_rear_target() {
                 c(0, 1.),
                 targets(status, x, 1.),
                 false,
-                &grab,
                 &shield
             ),
             ControllerOutput::default()
@@ -391,7 +365,6 @@ fn static_shield_receipts_expire_from_already_observed_enemy_progress_without_an
     }
     h.observe_enemy_progress(context, Some(enemy(0x27, 10., 24.)));
     assert!(!h.pending());
-    let grab = recipe("auto_shield_grab", "input:r:0:0:4");
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     let mut tool = OutOfShield::new();
     let out = sample(
@@ -399,7 +372,6 @@ fn static_shield_receipts_expire_from_already_observed_enemy_progress_without_an
         context,
         targets(0x27, 10., 24.),
         true,
-        &grab,
         &shield,
     );
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -490,7 +462,6 @@ fn a_new_ledge_grab_requires_the_prior_receipt_to_end_and_a_new_input_edge() {
 
 #[test]
 fn unshielded_custom_grab_is_inert_while_native_shield_grab_remains_neutral() {
-    let grab = recipe("auto_shield_grab", "wait:10,input:r:0:0:4");
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     let mut tool = OutOfShield::new();
     assert_eq!(
@@ -499,7 +470,6 @@ fn unshielded_custom_grab_is_inert_while_native_shield_grab_remains_neutral() {
             c(0, 0.),
             targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
             false,
-            &grab,
             &shield
         ),
         Default::default()
@@ -510,7 +480,6 @@ fn unshielded_custom_grab_is_inert_while_native_shield_grab_remains_neutral() {
         c(kirby_assist_core::fighters::native_states::GUARD, 1.),
         targets(0, 10., 1.),
         true,
-        &grab,
         &shield,
     );
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);

@@ -173,8 +173,40 @@ pub(super) mod master_switch {
     use super::*;
     use kirby_assist_core::runtime::runtime_toggle::RuntimeToggle;
 
-    pub(in crate::live) unsafe fn selected_hid_buttons() -> Option<u64> {
-        game::selected_hid_buttons(CONFIG.get()?.player_index)
+    use std::sync::atomic::AtomicU8;
+    static PLAYER: AtomicU8 = AtomicU8::new(0);
+    static REQUEST: AtomicU8 = AtomicU8::new(8);
+    pub(in crate::live) static CONNECTED: AtomicU8 = AtomicU8::new(0);
+
+    pub(in crate::live) fn player() -> u32 {
+        PLAYER.load(Ordering::Acquire).into()
+    }
+
+    pub(in crate::live) fn request(player: u8) {
+        REQUEST.store(player, Ordering::Release);
+    }
+
+    pub(in crate::live) fn selected_hid_buttons() -> Option<u64> {
+        game::selected_hid_buttons(player())
+    }
+
+    fn can_switch() -> bool {
+        RUNTIME_ENABLED.load(Ordering::Acquire) && !TRAINING_MODAL_HANDOFF.load(Ordering::Acquire)
+            && !TRAINING_PASSTHROUGH.load(Ordering::Acquire)
+    }
+
+    fn switch_player(next: u8) -> bool {
+        let Some(_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else { return false };
+        if !can_switch() { return false; }
+        let Ok(mut state) = STATE.try_lock() else { return false };
+        if game::call::<_, ()>(crate::api::SELECT_PLAYER, &u32::from(next)).is_none() { return false; }
+        LOCAL_PARTICIPANT.store(false, Ordering::Release);
+        PENDING_RESET.store(0, Ordering::Release);
+        attack_sources::clear();
+        reset_state(&mut state, false);
+        PLAYER.store(next, Ordering::Release);
+        state.presentation.settings_menu.get_or_insert_with(settings_menu::SettingsMenu::default).request_open();
+        true
     }
 
     pub(in crate::live) fn install() {
@@ -185,31 +217,52 @@ pub(super) mod master_switch {
                 let clock = Instant::now();
                 let mut gesture = RuntimeToggle::new();
                 let mut pending = None;
+                let mut minus = kirby_assist_core::shared::native_input::ControllerSelector::default();
                 loop {
                     std::thread::sleep(Duration::from_millis(16));
-                    unsafe {
-                        MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
-                        let elapsed = clock.elapsed();
-                        // Scene ownership is published by native callbacks, never
-                        // read through the fighter manager on this HID worker.
-                        let buttons = selected_hid_buttons();
-                        if let Some(buttons) = buttons {
-                            let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
-                            let blocked = kirby_assist_core::runtime::runtime_toggle::toggle_blocked(
-                                enabled,
-                                MASTER_IN_MATCH.load(Ordering::Acquire),
-                            );
-                            if gesture.sample(buttons, blocked, elapsed) {
-                                pending = Some(!enabled);
-                            }
-                        } else {
+                    MASTER_PULSE_REQUESTED.store(true, Ordering::Relaxed);
+                    let elapsed = clock.elapsed();
+                    // Scene ownership is published by native callbacks, never
+                    // read through the fighter manager on this HID worker.
+                    let Some(pads) = game::call::<_, [Option<u64>; 8]>(crate::api::CONTROLLERS, &()) else {
+                        gesture.disarm();
+                        pending = None;
+                        continue;
+                    };
+                    let active = player() as usize;
+                    let (connected, claim) = minus.sample(&pads, active);
+                    CONNECTED.store(connected, Ordering::Release);
+                    if let Some(next) = claim.filter(|_| can_switch()) {
+                        request(next);
+                    }
+                    let next = REQUEST.swap(8, Ordering::AcqRel);
+                    if next < 8 && next as usize != active && pads[next as usize].is_some() {
+                        if switch_player(next) {
                             gesture.disarm();
                             pending = None;
+                            continue;
                         }
-                        if let Some(enabled) = pending {
-                            if super::set_runtime_enabled(enabled) {
-                                pending = None;
-                            }
+                        if can_switch() {
+                            let _ = REQUEST.compare_exchange(8, next, Ordering::AcqRel, Ordering::Relaxed);
+                        }
+                    }
+                    let buttons = pads[active];
+                    if let Some(buttons) = buttons {
+                        let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
+                        let blocked = kirby_assist_core::runtime::runtime_toggle::toggle_blocked(
+                            enabled,
+                            MASTER_IN_MATCH.load(Ordering::Acquire),
+                        );
+                        if gesture.sample(buttons, blocked, elapsed) {
+                            pending = Some(!enabled);
+                        }
+                    } else {
+                        gesture.disarm();
+                        pending = None;
+                    }
+                    if let Some(enabled) = pending {
+                        if super::set_runtime_enabled(enabled) {
+                            pending = None;
                         }
                     }
                 }

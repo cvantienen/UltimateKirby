@@ -243,17 +243,6 @@ fn can_be_vulnerable(enemy: Opponent) -> bool {
     enemy.vulnerable || enemy.vulnerable_in.is_some_and(|frames| frames > 0.)
 }
 
-/// A configured reaction window may be taller than the grab itself.
-fn grab_reaches_offset(shield: Context, context: GameplayContext, enemy: Opponent, offset: [f32; 2]) -> bool {
-    offset[0] * shield.facing > 0.
-        && crate::fighters::kirby::standing_grab_reaches(
-            shield.kind,
-            enemy.situation,
-            context.grab_scale,
-            offset[1],
-        )
-}
-
 fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool {
     automatic_grab_target_status_with_shield(enemy.status, shielded)
         && shield.facing.is_finite() && shield.facing.abs() >= 0.5
@@ -474,7 +463,7 @@ impl OutOfShield {
             context,
             targets,
             attacker,
-            simple::Reach { range, height: 24., startup, shielded: shielding(shield.status) },
+            simple::Reach { range, height: 0., startup, shielded: shielding(shield.status) },
         )
     }
     /// Front vulnerable-target grab: direct neutral-axis R while shielding.

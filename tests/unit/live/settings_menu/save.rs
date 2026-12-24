@@ -137,7 +137,7 @@ fn first_recipe_and_tuning_save_create_a_missing_catalog() {
         let mut j = job();
         j.allow_new = true;
         let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("auto_spacing_engagement_range", "28").unwrap();
+        tuning.set("auto_spacing_poke", "2").unwrap();
         let (catalog, changed) = if tuning_only {
             write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
         } else {
@@ -658,8 +658,8 @@ fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
     fs::write(&path, SOURCE).unwrap();
     let job = job();
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-    tuning.set("auto_spacing_engagement_range", "28").unwrap();
-    tuning.set("grab_range", "14").unwrap();
+    tuning.set("auto_spacing_poke", "2").unwrap();
+    tuning.set("grab_dodge_lookahead", "3.5").unwrap();
     tuning.set("auto_di_default", "false").unwrap();
     tuning.set("auto_sdi_default", "true").unwrap();
     let (saved, changed) = write_tuning_paths(job.kind, tuning, &path, &temp, &backup).unwrap();
@@ -717,7 +717,7 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
     let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-    tuning.set("auto_spacing_engagement_range", "20").unwrap();
+    tuning.set("auto_spacing_poke", "2").unwrap();
     let source = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     fs::write(&path, &source).unwrap();
     // Apply any legacy mode migration before exercising an unchanged save.
@@ -846,7 +846,7 @@ fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
 fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     let _guard = WORKER_TEST.lock().unwrap();
     let mut settings = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-    settings.set("grab_range", "14").unwrap();
+    settings.set("grab_dodge_lookahead", "3.5").unwrap();
     // A recipe job and a fighter-settings job must each report as themselves,
     // so completion routing does not mistake a settings failure for a recipe.
     for (tuning, delete) in [(None, false), (None, true), (Some(settings), false)] {
@@ -1003,7 +1003,7 @@ fn split_fighter_edit_copy_delete_and_tuning_fit_save_worker_stack() {
         copied.delete = true;
         assert!(write_paths(&copied, &path, &temp, &backup).unwrap().find(copied.kind, copied.slot, "copied").is_none());
         let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("auto_spacing_engagement_range", "40").unwrap();
+        tuning.set("auto_spacing_poke", "2").unwrap();
         let (saved, _) = write_tuning_paths(selected.kind, tuning, &path, &temp, &backup).unwrap();
         assert_eq!(saved.tuning[&selected.kind], tuning);
         assert_eq!(saved.find(selected.kind, PresetSlot::X, "other"), other);
@@ -1082,7 +1082,7 @@ fn batch_commit_validates_every_entry_before_replacing_any_data() {
     assert!(write_batch_paths(&[job(), job()], &path, &temp, &backup).is_err());
     assert!(!backup.exists());
     let mut tuning = kirby_assist_core::config::fighter::Tuning::default();
-    tuning.set("grab_range", "14").unwrap();
+    tuning.set("grab_dodge_lookahead", "3.5").unwrap();
     let settings = Job::tuning(second.kind, tuning);
     let (parsed, changed) = write_batch_paths(&[job(), second, settings], &path, &temp, &backup).unwrap();
     assert_eq!(parsed.tuning[&job().kind], tuning);

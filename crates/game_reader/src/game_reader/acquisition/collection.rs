@@ -5,7 +5,7 @@ use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
 use kirby_assist_core::assistance::out_of_shield::{shield_action_status, shielding, ShieldReadiness};
 use kirby_assist_core::assistance::{
-    auto_spacing, autopilot_guard, counter as counter_policy, ledge_trap, out_of_shield, posture,
+    auto_spacing, autopilot_guard, ledge_trap, out_of_shield, posture,
     reaction_rules, spot_dodge,
 };
 use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Opponent};
@@ -112,9 +112,6 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
     let spacing_observation =
         collect_spacing(capture, ledge.guard_assessment);
     let oos_context = collect_oos_context(capture, oos_readiness, shield_threat);
-    let reflect_observation = collect_reflect(capture);
-    let mut poses = [None; 16];
-    let counter_observation = collect_counter(capture, &mut poses);
     CapturedFacts {
         rule_observation,
         simple_readiness,
@@ -127,11 +124,11 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
         spot_observation,
         damage,
         oos_context,
-        reflect_observation,
-        counter_observation,
-        counter_attacker_poses: if counter_observation.is_some() { poses } else { [None; 16] },
+        reflect_observation: None,
+        counter_observation: None,
+        counter_attacker_poses: [None; 16],
         spacing_observation,
-        counter_aim_direction: collect_counter_aim(capture),
+        counter_aim_direction: None,
     }
 }
 
@@ -218,18 +215,24 @@ pub(super) unsafe fn collect_spacing(
     } else {
         None
     };
-    let ranked = observations::spacing_opponent_ranked(
+    let target = observations::spacing_opponent_ranked(
         capture.reads,
         capture.object,
         capture.object_id,
-        4. + capture.own.sequence_input_delay,
-        spacing_config.engagement_range,
-        spacing_config.engagement_height,
         source,
     );
-    let target = ranked.map(|(enemy, _)| enemy);
+    if context.can_down_tilt && capture.fighter_kind == kirby_assist_core::fighters::fighter_kinds::KIRBY
+        && game::supported_spacing_version()
+    {
+        context.spacing_body = target.and_then(|enemy| {
+            use kirby_assist_core::shared::observations::projectile_geometry::Body;
+            let object = capture.reads.hostile_fighter(enemy.id, capture.object_id, capture.reads.team(capture.object))?;
+            let Body::Measured(bounds) = capture.reads.body(object, false) else { return None };
+            Some((enemy.id, bounds.origin[1] - enemy.position[1],
+                bounds.origin[2] - game::pos_z(capture.object), bounds.dimensions))
+        });
+    }
     if context.can_control && context.situation == situation::GROUND {
-        context.spacing_reach = ranked.map(|(_, reach)| reach);
         let adjustment = target.and_then(|enemy| auto_spacing::walk_adjustment(spacing_config, context, enemy));
         let limits = capture.reads.walk_limits(capture.object);
         context.walk_stick = limits.map(|(min, max)| {
@@ -311,8 +314,6 @@ pub(super) unsafe fn collect_rule_observation(capture: &CaptureContext) -> Optio
             GameplayContext {
                 held: true,
                 manual_input_epoch: policy.manual_input_epoch,
-                grab_scale: (watch_shield_punish || policy.oos_target.is_some())
-                    .then(|| reads.scale(object)),
                 reaction_remaining,
                 // Only the measured end of hitstun has an explicit input buffer.
                 can_air_attack: airborne_reaction
@@ -618,15 +619,16 @@ pub(super) unsafe fn collect_posture(capture: &CaptureContext) -> PostureFacts {
             assessment.situation,
             capture.own.native.stopped || capture.tech_obs.clatter,
         );
-    let posture_opponent = if observe_posture_target {
+    let (posture_opponent, overlap) = if observe_posture_target {
         observations::posture_opponent(
             capture.reads,
             capture.object,
             capture.object_id,
             capture.own.sequence_input_delay,
+            capture.policy.posture_modes.0 && assessment.situation == situation::GROUND,
         )
     } else {
-        None
+        (None, false)
     };
     let posture_target =
         posture_opponent.map(|offset| offset[0]).filter(|x| x.is_finite() && x.abs() > 0.5).map(f32::signum);
@@ -634,11 +636,7 @@ pub(super) unsafe fn collect_posture(capture: &CaptureContext) -> PostureFacts {
     // free of automatic Down; walking remains capped on these floors.
     let posture_floor_safe = !capture.flags.capture_link && capture.policy.posture_modes.0
         && assessment.situation == situation::GROUND
-        && posture::Posture::opponent_near_with(
-            posture_opponent,
-            capture.policy.analysis_settings.get(kirby_assist_core::config::fighter::CROUCH_RANGE),
-            capture.policy.analysis_settings.get(kirby_assist_core::config::fighter::CROUCH_HEIGHT),
-        )
+        && overlap
         && !game::passable_ground(capture.object);
     PostureFacts { target: posture_target, floor_safe: posture_floor_safe }
 }
@@ -661,24 +659,13 @@ pub(super) unsafe fn collect_spot_dodge(
     {
         // Detect a real grab before querying our dodge transition. Keep the
         // ordinary sample even with no target so pending requests can release.
-        let mut targets = observations::grab_targets(
-            capture.reads,
-            capture.object,
-            capture.object_id,
-            capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
-        );
+        let targets = observations::grab_targets(capture.reads, capture.object, capture.object_id);
         let spatial = capture.spatial_context();
-        let mut position = spatial.position;
-        let body = spot_dodge::startup_geometry(
-            &mut targets,
-            &mut position,
-            || capture.reads.body(capture.object, true),
-            || capture.policy.analysis_settings.grab_dodge_body(capture.reads.scale(capture.object)),
-        );
+        let position = spatial.position;
         let incoming =
             targets.iter().flatten().any(|target| target.forecast != spot_dodge::GrabForecast::NoContact);
         Some((
-            body,
+            [0.; 2], // Legacy snapshot shape; live contacts carry their own geometry.
             spot_dodge::Context {
                 object: capture.object_id,
                 status: action_status,
@@ -790,80 +777,4 @@ unsafe fn collect_oos_context(
             threatened: guard_threat,
         }
     })
-}
-
-/// Reflector observation: the configured mode, the tracked projectile and its threat.
-/// # Safety
-/// The supplied pass must contain a live validated fighter accessor.
-pub(super) unsafe fn collect_reflect(capture: &CaptureContext) -> Option<ReflectObservation> {
-    let configured = capture.policy.reflect_config;
-    let allowed = capture.policy.reflect_allowed
-        && !capture.policy.automatic_suspended
-        && !capture.tech_obs.clatter;
-    reflect::observe(
-        capture.reads,
-        capture.object,
-        capture.object_id,
-        capture.fighter_kind,
-        configured,
-        capture.policy.reflect_targets.as_ref(),
-        allowed,
-    )
-}
-
-pub(super) unsafe fn collect_counter_aim(capture: &CaptureContext) -> Option<f32> {
-    if capture.own.native.stopped
-        || capture.own.native.status != native_states::status::SPECIAL_LW
-        || capture.fighter_kind != kirby_assist_core::fighters::fighter_kinds::LUCINA
-    {
-        return None;
-    }
-    use kirby_assist_core::shared::observations::battle_objects::{
-        OBJECT_CATEGORY_FIGHTER, OBJECT_CATEGORY_ITEM, OBJECT_CATEGORY_WEAPON,
-    };
-    let source = capture.policy.counter_aim_target?;
-    let id = match source >> 28 {
-        OBJECT_CATEGORY_FIGHTER => source,
-        OBJECT_CATEGORY_ITEM | OBJECT_CATEGORY_WEAPON if game::is_active(source) => {
-            let object = game::module_accessor(source);
-            if !game::object_pointer_aligned(object) || game::battle_object_id(object) != source {
-                return None;
-            }
-            u32::try_from(game::team_owner_id(object)).ok()?
-        }
-        _ => return None,
-    };
-    if !capture.reads.roster()?.contains(&Some(id)) { return None; }
-    let team = capture.reads.team(capture.object);
-    let enemy = capture.reads.hostile_fighter(id, capture.object_id, team)?;
-    let delay = capture.own.sequence_input_delay;
-    let speed = |actor| {
-        if delay == 0. || capture.reads.is_stop(actor) {
-            0.
-        } else {
-            capture.reads.projected_speed_x(actor, delay.min(4.))
-        }
-    };
-    counter_policy::aim_offset(
-        capture.reads.target_position(enemy)?[0] - capture.reads.pos_x(capture.object),
-        speed(enemy) - speed(capture.object),
-        delay,
-    )
-}
-
-unsafe fn collect_counter(
-    capture: &CaptureContext,
-    poses: &mut counter::AttackerPoses,
-) -> Option<CounterObservation> {
-    let configured = capture.policy.counter_config;
-    let allowed = capture.policy.counter_allowed && !capture.tech_obs.clatter;
-    counter::observe_tracked(
-        capture.reads,
-        capture.object,
-        capture.object_id,
-        capture.fighter_kind,
-        configured,
-        allowed,
-        poses,
-    )
 }

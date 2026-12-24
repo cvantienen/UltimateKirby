@@ -43,16 +43,25 @@ class FighterDocsTests(unittest.TestCase):
         self.assertEqual(rows[1][-1], "wait:1, a:1")
         self.assertEqual(rows[2][-3], "auto_roll:35:12")
 
+    def test_retired_bindings_do_not_hide_manual_down_special(self):
+        document = {"y": {
+            "hold": {"builtin": "counter_hold"},
+            "toggle": {"builtin": "counter_toggle"},
+            "counter": {"name": "Counter", "actions": "down_special:4"},
+        }}
+        rows = list(docs.recipe_rows(("Lucina", "lucina", 22), document))
+        self.assertEqual([(row[4], row[-1]) for row in rows], [("counter", "down_special:4")])
+
     def test_outputs_preserve_authored_notes_and_emit_current_download_tables(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             root = Path(directory)
-            hub = root / "docs/FIGHTERS.md"
-            hub.parent.mkdir()
+            hub = root / "docs/src/FIGHTERS.md"
+            hub.parent.mkdir(parents=True)
             hub.write_text("Before\n" + docs.BEGIN + "\nold\n" + docs.END + "\nAfter\n")
-            document = {"settings": {"grab_range": 12}, "x": {"custom": {
+            document = {"settings": {"grab_range": 12, "counter_margin": 2, "reflect_default": True}, "x": {"custom": {
                 "name": "Quoted, name", "start_delay": 0, "actions": "a:1", "default": True,
             }}}
-            with patch.object(docs, "ROOT", root), patch.object(docs, "REFERENCE", root / "docs/reference"), \
+            with patch.object(docs, "ROOT", root), patch.object(docs, "REFERENCE", root / "docs/src/reference"), \
                     patch.object(docs, "profile_catalog", return_value={"kirby": ("kirby", 6)}), \
                     patch.object(docs, "fighter_data_snapshot", return_value={6: {"stats": [], "moves": []}}), \
                     patch.object(docs, "read_fighter_document", return_value=document):
@@ -61,11 +70,11 @@ class FighterDocsTests(unittest.TestCase):
             self.assertTrue(outputs[hub].startswith("Before\n"))
             self.assertTrue(outputs[hub].endswith("\nAfter\n"))
             self.assertIn("`kirby` (6)", outputs[hub])
-            recipes = list(csv.DictReader(io.StringIO(outputs[root / "docs/reference/fighter-recipes.csv"])))
+            recipes = list(csv.DictReader(io.StringIO(outputs[root / "docs/src/reference/fighter-recipes.csv"])))
             self.assertEqual(recipes[0]["label"], "Quoted, name")
             self.assertEqual(recipes[0]["saved_default"], "true")
-            tuning = list(csv.DictReader(io.StringIO(outputs[root / "docs/reference/fighter-overrides.csv"])))
-            self.assertEqual(tuning[0]["key"], "grab_range")
+            tuning = list(csv.DictReader(io.StringIO(outputs[root / "docs/src/reference/fighter-overrides.csv"])))
+            self.assertEqual([row["key"] for row in tuning], ["grab_range"])
             self.assertEqual(tuning[0]["value"], "12")
             self.assertEqual(hub.read_text(), "Before\n" + docs.BEGIN + "\nold\n" + docs.END + "\nAfter\n")
 

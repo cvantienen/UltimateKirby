@@ -1,0 +1,35 @@
+:root[data-bs-theme="dark"] {
+  --bs-body-bg: #111520;
+  --bs-body-color: #e1e6f0;
+  --bs-link-color-rgb: 140, 206, 255;
+  --bs-link-hover-color-rgb: 196, 230, 255;
+  --bs-code-color: #ffaacf;
+  --bs-border-color: #364157;
+  color-scheme: dark;
+}
+
+body::before {
+  background: none;
+}
+
+.navbar.bg-primary {
+  background: #222b40 !important;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+[role="main"] {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+[role="main"] h2 {
+  margin-top: 1.5em;
+  padding-bottom: .25em;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+[role="main"] table {
+  display: block;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}

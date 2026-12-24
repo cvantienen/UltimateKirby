@@ -5,10 +5,6 @@
 //! a reason to press Guard.
 
 use crate::game_reader as game;
-use kirby_assist_core::assistance::survival::tech_prediction::{
-    NativeTechMotion, late_damage_stop_prediction, tech_gate_with_floor, Body, TechGate,
-};
-
 pub(super) use super::tech_types::{TechAssessment, TECH_INPUT_DELAY_FRAMES};
 
 /// Reads the fighter's consumed Guard and independent damage-reaction clock.
@@ -36,14 +32,13 @@ pub(super) unsafe fn assess_tech(
     reads: &super::frame::FrameReads,
     object: *mut game::Object,
     enabled: bool,
-    horizon: f32,
-    input_delay: f32,
+    _horizon: f32,
+    _input_delay: f32,
     stopped: bool,
-    body: Body,
     history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechAssessment {
     // An interrupted forecast cannot contribute acceleration to a later hit.
-    let mut previous = core::mem::take(history);
+    *history = Default::default();
     let status = reads.status_kind(object);
     let situation = reads.situation_kind(object);
     let no_contact = || TechAssessment {
@@ -94,61 +89,12 @@ pub(super) unsafe fn assess_tech(
         wall_enabled,
         ceiling_enabled,
     );
-    if native_contact {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: Some(0.0),
-            remaining_stop,
-        };
-    }
-    let gate = tech_gate_with_floor(status, situation, passive_disabled, stopped, floor_enabled);
-    let late_hitstop = gate == TechGate::Hitstop && late_damage_stop_prediction(remaining_stop, input_delay);
-    if !matches!(gate, TechGate::Predict) && !late_hitstop {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: None,
-            remaining_stop,
-        };
-    }
-    let x = reads.pos_x(object);
-    let y = reads.pos_y(object);
-    let current_velocity = [reads.speed_x(object), reads.speed_y(object)];
-    let reserved_velocity = (stopped
-        && remaining_stop > 0
-        && kirby_assist_core::assistance::survival::tech_prediction::is_tumble_status(status))
-    .then(|| reads.damage_launch(object));
-    let native_motion = NativeTechMotion {
-        position: [x, y],
-        current_velocity,
-        reserved_velocity,
-        remaining_stop,
-        surfaces_enabled: [floor_enabled, wall_enabled, ceiling_enabled],
-    };
-    let acceleration = if floor_enabled && !stopped && current_velocity[1] < 0. {
-        let acceleration = previous.sample(kirby_assist_core::assistance::survival::tech_prediction::FloorMotionSample {
-            object: game::battle_object_id(object),
-            status,
-            motion: reads.motion_kind(object),
-            frame: reads.motion_frame(object),
-            rate: reads.motion_rate(object),
-            vy: current_velocity[1],
-        });
-        *history = previous;
-        acceleration
-    } else {
-        0.
-    };
-    let contact_in = native_motion.predicted_contact(horizon, body.scaled(reads.scale(object)), acceleration, |probe| {
-        let origin = game::Vector2 { x: probe.origin[0], y: probe.origin[1] };
-        let delta = game::Vector2 { x: probe.delta[0], y: probe.delta[1] };
-        game::ray_check(object, &origin, &delta, probe.passable) != 0
-    });
+    // The native rhombus component order and selector are unverified. A
+    // hurtbox or model scale cannot substitute for the stage collision shape.
     TechAssessment {
         status,
         situation,
-        contact_in,
+        contact_in: native_contact.then_some(0.),
         remaining_stop,
     }
 }

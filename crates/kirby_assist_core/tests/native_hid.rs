@@ -81,3 +81,27 @@ fn another_player_never_falls_back_to_player_one_handheld() {
     nn::hid::DEVICES.with(|d| d.borrow_mut()[0].2 = 1);
     assert_eq!(unsafe { native_hid::selected_hid_buttons(1) }, Some(99));
 }
+
+#[test]
+fn controller_claim_requires_a_single_connected_non_owner_minus_release() {
+    use kirby_assist_core::{live_input::{HID_MINUS, HID_PLUS}, shared::native_input::ControllerSelector};
+    let mut selector = ControllerSelector::default();
+    let mut pads = [None; 8];
+    pads[0] = Some(HID_MINUS);
+    pads[1] = Some(HID_MINUS);
+    assert_eq!(selector.sample(&pads, 0), (3, None));
+    pads[1] = None;
+    assert_eq!(selector.sample(&pads, 0), (1, None));
+    pads[0] = Some(0);
+    pads[1] = Some(HID_MINUS | HID_PLUS);
+    selector.sample(&pads, 0);
+    pads[1] = Some(HID_MINUS);
+    selector.sample(&pads, 0);
+    pads[1] = Some(0);
+    assert_eq!(selector.sample(&pads, 0), (3, None));
+    pads[1] = Some(HID_MINUS);
+    selector.sample(&pads, 0);
+    pads[1] = Some(0);
+    assert_eq!(selector.sample(&pads, 0), (3, Some(1)));
+    assert_eq!(selector.sample(&pads, 1), (3, None));
+}

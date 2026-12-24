@@ -19,7 +19,7 @@ fn ctx(status: i32, frame: f32) -> GameplayContext {
 }
 fn tape() -> InputTimeline {
     let c =
-        Catalog::parse("[bowser.roll.test]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n")
+        Catalog::parse(&format!("[{}.roll.test]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n", crate::support::FIXTURE_NAME))
             .unwrap();
     InputTimeline::new(
         c.entries()[0].sequence,
@@ -511,7 +511,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::shared::observations::gameplay::{MotionTiming, ObservedOpponent as Target};
     use kirby_assist_core::assistance::reaction_rules::Engine;
     let sequence = Catalog::parse(
-        "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
+        &format!("[{}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n", crate::support::FIXTURE_NAME),
     )
     .unwrap()
     .entries()[0]
@@ -519,7 +519,7 @@ fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     let rules = support::auto_react_rules(sequence);
     let mut engine = Engine::default();
     let settings = AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        fighter_kind: crate::support::FIXTURE_KIND,
         ..Default::default()
     };
     for id in 1..=16 {

@@ -154,8 +154,8 @@ impl MenuSelection {
         if trigger.simple().is_some() {
             let (range, height) = match trigger {
                 Trigger::AutoShieldGrab | Trigger::AutoShieldBackup => (
-                    self.resolved_tuning_value(crate::config::fighter::AUTO_GRAB_CLOSE),
-                    24.,
+                    crate::fighters::fighter_data::standing_reach(self.y_fighter_kind, 1.).unwrap_or(0.),
+                    0.,
                 ),
                 trigger if trigger.simple() == Some(2) => (40., 20.),
                 _ => (30., 10.),

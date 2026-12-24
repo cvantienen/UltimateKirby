@@ -11,7 +11,7 @@ static OVERLAY: AtomicU64 = AtomicU64::new(0);
 static PHASE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn overlay((visible, page, kind): (bool, u8, i32)) {
-    if (page < 6 || page == 255) && kind >= -1 {
+    if (page < 7 || page == 255) && kind >= -1 {
         OVERLAY.store(
             1 << 16 | u64::from(visible) | (u64::from(page) << 8) | ((kind as u32 as u64) << 32),
             Release,
@@ -66,7 +66,7 @@ impl Screens {
             data[8] |= 1;
         }
         if data[0] != 2 {
-            if let Some(hid) = unsafe { super::hid::selected_hid_buttons(0) } {
+            if let Some(hid) = unsafe { super::hid::selected_hid_buttons(crate::live::PLAYER.load(Acquire)) } {
                 let buttons = kirby_assist_core::shared::native_input::menu_mapper_buttons(hid);
                 data[8] |= 2;
                 data[12..].copy_from_slice(&buttons.to_le_bytes());

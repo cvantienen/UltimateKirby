@@ -5,6 +5,9 @@
 *.nro
 
 /releases/
+/deployment/Standard/
+/deployment/.standard-*/
+/deployment/Kirby-Assist-Standard-SD.zip
 /.venv-docs/
 /site/
 .mypy_cache/

@@ -2,7 +2,7 @@
 use super::super::frame::FrameReads;
 use super::*;
 use kirby_assist_core::fighters::{fighter_data, native_states::{self, situation, status, work_ids}};
-use kirby_assist_core::assistance::{autopilot_guard, reaction_rules};
+use kirby_assist_core::assistance::reaction_rules;
 use kirby_assist_core::shared::observations::{battle_objects::{self, FightersInGame}, gameplay};
 
 /// Preserve the occupied roster slot for grab tracking. Filter a known source
@@ -49,8 +49,11 @@ pub(in super::super) unsafe fn posture_opponent(
     own: *mut game::Object,
     own_id: u32,
     input_delay: f32,
-) -> Option<[f32; 2]> {
-    let roster = reads.roster()?;
+    check_overlap: bool,
+) -> (Option<[f32; 2]>, bool) {
+    use kirby_assist_core::shared::observations::projectile_geometry::Body;
+    let Some(roster) = reads.roster() else { return (None, false); };
+    let mut overlap = false;
     let frames = input_delay.clamp(0., 4.);
     use kirby_assist_core::shared::observations::trajectory::Motion;
     let movement = |object, position| {
@@ -74,6 +77,18 @@ pub(in super::super) unsafe fn posture_opponent(
         }
         let Some(position) = reads.target_position(enemy) else { continue; };
         let Some(offset) = player.offset_to(movement(enemy, position), frames) else { continue; };
+        // Turning only needs a direction; crouch requires two measured volumes.
+        if check_overlap && !overlap {
+            if let (Body::Measured(a), Body::Measured(b)) = (reads.body(own, false), reads.body(enemy, false)) {
+                let own_body = movement(own, [a.origin[0], a.origin[1]]);
+                let enemy_body = movement(enemy, [b.origin[0], b.origin[1]]);
+                overlap = own_body.offset_to(enemy_body, frames).is_some_and(|[dx, dy]| {
+                    dx.abs() <= a.dimensions[0] + b.dimensions[0]
+                        && (-b.dimensions[1]..=a.dimensions[1]).contains(&dy)
+                        && (a.origin[2] - b.origin[2]).abs() <= a.dimensions[2] + b.dimensions[2]
+                });
+            }
+        }
         let distance = offset[0] * offset[0] + offset[1] * offset[1];
         if distance.is_finite() && nearest.is_none_or(|(old_distance, old_id, _)| {
             (distance, id) < (old_distance, old_id)
@@ -81,7 +96,7 @@ pub(in super::super) unsafe fn posture_opponent(
             nearest = Some((distance, id, offset));
         }
     }
-    nearest.map(|(_, _, offset)| offset)
+    (nearest.map(|(_, _, offset)| offset), overlap)
 }
 
 /// Preserve animation identity during hitstop without exposing a running clock.
@@ -200,30 +215,13 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
     reads: &FrameReads,
     own: *mut game::Object,
     own_id: u32,
-    horizon: f32,
-    range: f32,
-    height: f32,
     incoming_source: Option<u32>,
-) -> Option<(Opponent, f32)> {
-    let roster = reads.roster()?;
-    use kirby_assist_core::fighters::native_states::situation::AIR;
-    use kirby_assist_core::assistance::auto_spacing::proximity_entry;
+) -> Option<Opponent> {
     use kirby_assist_core::shared::observations::battle_objects::distance_squared;
-    use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 
-    let stopped = reads.is_stop(own);
-    let situation = reads.situation_kind(own);
-    let own_pose = GameplayContext {
-        position: reads.position(own),
-        velocity: reads.movement_velocity(own, stopped),
-        situation,
-        air_physics: (situation == AIR && !stopped).then(|| reads.air_physics(own, false)).flatten(),
-        ..GameplayContext::default()
-    };
-    if ![horizon, range, height].iter().all(|v| v.is_finite() && *v >= 0.) {
-        return None;
-    }
-    let mut nearest: Option<((bool, f32, f32), Opponent, f32)> = None;
+    let roster = reads.roster()?;
+    let own_position = reads.position(own);
+    let mut nearest: Option<(f32, Opponent)> = None;
     for (_, id, enemy) in opponents(reads, roster, own, own_id, incoming_source) {
         let status = reads.status_kind(enemy);
         let situation = reads.situation_kind(enemy);
@@ -272,30 +270,21 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             velocity: reads.movement_velocity(enemy, stopped),
             ..Default::default()
         }.with_predictions(predictions);
-        let distance = distance_squared(own_pose.position, target.position);
+        let distance = distance_squared(own_position, target.position);
         if !distance.is_finite() || !target.velocity.iter().all(|v| v.is_finite()) {
             continue;
         }
-        let scale = reads.scale(enemy);
-        let facing_us = (own_pose.position[0] - target.position[0]) * reads.facing(enemy);
-        let reach = fighter_data::spacing_reach(
-            reads.fighter_kind(enemy), status, !facing_us.is_finite() || facing_us >= 0.,
-        ) * scale;
-        if !(0.01..=10.).contains(&scale) {
-            continue;
-        }
         if incoming_source.is_some() {
-            return Some((target, reach));
+            return Some(target);
         }
-        let entry = proximity_entry(own_pose, target, horizon, [range.max(reach), height]);
-        let rank = (entry.is_none(), entry.unwrap_or(0.), distance);
-        if nearest.is_none_or(|(previous, old, _)| {
-            rank < previous || rank == previous && target.id < old.id
+        // Without verified move geometry, rank current positions, not projected hits.
+        if nearest.is_none_or(|(previous, old)| {
+            distance < previous || distance == previous && target.id < old.id
         }) {
-            nearest = Some((rank, target, reach));
+            nearest = Some((distance, target));
         }
     }
-    nearest.map(|(_, target, reach)| (target, reach))
+    nearest.map(|(_, target)| target)
 }
 
 /// Builds the bounded target snapshot used by combat policies.
@@ -697,7 +686,6 @@ pub(in super::super) unsafe fn grab_targets(
     reads: &FrameReads,
     own: *mut game::Object,
     own_id: u32,
-    fallback: autopilot_guard::Envelope,
 ) -> kirby_assist_core::assistance::spot_dodge::GrabTargets {
     use kirby_assist_core::assistance::spot_dodge::GrabTargets;
 
@@ -722,27 +710,17 @@ pub(in super::super) unsafe fn grab_targets(
         let frame = reads.motion_frame(enemy);
         let velocity = reads.movement_velocity(enemy, stopped);
         let forecast = match game::queries::fighter_grabs(enemy) {
-            Ok(snapshot) => snapshot.forecast(frame < f32::from(grab.first), velocity, || {
+            Ok(snapshot) => snapshot.forecast(velocity, || {
                 use kirby_assist_core::shared::observations::projectile_geometry::Body;
                 let body = match reads.body(own, true) {
                     Body::Measured(bounds) => bounds,
-                    Body::Unsupported => fallback.fallback_bounds(
-                        [reads.pos_x(own), reads.pos_y(own), game::pos_z(own)], reads.scale(own),
-                    )?,
-                    Body::Inactive | Body::Unknown => return None,
+                    Body::Unsupported | Body::Inactive | Body::Unknown => return None,
                 };
                 let speed = reads.movement_velocity(own, reads.is_stop(own));
                 Some((body, speed))
             }),
-            Err(game::grabs::ReadError::UnsupportedLayout) if frame < f32::from(grab.first) => GrabForecast::Estimate,
             Err(_) => GrabForecast::NoContact,
         };
-        let reach = if forecast == GrabForecast::Estimate {
-            let Some(reach) = fighter_data::incoming_grab_reach(enemy_kind, grab.reach) else { continue };
-            let scale = reads.scale(enemy);
-            if !(0.01..=10.).contains(&scale) { continue; }
-            reach * scale
-        } else { 0. };
         targets[slot] = Some(kirby_assist_core::assistance::spot_dodge::Target {
             id,
             status,
@@ -756,7 +734,7 @@ pub(in super::super) unsafe fn grab_targets(
             facing: reads.facing(enemy),
             first: grab.first,
             last: grab.last,
-            reach,
+            reach: grab.reach.unwrap_or(0.),
         });
     }
     targets

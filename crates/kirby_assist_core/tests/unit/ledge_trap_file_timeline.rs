@@ -25,6 +25,7 @@ fn literal_metadata_keeps_tap_pulse_width_and_controller_axes() {
 
 fn ctx(frame: f32) -> GameplayContext {
     GameplayContext {
+        grab_scale: Some(1.),
         motion_kind: crate::shared::timing::motion_hash("wait"),
         motion_frame: frame,
         ..context()
@@ -100,6 +101,8 @@ fn reliability_ledge_position_step_refreshes_support_before_cached_output() {
 
 #[test]
 fn scoped_regression_opponent_steps_cancel_before_cached_or_stopped_output() {
+    let mut settings = AssistSettings::default();
+    settings.fighter.grab.standing_range = 10.;
     for actions in [
         "opponent_input:a:1:0:4",
         "controller_input:a:1:0:0:0:4:opponent",
@@ -119,13 +122,13 @@ fn scoped_regression_opponent_steps_cancel_before_cached_or_stopped_output() {
                     ..moving_enemy(0.)
                 };
                 let mut t = Timeline::new(sequence(actions), opponent);
-                t.sample(AssistSettings::default(), ctx(0.), Some(opponent), None, 1.);
+                t.sample(settings, ctx(0.), Some(opponent), None, 1.);
                 let missing = wrong_id.then_some(Opponent {
                     id: opponent.id + 1,
                     ..opponent
                 });
                 let out = t.sample(
-                    AssistSettings::default(),
+                    settings,
                     GameplayContext { stopped, ..ctx(0.) },
                     missing,
                     None,

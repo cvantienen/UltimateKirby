@@ -1,5 +1,7 @@
 //! Configuration parity and safety for file-authored automatic responses.
 use crate::support;
+use support::FIXTURE_KIND;
+use kirby_assist_core::fighters::fighter_kinds::BOWSER;
 use support::fighter_settings as settings;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -77,7 +79,7 @@ fn all_current_events_roundtrip_and_reject_duplicate_auto_react_recipes() {
 #[test]
 fn shield_grab_acquisition_checks_copied_native_opponent_situation() {
     use kirby_assist_core::fighters::native_states::{situation, status};
-    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let kind = FIXTURE_KIND;
     for (native_situation, native_status) in [(situation::GROUND, status::WAIT), (situation::AIR, status::FALL)] {
         for (predicate, expected_situation) in [("enemy_grounded", situation::GROUND), ("enemy_airborne", situation::AIR)] {
             let sequence = recipe("auto_shield_grab", 20., 24., &format!("check:{predicate}:0,input:r:0:0:4"));
@@ -191,14 +193,14 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
         shield_grab: Some(&s),
         ..Default::default()
     };
-    let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
-    let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(15));
+    let c = own(FIXTURE_KIND, kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(FIXTURE_KIND));
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
     o.mapped_grab(0, 2);
     o.delivery_tick(0);
     for tick in 1..24 {
-        let c = own(15, kirby_assist_core::fighters::native_states::GUARD, tick as f32);
-        let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(15));
+        let c = own(FIXTURE_KIND, kirby_assist_core::fighters::native_states::GUARD, tick as f32);
+        let out = sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.), None, Some(12.), settings(FIXTURE_KIND));
         assert_eq!(
             out.owned, 0,
             "no queued R retry/B after the configured grab step; tick {tick}"
@@ -206,9 +208,9 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
         assert!(o.grab_delivery_pending());
         o.delivery_tick(tick);
     }
-    let c = own(15, kirby_assist_core::fighters::native_states::CATCH, 24.);
+    let c = own(FIXTURE_KIND, kirby_assist_core::fighters::native_states::CATCH, 24.);
     assert_eq!(
-        sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::CAPTURE_PULLED, 10., 0.), None, Some(12.), settings(15))
+        sample_shield(&mut o, cfg, c, targets(kirby_assist_core::fighters::native_states::CAPTURE_PULLED, 10., 0.), None, Some(12.), settings(FIXTURE_KIND))
         .owned,
         0
     );
@@ -232,7 +234,7 @@ fn configurable_grab_and_backup_heights_keep_front_shield_and_vulnerability_gate
     ] {
         let mut o = OutOfShield::new();
         let c = own(
-            15,
+            FIXTURE_KIND,
             if shield {
                 kirby_assist_core::fighters::native_states::GUARD
             } else {
@@ -249,7 +251,7 @@ fn configurable_grab_and_backup_heights_keep_front_shield_and_vulnerability_gate
             shield,
             22.,
             Some(8.),
-            settings(15),
+            settings(FIXTURE_KIND),
             config(&g, &s, &b),
         );
         assert_eq!(
@@ -283,7 +285,7 @@ fn dodged() -> SpotDodge {
         position: [10., 0.],
         velocity: [0.; 2],
         facing: -1.,
-        forecast: Default::default(),
+        forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(4.),
         first: 6,
         last: 7,
         reach: 12.,
@@ -319,21 +321,21 @@ fn grab_dodged_recipe_uses_its_own_actions_and_range_after_native_confirmation()
             .punish_automatic(
                 true,
                 Some(&s),
-                settings(15),
-                lc(own(15, 0, 0.)),
+                settings(FIXTURE_KIND),
+                lc(own(FIXTURE_KIND, 0, 0.)),
                 Some(follow(0., 10.))
             )
             .owned,
         0
     );
     let mut d = dodged();
-    let c = lc(own(15, 0, 0.));
-    let out = d.punish_automatic(true, Some(&s), settings(15), c, Some(follow(0., 5.)));
+    let c = lc(own(FIXTURE_KIND, 0, 0.));
+    let out = d.punish_automatic(true, Some(&s), settings(FIXTURE_KIND), c, Some(follow(0., 5.)));
     assert_eq!(out.requested, MAPPER_A);
     assert!(d.punish_committed());
     assert!(!d.direct_up_b());
     assert_eq!(
-        d.punish_automatic(false, Some(&s), settings(15), c, Some(follow(0., 5.)))
+        d.punish_automatic(false, Some(&s), settings(FIXTURE_KIND), c, Some(follow(0., 5.)))
             .owned,
         0
     );
@@ -344,9 +346,9 @@ fn grab_dodged_recipe_uses_its_own_actions_and_range_after_native_confirmation()
 fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
     let s = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_special:4");
     let mut d = dodged();
-    let c = lc(own(15, 0, 0.));
+    let c = lc(own(FIXTURE_KIND, 0, 0.));
     assert_eq!(
-        d.punish_automatic(true, Some(&s), settings(15), c, Some(follow(0., 10.)))
+        d.punish_automatic(true, Some(&s), settings(FIXTURE_KIND), c, Some(follow(0., 10.)))
             .requested,
         MAPPER_R
     );
@@ -356,8 +358,8 @@ fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
         d.punish_automatic(
             true,
             Some(&s),
-            settings(15),
-            lc(own(15, 0, 1.)),
+            settings(FIXTURE_KIND),
+            lc(own(FIXTURE_KIND, 0, 1.)),
             Some(follow(1., 10.))
         )
         .owned,
@@ -369,8 +371,8 @@ fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
         d.punish_automatic(
             true,
             Some(&s),
-            settings(15),
-            lc(own(15, kirby_assist_core::fighters::native_states::CATCH, 2.)),
+            settings(FIXTURE_KIND),
+            lc(own(FIXTURE_KIND, kirby_assist_core::fighters::native_states::CATCH, 2.)),
             Some(follow(2., 10.))
         )
         .owned,
@@ -381,50 +383,16 @@ fn configured_grab_dodge_grab_keeps_a_zero_input_receipt_until_native_catch() {
 }
 
 #[test]
-fn supplied_catalog_exposes_native_grab_modes_and_configured_entries() {
-    let c = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
-    let p = FighterProfiles::default();
-    c.validate(&p).unwrap();
-    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        // Min Min has a shield backup but no auto-grab recipes; editable-only
-        // Aegis profiles have neither. Native admission needs no text recipe.
-        if matches!(
-            kind,
-            kirby_assist_core::fighters::fighter_kinds::MIN_MIN
-                | kirby_assist_core::fighters::fighter_kinds::PYRA
-                | kirby_assist_core::fighters::fighter_kinds::MYTHRA
-        ) {
-            assert!(c
-                .entries()
-                .iter()
-                .filter(|e| e.fighter_kind == kind)
-                .all(
-                    |e| !matches!(e.sequence.reaction.trigger, Trigger::AutoShieldGrab)
-                        && (kind == kirby_assist_core::fighters::fighter_kinds::MIN_MIN
-                            || e.sequence.reaction.trigger != Trigger::AutoShieldBackup)
-                ));
-            continue;
-        }
-        if p.profile(kind).is_some() {
-            let trigger = Trigger::AutoShieldGrab;
-            let count = c
-                .entries()
-                .iter()
-                .filter(|e| e.fighter_kind == kind && e.sequence.reaction.trigger == trigger)
-                .count();
-            assert!(count <= 1, "kind {kind} {trigger:?}");
-            assert!(
-                c.entries()
-                    .iter()
-                    .filter(|e| e.fighter_kind == kind
-                        && e.sequence.reaction.trigger == Trigger::AutoShieldBackup)
-                    .count()
-                    <= 1,
-                "at most one explicitly authored backup; generic templates are inert"
-            );
+fn native_grab_profiles_validate_with_optional_authored_responses() {
+    let profiles = FighterProfiles::default();
+    for (actions, event) in [("input:r:0:0:4", "auto_shield_grab"), ("up_special:4", "auto_shield_backup")] {
+        let source = format!("[{}.auto_react.optional]\nstart_delay=0\nreaction={event}:20:12\nactions={actions}\n", support::FIXTURE_NAME);
+        let catalog = Catalog::parse(&source).unwrap();
+        catalog.validate(&profiles).unwrap();
+        let library = kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(catalog);
+        for profile in profiles.all_profiles() {
+            let entries = library.for_fighter(profile.fighter_kind);
+            assert_eq!(entries.len(), usize::from(profile.fighter_kind == support::FIXTURE_KIND));
         }
     }
 }
@@ -442,9 +410,9 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
         ..Default::default()
     };
     let mut o = OutOfShield::new();
-    let c = own(15, kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let c = own(BOWSER, kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
-        sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., 0.)), Some(12.), settings(15))
+        sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., 0.)), Some(12.), settings(BOWSER))
         .requested,
         MAPPER_B | MAPPER_ZR
     );
@@ -456,7 +424,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
             ..c
         };
         let x = if frame % 2 == 0 { 10. } else { -10. };
-        let out = sample_shield(&mut o, cfg, c, targets(0, x, 0.), Some(opponent(0, x, 0., frame as f32)), Some(12.), settings(15));
+        let out = sample_shield(&mut o, cfg, c, targets(0, x, 0.), Some(opponent(0, x, 0., frame as f32)), Some(12.), settings(BOWSER));
         assert_eq!(out.requested, 0, "native startup releases B immediately");
         assert_eq!(out.stick, Some([x.signum() * 0.5, 0.]), "frame {frame}");
     }
@@ -467,7 +435,7 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
             frame: frame as f32,
             ..c
         };
-        let out = sample_shield(&mut o, cfg, c, targets(0, 10., 0.), Some(opponent(0, 10., 0., frame as f32)), Some(12.), settings(15));
+        let out = sample_shield(&mut o, cfg, c, targets(0, 10., 0.), Some(opponent(0, 10., 0., frame as f32)), Some(12.), settings(BOWSER));
         if frame == 6 {
             assert_eq!(
                 out.stick,
@@ -494,7 +462,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
     let mut o = OutOfShield::new();
     for frame in 0..30 {
         let c = own(
-            15,
+            BOWSER,
             if frame == 0 {
                 kirby_assist_core::fighters::native_states::GUARD
             } else {
@@ -502,7 +470,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
             },
             frame as f32,
         );
-        let out = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(15));
+        let out = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(BOWSER));
         assert_ne!(out.owned, 0);
         if frame == 0 {
             o.mapped_up_special(0, 2);
@@ -511,11 +479,11 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
     let mut owned = u32::MAX;
     for frame in 30..=35 {
         let c = own(
-            15,
+            BOWSER,
             kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
             frame as f32,
         );
-        owned = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(15))
+        owned = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(BOWSER))
             .owned;
         if owned == 0 {
             break;
@@ -541,7 +509,7 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
             [1., -1., 1., -1.],
         );
         let mut c = lc(own(
-            15,
+            FIXTURE_KIND,
             kirby_assist_core::fighters::native_states::ESCAPE,
             frame as f32,
         ));
@@ -550,7 +518,7 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
         let out = d.punish_automatic(
             true,
             Some(&s),
-            settings(15),
+            settings(FIXTURE_KIND),
             c,
             Some(follow(frame as f32, 5.)),
         );
@@ -572,8 +540,8 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
     let out = d.punish_automatic(
         true,
         Some(&s),
-        settings(15),
-        lc(own(15, 0, 8.)),
+        settings(FIXTURE_KIND),
+        lc(own(FIXTURE_KIND, 0, 8.)),
         Some(follow(8., 5.)),
     );
     assert_eq!(
@@ -584,8 +552,8 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
     d.punish_automatic(
         false,
         Some(&s),
-        settings(15),
-        lc(own(15, 0, 9.)),
+        settings(FIXTURE_KIND),
+        lc(own(FIXTURE_KIND, 0, 9.)),
         Some(follow(9., 5.)),
     );
     assert!(!d.punish_pending());
@@ -603,7 +571,7 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
         assert_eq!(authored.reaction.trigger, Trigger::AutoShieldGrab);
         for status in [0, 3, 4] {
             let mut tool = OutOfShield::new();
-            let c = own(15, status, 0.);
+            let c = own(FIXTURE_KIND, status, 0.);
             let out = tool.sample_automatic_configured(
                 true,
                 c,
@@ -613,7 +581,7 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
                 false,
                 20.,
                 Some(8.),
-                settings(15),
+                settings(FIXTURE_KIND),
                 AutomaticConfig {
                     shield_grab: Some(&authored),
                     backup: None,
@@ -629,7 +597,7 @@ fn configured_shield_recipes_cannot_enable_unshielded_native_automatic_inputs() 
 #[test]
 fn shield_release_allows_known_immediate_punish_but_not_unknown_or_late_contact() {
     use kirby_assist_core::fighters::native_states::status;
-    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let kind = FIXTURE_KIND;
     let sequence = recipe("auto_shield_grab", 20., 24., "input:r:0:0:4");
     for (startup, deadline, ready, expected) in [
         (Some(6.), Some(7.), true, MAPPER_R),
@@ -656,7 +624,7 @@ fn shield_release_allows_known_immediate_punish_but_not_unknown_or_late_contact(
 #[test]
 fn missing_guard_clocks_release_when_native_shieldstun_ends() {
     use kirby_assist_core::fighters::native_states::status;
-    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let kind = FIXTURE_KIND;
     let mut tool = OutOfShield::new();
     let mut c = own(kind, status::GUARD_DAMAGE, 0.);
     c.motion = kirby_assist_core::shared::timing::NO_MOTION_KIND;
@@ -702,14 +670,16 @@ fn shield_release_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_rec
 #[test]
 fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
     let sequence = recipe("auto_grab_dodged", 7., 2., "down_tilt:1");
+    let startup = kirby_assist_core::fighters::fighter_data::named_move(FIXTURE_KIND, "Down Tilt")
+        .unwrap().active.iter().map(|span| span.first).min().unwrap() as f32;
     for (distance, player_speed, target_speed, expected) in [
-        (5., 0., 1., false), (5., 1., 1., true), (10., 0., -0.5, true),
+        (5., 0., 1., false), (5., 1., 1., true), (7. + startup * 0.5, 0., -0.5, true),
     ] {
-        let mut context = lc(own(15, 0, 0.));
+        let mut context = lc(own(FIXTURE_KIND, 0, 0.));
         context.velocity[0] = player_speed;
         let mut enemy = follow(0., distance);
         enemy.velocity[0] = target_speed;
-        let output = dodged().punish_automatic(true, Some(&sequence), settings(15), context, Some(enemy));
+        let output = dodged().punish_automatic(true, Some(&sequence), settings(FIXTURE_KIND), context, Some(enemy));
         assert_eq!(output.requested & MAPPER_A != 0, expected);
     }
 }
@@ -718,7 +688,7 @@ fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
 fn oos_releases_on_first_clear_snapshot_but_never_during_hitstop() {
     use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::assistance::out_of_shield::Runtime;
-    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let kind = FIXTURE_KIND;
     let mut runtime = Runtime::new();
     let mut c = own(kind, status::GUARD_DAMAGE, 4.);
     c.shield_ready = false;
@@ -756,15 +726,15 @@ fn dodge_punish_requires_mapped_catch_and_cannot_leak_a_later_special() {
         let mut runtime = Runtime::new();
         runtime.evaluate(|d| {
             *d = dodged();
-            d.punish_automatic(true, Some(&sequence), settings(15), lc(own(15, 0, 0.)), Some(follow(0., 10.)))
+            d.punish_automatic(true, Some(&sequence), settings(FIXTURE_KIND), lc(own(FIXTURE_KIND, 0, 0.)), Some(follow(0., 10.)))
         });
         assert_eq!(runtime.output().requested, MAPPER_R);
         runtime.acknowledge_dodge(0, false, Some((0, 2, buttons)), None);
         let delivered = buttons & MAPPED_CATCH != 0;
         assert_eq!(runtime.policy().unwrap().grab_delivery_pending(), delivered);
         assert_eq!(runtime.policy().unwrap().punish_committed(), delivered);
-        runtime.evaluate(|d| d.punish_automatic(true, Some(&sequence), settings(15),
-            lc(own(15, 0, 1.)), Some(follow(1., 10.))));
+        runtime.evaluate(|d| d.punish_automatic(true, Some(&sequence), settings(FIXTURE_KIND),
+            lc(own(FIXTURE_KIND, 0, 1.)), Some(follow(1., 10.))));
         assert_eq!(runtime.output().requested, 0);
     }
 }

@@ -1,0 +1,45 @@
+site_name: Kirby Assist
+site_description: Setup, controls, configuration, and development for Kirby Assist.
+docs_dir: src
+site_dir: site
+strict: true
+
+theme:
+  name: mkdocs
+  color_mode: dark
+  highlightjs: false
+
+extra_css:
+  - theme.css
+
+nav:
+  - Home: index.md
+  - Install: INTEGRATION.md
+  - Controls and editor: CONTROLS.md
+  - Assists: ASSISTS.md
+  - Configuration:
+      - Settings: SETTINGS_REFERENCE.md
+      - Recipe syntax: SEQUENCE_SYNTAX_CHEATSHEET.md
+      - Fighters: FIGHTERS.md
+  - Tools and development:
+      - Workbench: WORKBENCH.md
+      - Build and release: BUILD.md
+      - Skyline diagnostics: DIAGNOSTICS.md
+      - Development: DEVELOPMENT.md
+      - Telemetry: TELEMETRY.md
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - fenced_code
+  - tables
+  - toc:
+      permalink: true
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn

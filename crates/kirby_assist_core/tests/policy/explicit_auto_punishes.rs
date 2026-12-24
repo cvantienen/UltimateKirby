@@ -27,17 +27,33 @@ fn target(status: i32, x: f32) -> [Option<Target>; 8] {
     support::single_target(support::stationary_target(status, [x, 0.], 0.))
 }
 #[test]
-fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
-    use kirby_assist_core::fighters::{fighter_data, native_states::status};
+fn every_fighter_uses_shared_escape_and_shield_rules_with_catalogued_timing() {
+    use kirby_assist_core::fighters::native_states::status;
     use kirby_assist_core::assistance::out_of_shield::Runtime;
     let profiles = FighterProfiles::default();
     let mut missed = Vec::new();
-    for fighter in fighter_data::all() {
-        let kind = fighter.kind;
-        let profile = profiles.profile(kind).unwrap();
-        let path = format!("{}/../../deployment/ultimate/kirby_assist/fighters/{}.toml",
-            env!("CARGO_MANIFEST_DIR"), profile.name);
-        let catalog = Catalog::parse_toml(&std::fs::read_to_string(&path).expect(&path)).unwrap();
+    for profile in profiles.all_profiles() {
+        let kind = profile.fighter_kind;
+        let name = profile.name;
+        let aerial = [("Neutral Air", "short_hop_neutral_air:4"), ("Up Air", "input:a+x:0:1:4"),
+            ("Down Air", "input:a+x:0:-1:4")].into_iter().filter_map(|(motion, input)| {
+            let data = kirby_assist_core::fighters::fighter_data::named_move(kind, motion)?;
+            Some((data.active.iter().map(|window| window.first).min()?, input))
+        }).min_by_key(|&(startup, _)| startup).map(|(_, input)| input).unwrap_or_else(|| panic!("{name}: missing aerial timing fixture"));
+        let backup = if kirby_assist_core::fighters::fighter_data::named_move(kind, "Up Smash")
+            .is_some_and(|data| !data.active.is_empty()) {
+            "opponent_input:a:0:1:1"
+        } else {
+            "opponent_input:a+x:0:0:1"
+        };
+        let mut source = String::new();
+        for (event, action) in [
+            ("auto_roll", aerial), ("auto_spot_dodge", aerial), ("auto_air_dodge", aerial),
+            ("auto_shield_grab", "input:r:0:0:4"), ("auto_shield_backup", backup),
+        ] {
+            source.push_str(&format!("[{name}.auto_react.{event}]\nstart_delay=0\nreaction='{event}:20:24'\nactions='{action}'\n"));
+        }
+        let catalog = Catalog::parse_fighter_toml(&source, name).unwrap();
         let mut rules = Resolved::default();
         for (index, entry) in catalog.entries().iter().enumerate() {
             rules.add(kirby_assist_core::assistance::reaction_rules::Candidate {
@@ -60,18 +76,7 @@ fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
                 enemy.position[1] = 5.;
             }
             let mut engine = Engine::default();
-            let mut output = engine.sample_simple(true, &rules, assist, pose, targets, None);
-            if kind == kirby_assist_core::fighters::fighter_kinds::KIRBY {
-                // Reset the crouch stick before the smash flick.
-                assert_eq!(output.requested, 0);
-                assert_eq!(output.stick, Some([0.; 2]));
-                targets[0].as_mut().unwrap().frame += 1.;
-                let next = GameplayContext { motion_frame: pose.motion_frame + 1., ..pose };
-                output = engine.sample_simple(true, &rules, assist, next, targets, None);
-                let vertical = if event == status::ESCAPE_AIR { 1. } else { -1. };
-                assert_eq!(output.stick, Some([0., vertical]));
-                assert_eq!(output.requested, MAPPER_A);
-            }
+            let output = engine.sample_simple(true, &rules, assist, pose, targets, None);
             if output.requested & (MAPPER_A | MAPPER_B) == 0 {
                 missed.push((profile.name, label, output.requested));
             }
@@ -80,8 +85,7 @@ fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
             let mut runtime = Runtime::new();
             let c = own(kind, status::GUARD);
             let mut pose = lc(c);
-            let mut targets = target(status::WALK, x);
-            targets[0].as_mut().unwrap().actionable_in = Some(0.);
+            let targets = target(status::WALK, x);
             let allowed = runtime.admit_response(true, c.status, c, &mut pose);
             runtime.evaluate(|oos| oos.sample_automatic_configured(allowed, c, pose, targets,
                 None, true, 0., Some(f32::from(assist.fighter.grab.shield_startup)), assist, config));
@@ -98,10 +102,7 @@ fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
 
 #[test]
 fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_ranges_are_kept() {
-    let saved = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
+    let saved = support::roster_catalog();
     let templates_only =
         Catalog::parse("[template.spin]\nstart_delay=0\nactions=up_special:4\n").unwrap();
     for c in [saved, templates_only] {
@@ -156,8 +157,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
         let Some(p) = profiles.profile(kind) else {
             continue;
         };
-        let close = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
-            .auto_grab_range(kind, p.grab.grab.standing_range);
+        let close = p.grab.grab.standing_range;
         for enemy in [
             0,
             kirby_assist_core::fighters::native_states::ESCAPE,
@@ -228,16 +228,17 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
     assert!(!Resolved::default().has_simple_events());
 }
 #[test]
-fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metadata() {
-    let file = Catalog::parse(include_str!(
-        "../fixtures/legacy_sequences.txt"
-    ))
-    .unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&file).unwrap();
-    for kind in [5, 22] {
-        let p = profiles.profile(kind).unwrap();
-        let m = MenuSelection::new(&p.menu_options);
+fn shield_limits_and_backup_are_resolved_only_from_the_current_fighter() {
+    for (index, p) in FighterProfiles::default().all_profiles().enumerate() {
+        let kind = p.fighter_kind;
+        let name = p.name;
+        let mut text = format!("[{name}.auto_react.grab]\nstart_delay=0\nreaction='auto_shield_grab:20:24'\nactions='input:r:0:0:4'\n");
+        if index % 2 == 0 {
+            text.push_str(&format!("[{name}.auto_react.backup]\nstart_delay=0\nreaction='auto_shield_backup:12:24'\nactions='short_hop_neutral_air:4'\n"));
+        }
+        let file = Catalog::parse_fighter_toml(&text, name).unwrap();
+        let mut m = MenuSelection::new(&p.menu_options);
+        m.load_saved_recipes(&p.menu_options, &file, kind);
         let r = m.resolve_reactions(&p.menu_options).unwrap();
         let config = AutomaticConfig {
             shield_grab: r.automatic_sequence(AutomaticEvent::ShieldGrab),
@@ -260,8 +261,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
                     == kirby_assist_core::assistance::reaction_rules::Trigger::AutoShieldBackup
         });
         assert_eq!(config.backup.copied(), authored.map(|e| e.sequence));
-        let close = kirby_assist_core::fighters::fighter_tuning::Tuning::default()
-            .auto_grab_range(kind, p.grab.grab.standing_range);
+        let close = p.grab.grab.standing_range;
         let range = config.limits(close).close;
         for (distance, want_grab) in [(range * 0.5, range > 0.), (range + 0.1, false)] {
             let c = own(kind, kirby_assist_core::fighters::native_states::GUARD);
@@ -288,9 +288,10 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
 }
 #[test]
 fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_grab() {
-    let b=Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\nreaction=auto_shield_backup:25:24\nactions=up_special:4,drift:opponent:1:69\n").unwrap().entries()[0].sequence;
+    use kirby_assist_core::fighters::fighter_kinds::BOWSER;
+    let b = support::auto_recipe("auto_shield_backup", 25., 24., "up_special:4,drift:opponent:1:69");
     let mut o = OutOfShield::new();
-    let c = own(15, kirby_assist_core::fighters::native_states::GUARD);
+    let c = own(BOWSER, kirby_assist_core::fighters::native_states::GUARD);
     let ts = target(0, -5.);
     assert_ne!(
         o.sample_automatic_configured(
@@ -302,7 +303,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
             true,
             25.,
             Some(8.),
-            settings(15),
+            settings(BOWSER),
             AutomaticConfig {
                 backup: Some(&b),
                 ..Default::default()
@@ -326,7 +327,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
         false,
         25.,
         Some(8.),
-        settings(15),
+        settings(BOWSER),
         AutomaticConfig::default(),
     );
     assert_eq!(out.owned, 0);

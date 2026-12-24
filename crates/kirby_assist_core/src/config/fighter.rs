@@ -6,43 +6,29 @@ use crate::fighters::fighter_profiles::tilt_turn_down_default;
 use crate::config::settings::AssistSettings;
 
 // Runtime checks use the same limits as the editor.
-pub const MIN_GAMEWATCH_REFLECT_STARTUP_FRAMES: f32 = FIELDS[REFLECT_STARTUP].bounds.0;
 pub const MIN_GRAB_DODGE_LOOKAHEAD_FRAMES: f32 = FIELDS[GRAB_DODGE_LOOKAHEAD].bounds.0;
 pub const MAX_GRAB_DODGE_LOOKAHEAD_FRAMES: f32 = FIELDS[GRAB_DODGE_LOOKAHEAD].bounds.1;
-pub const DEFAULT_GRAB_DODGE_PADDING: f32 = DEFAULTS[GRAB_DODGE_PADDING];
-pub const MAX_GRAB_DODGE_PADDING: f32 = FIELDS[GRAB_DODGE_PADDING].bounds.1;
-pub const DEFAULT_GRAB_DODGE_HEIGHT: f32 = DEFAULTS[GRAB_DODGE_HEIGHT];
-pub const MAX_GRAB_DODGE_HEIGHT: f32 = FIELDS[GRAB_DODGE_HEIGHT].bounds.1;
-
 #[derive(Clone, Copy)]
 enum Section {
     Grab,
     Shield,
-    Tech,
-    Reflect,
-    Counter,
     Tilts,
     Spacing,
     Movement,
 }
-pub const SECTIONS: [&str; 8] =
-    ["Grab and dodge", "Body and shield", "Tech", "Reflect", "Counter", "Tilts", "Spacing", "Movement"];
+pub const SECTIONS: [&str; 5] =
+    ["Grab and dodge", "Shield", "Tilts", "Spacing", "Movement"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scope {
     All,
-    Crouch,
     Trip,
     Fair,
-    Reflect,
-    Counter,
     Binding,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
-    Number,
     Frames,
-    Body,
     Switch,
     Choice,
 }
@@ -54,33 +40,9 @@ struct Field {
     bounds: (f32, f32, f32),
 }
 
-// "policy" defaults come from the corresponding input policy, so editing
-// the base geometry or timing also updates the menu's fallback.
 mod base {
-    use super::posture;
-    const SHIELD: crate::assistance::autopilot_guard::Envelope =
-        crate::assistance::autopilot_guard::Envelope::BASE;
-    const SPACING: crate::assistance::auto_spacing::Config = crate::assistance::auto_spacing::Config::BASE;
-    const TECH: crate::assistance::survival::tech_prediction::Body =
-        crate::assistance::survival::tech_prediction::Body::BASE;
-
     pub(super) const GRAB_DODGE_LOOKAHEAD: f32 = crate::assistance::spot_dodge::LOOKAHEAD;
-    pub(super) const SHIELD_BODY_HALF_WIDTH: f32 = SHIELD.half_width;
-    pub(super) const SHIELD_BODY_HEIGHT: f32 = SHIELD.height;
-    pub(super) const SHIELD_BODY_HALF_DEPTH: f32 = SHIELD.half_depth;
     pub(super) const SHIELD_HOLD: f32 = 0.;
-    pub(super) const TECH_HALF_WIDTH: f32 = TECH.half_width;
-    pub(super) const TECH_FLOOR_ORIGIN: f32 = TECH.floor_origin;
-    pub(super) const TECH_WALL_LOW: f32 = TECH.wall[0];
-    pub(super) const TECH_WALL_MID: f32 = TECH.wall[1];
-    pub(super) const TECH_WALL_HIGH: f32 = TECH.wall[2];
-    pub(super) const TECH_CEILING_ORIGIN: f32 = TECH.ceiling_origin;
-    pub(super) const TECH_FLOOR_PADDING: f32 = TECH.floor_padding;
-    pub(super) const TECH_CEILING_PADDING: f32 = TECH.ceiling_padding;
-    pub(super) const CROUCH_RANGE: f32 = posture::AUTO_CROUCH_RANGE;
-    pub(super) const CROUCH_HEIGHT: f32 = posture::AUTO_CROUCH_HEIGHT;
-    pub(super) const AUTO_SPACING_ENGAGEMENT_RANGE: f32 = SPACING.engagement_range;
-    pub(super) const AUTO_SPACING_ENGAGEMENT_HEIGHT: f32 = SPACING.engagement_height;
 }
 
 macro_rules! fields {
@@ -180,18 +142,18 @@ impl Tuning {
         match field.scope {
             Scope::All => true,
             Scope::Binding => false,
-            Scope::Reflect => crate::fighters::game_and_watch::supports(kind),
-            Scope::Counter => crate::fighters::lucina::supports(kind),
             Scope::Trip => crate::fighters::kirby::supports_trip_followup(kind),
             Scope::Fair => crate::fighters::kirby::supports_fair_followup(kind),
-            Scope::Crouch => crate::config::button_bindings::Mode::IdleCrouch.supports(kind),
         }
     }
 
-    pub(crate) fn editable_number(&self, kind: i32, index: usize, reflect_available: bool) -> bool {
+    pub fn editor_visible(kind: i32, index: usize) -> bool {
+        Self::visible(kind, index) || matches!(index, TILT_TURN_DOWN | TILT_TURN_FORWARD | TILT_TURN_UP)
+    }
+
+    pub(crate) fn editable_number(&self, kind: i32, index: usize) -> bool {
         Self::visible(kind, index)
             && !Self::is_bool(index)
-            && (FIELDS[index].scope != Scope::Reflect || reflect_available)
     }
 
     pub fn is_bool(index: usize) -> bool {
@@ -213,31 +175,11 @@ impl Tuning {
             tilt_stick: Config::BASE.tilt_stick,
             poke: self.get(AUTO_SPACING_POKE) as u8,
             aerial: self.get(AUTO_SPACING_AERIAL) as u8,
-            engagement_range: self.get(AUTO_SPACING_ENGAGEMENT_RANGE),
-            engagement_height: self.get(AUTO_SPACING_ENGAGEMENT_HEIGHT),
             fighter_kind: kind,
         }
     }
-    /// Convert fighter-local attack coverage once for ranking and selection.
     pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::assistance::auto_spacing::Config> {
-        if !(0.01..=10.).contains(&scale) {
-            return None;
-        }
-        let mut config = self.auto_spacing(kind);
-        config.engagement_range *= scale;
-        config.engagement_height *= scale;
-        Some(config)
-    }
-
-    /// Incoming reach is already in world units. Scale only the defender's allowances.
-    pub fn grab_dodge_body(&self, scale: f32) -> Option<[f32; 2]> {
-        if !(0.01..=10.).contains(&scale) {
-            return None;
-        }
-        Some([
-            (self.get(GRAB_DODGE_PADDING) * scale).min(MAX_GRAB_DODGE_PADDING),
-            (self.get(GRAB_DODGE_HEIGHT) * scale).min(MAX_GRAB_DODGE_HEIGHT),
-        ])
+        (0.01..=10.).contains(&scale).then(|| self.auto_spacing(kind))
     }
 
     pub fn damage_sticks(&self, defaults: [bool; 2]) -> [bool; 2] {
@@ -248,60 +190,9 @@ impl Tuning {
     pub fn dodge_lookahead(&self) -> f32 {
         self.get(GRAB_DODGE_LOOKAHEAD)
     }
-    /// Close-range limit for an automatic standing grab.
-    pub fn auto_grab_range(&self, kind: i32, standing: f32) -> f32 {
-        self.live_auto_grab_range(kind, standing, 1.)
-    }
-
-    /// The close-range override is a world-space limit. Inherited reach is
-    /// measured in fighter units and follows the observed fighter scale.
-    pub fn live_auto_grab_range(&self, kind: i32, standing: f32, scale: f32) -> f32 {
-        if let Some(range) = self.0[AUTO_GRAB_CLOSE] {
-            return range;
-        }
-        if !(0.01..=10.).contains(&scale) {
-            return 0.;
-        }
-        let standing = self.value(GRAB_RANGE, standing);
-        let base = if standing.is_finite() && standing > 0. {
-            standing
-        } else {
-            crate::fighters::fighter_data::ordinary_grab(kind, crate::fighters::native_states::CATCH)
-                .and_then(|grab| grab.reach)
-                .unwrap_or(0.)
-        };
-        base * scale
-    }
-    /// Use the existing specialist dimensions for all defenses on that
-    /// fighter. Scale is applied once when reading the live fighter.
-    pub fn defense_envelope(&self, kind: i32) -> crate::assistance::autopilot_guard::Envelope {
+    pub fn defense_envelope(&self, _kind: i32) -> crate::assistance::autopilot_guard::Envelope {
         use crate::assistance::autopilot_guard::Envelope;
-        let base = Envelope::BASE;
-        let [width, height, depth] = crate::fighters::fighter_profiles::defense_dimensions(kind)
-            .unwrap_or([base.half_width, base.height, base.half_depth]);
-        Envelope {
-            half_width: self.value(SHIELD_BODY_HALF_WIDTH, width),
-            height: self.value(SHIELD_BODY_HEIGHT, height),
-            half_depth: self.value(SHIELD_BODY_HALF_DEPTH, depth),
-            forecast: self.get(SHIELD_FORECAST),
-            ..base
-        }
-    }
-
-    /// Returns the body area used for tech prediction.
-    pub fn tech_body(&self) -> crate::assistance::survival::tech_prediction::Body {
-        crate::assistance::survival::tech_prediction::Body {
-            half_width: self.get(TECH_HALF_WIDTH),
-            floor_origin: self.get(TECH_FLOOR_ORIGIN),
-            wall: [self.get(TECH_WALL_LOW), self.get(TECH_WALL_MID), self.get(TECH_WALL_HIGH)],
-            ceiling_origin: self.get(TECH_CEILING_ORIGIN),
-            floor_padding: self.get(TECH_FLOOR_PADDING),
-            ceiling_padding: self.get(TECH_CEILING_PADDING),
-        }
-    }
-    /// A zero dimension is a legacy reset value, never a usable probe.
-    pub fn body_dimension(index: usize) -> bool {
-        FIELDS.get(index).is_some_and(|field| field.format == Format::Body)
+        Envelope { forecast: self.get(SHIELD_FORECAST) }
     }
 
     /// Inclusive file limits and menu increment.
@@ -322,8 +213,7 @@ impl Tuning {
         if !(minimum..=maximum).contains(&value) || field.format == Format::Choice && value.fract() != 0. {
             return Err(format!("{key}: must be {minimum}..{maximum}"));
         }
-        // A zero body dimension in older files restores the default.
-        Ok((value != 0. || field.format != Format::Body).then_some(value))
+        Ok(Some(value))
     }
 
     pub(crate) fn saved_value(&self, index: usize) -> Result<Option<f32>, String> {
@@ -368,22 +258,10 @@ impl Tuning {
     /// Returns the resolved tuning values.
     pub fn values(settings: AssistSettings) -> Values {
         let mut values = DEFAULTS;
-        let body = Self::default().defense_envelope(settings.fighter_kind);
-        values[SHIELD_BODY_HALF_WIDTH] = body.half_width;
-        values[SHIELD_BODY_HEIGHT] = body.height;
-        values[SHIELD_BODY_HALF_DEPTH] = body.half_depth;
-        values[GRAB_RANGE] = settings.fighter.grab.standing_range;
-        values[AUTO_GRAB_CLOSE] = settings.fighter.grab.standing_range;
         values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(settings.fighter_kind));
         Values(values)
     }
-    /// Applies saved per-fighter overrides to the runtime assistance settings.
-    pub fn apply(self, mut settings: AssistSettings) -> AssistSettings {
-        if let Some(value) = self.0[GRAB_RANGE] {
-            settings.fighter.grab.standing_range = value;
-        }
-        settings
-    }
+
 }
 
 #[cfg(test)]

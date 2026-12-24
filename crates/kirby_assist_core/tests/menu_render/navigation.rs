@@ -1,21 +1,22 @@
 #[test]
-fn footer_is_removed_and_status_messages_use_the_top_of_the_workspace() {
+fn action_preview_stays_below_content_and_status_messages_stay_at_the_top() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
+    menu.input(0, &profile.menu_options);
     let empty = view::build(profile, &menu, false, 0).unwrap();
     let empty_text = draw(&empty, false);
-    assert!(!empty_text.iter().any(|text| text.starts_with("Hold L")));
+    assert!(empty_text.iter().any(|text| text.starts_with("L+R3  Open Sequence Editor")));
     menu.save_status = Some("Save failed: device unavailable".into());
     let status = view::build(profile, &menu, false, 0).unwrap();
     draw(&status, false);
     TRACE.with(|trace| {
         let trace = trace.borrow();
         let message = trace.layout_text.iter().position(|(_, text, _, _)| text == "Save failed: device unavailable").unwrap();
-        let actions = trace.layout_text.iter().position(|(_, text, _, _)| text == "Actions").unwrap();
-        assert!(message > actions);
+        let heading = trace.layout_text.iter().position(|(_, text, _, _)| text.ends_with(" / Ledge")).unwrap();
+        assert!(message > heading);
         assert!(!trace.text.iter().any(|text| text.starts_with("Hold L")));
     });
 }
@@ -33,18 +34,12 @@ fn ledge_and_button_pages_fit_their_rows_without_a_large_empty_tail() {
         TRACE.with(|trace| {
             let trace = trace.borrow();
             assert!(trace.window_size[1] < menu.appearance.panel_size(1280., 720.)[1]);
-            let tabs: Vec<_> = trace.button_bounds.iter().take(6).collect();
-            assert_eq!(tabs.len(), 6);
-            for tab in &tabs[1..] {
-                assert_eq!(tab[0], tabs[0][0]);
-                assert_eq!(tab[1], tabs[0][1]);
-            }
         });
     }
 }
 
 #[test]
-fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
+fn browser_shows_only_current_breadcrumb_and_page_content() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -56,76 +51,33 @@ fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
         render_default(&snapshot, width, height);
         TRACE.with(|trace| {
             let trace = trace.borrow();
-            for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "TCP", "Actions"] {
-                assert!(trace.text.iter().any(|text| text == label), "{label}");
-            }
+            assert!(trace.text.iter().any(|text| text.ends_with(" / Ledge")));
+            assert!(!trace.text.iter().any(|text| matches!(text.as_str(), "Buttons" | "Assists" | "Style" | "TCP" | "Diagnostics")));
+            assert!(!trace.text.iter().any(|text| text == "Actions"));
             assert!(trace.finished.iter().any(|region| region.name == "##page_content" && region.height > 0.));
         });
     }
 }
 
 #[test]
-fn auto_resizing_menu_keeps_navigation_horizontal_and_content_visible() {
+fn assistance_keeps_content_visible_without_a_tab_bar() {
     let profiles = profiles();
     let p = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(2);
-    for category_list in [false] {
-        menu.menu_action_cursor = category_list.then_some(0);
-        let snapshot = view::build(p, &menu, false, 0).unwrap();
-        for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0)] {
-            TRACE.with(|t| {
-                *t.borrow_mut() = Trace {
-                    auto_resize_tables: true,
-                    ..Trace::default()
-                }
-            });
-            unsafe {
-                full::render(&snapshot, width, height);
-            }
-            TRACE.with(|t| {
-                let t = t.borrow();
-                if !category_list {
-                    let navigation: Vec<_> = t
-                        .layout_text
-                        .iter()
-                        .filter(|(_, text, _, _)| {
-                            ["Back", "Categories", "Actions"].contains(&text.as_str())
-                        })
-                        .collect();
-                    assert!(navigation.iter().any(|(_, text, _, _)| text == "Actions"), "inline actions must remain visible");
-                    for (_, _, y, text_height) in &navigation {
-                        assert!(*y >= 0.0);
-                        assert!(*text_height < height * 0.1);
-                    }
-                }
-                let pane = if category_list {
-                    "##categories"
-                } else {
-                    "##menu_values"
-                };
-                let region = t.finished.iter().find(|r| r.name == pane).unwrap();
-                let visible = t
-                    .layout_text
-                    .iter()
-                    .filter(|(name, _, y, text_height)| {
-                        name == pane
-                            && *y >= region.scroll
-                            && y + text_height <= region.scroll + region.height
-                    })
-                    .count();
-                assert!(visible >= 4, "only {visible} visible rows in {pane}");
-                assert!(t
-                    .button_bounds
-                    .iter()
-                    .all(|[w, h, _]| *w > 0.0 && *h < height * 0.15));
-                assert_eq!(
-                    (t.colors, t.vars, t.fonts, t.wraps, t.tables),
-                    (0, 0, 0, 0, 0)
-                );
-            });
-        }
+    let snapshot = view::build(p, &menu, false, 0).unwrap();
+    for (width, height) in [(1280., 720.), (1920., 1080.)] {
+        render_default(&snapshot, width, height);
+        TRACE.with(|trace| {
+            let t = trace.borrow();
+            let region = t.finished.iter().find(|r| r.name == "##menu_values").unwrap();
+            let visible = t.layout_text.iter().filter(|(name, _, y, h)| {
+                name == "##menu_values" && *y >= region.scroll && y + h <= region.scroll + region.height
+            }).count();
+            assert!(visible >= 4);
+            assert_eq!((t.colors, t.vars, t.fonts, t.wraps, t.tables), (0, 0, 0, 0, 0));
+        });
     }
 }
 
@@ -142,9 +94,9 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
         let trace = trace.borrow();
         assert_eq!(trace.begins, 1);
         assert_eq!(trace.begins, trace.ends);
-        assert!(trace.text.iter().any(|text| text.contains("Telemetry")));
-        assert!(trace.text.iter().any(|text| text == "TCP 42420 · Off"));
-        for label in ["Native Reader", "On", "Session only", "No inbound commands", "Read failures", "Queued / dropped"] {
+        assert!(trace.text.iter().any(|text| text.ends_with(" / TCP")));
+        assert!(trace.text.iter().any(|text| text == "TCP 42420 / Off"));
+        for label in ["Native Reader", "On", "Session only", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
             assert!(trace.text.iter().any(|text| text == label), "{label}");
         }
         assert_eq!(
@@ -159,7 +111,7 @@ fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.set_training_category(MenuSelection::DIAGNOSTICS_CATEGORY);
     menu.menu_hidden = false;
     menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
         .position(|name| *name == "Training diagnostics").unwrap();
@@ -182,7 +134,7 @@ fn assist_decisions_display_skips_and_mapper_overhead_without_streaming() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.set_training_category(MenuSelection::DIAGNOSTICS_CATEGORY);
     menu.menu_hidden = false;
     menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
         .position(|name| *name == "Assist decisions").unwrap();
@@ -347,7 +299,7 @@ fn page_bar_selects_destinations_without_entering_recipe_editor() {
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
-    for category in [1, 2, 3, 4, 5, 0] {
+    for category in [1, 2, 3, 4, 5, 6, 0] {
         input(&mut menu, p, MAPPER_L, true);
         input(&mut menu, p, MAPPER_L | MAPPER_ZR, true);
         input(&mut menu, p, MAPPER_L, true);
@@ -394,10 +346,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
                 .finished
                 .iter()
                 .any(|region| region.name == "##categories"));
-            assert!(
-                t.widgets.contains(&"button"),
-                "page destinations must appear as selectable buttons"
-            );
+            assert!(!t.text.iter().any(|text| text == "TCP" || text == "Diagnostics"));
         });
     }
     assert_eq!(sizes[0][0], sizes[1][0]);
@@ -585,7 +534,7 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
             .text
             .iter()
             .any(|text| text == "Details" || text == "MENU ACTIONS"));
-        assert!(t.text.iter().any(|text| text == "Actions"));
+        assert!(!t.text.iter().any(|text| text == "Actions"));
     });
 }
 
@@ -912,7 +861,7 @@ fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
     menu.appearance.width = 680;
     let actions = view::build(profile, &menu, false, 0).unwrap();
     let lines = draw(&actions, false);
-    assert!(lines.iter().any(|s| s == "Actions"));
+    assert!(lines.iter().any(|s| s.starts_with("Actions    1 /")));
     assert!(lines.iter().any(|s| s == "Open Sequence Editor"));
     assert!(!lines.iter().any(|s| s == "SEQUENCE PREVIEW"));
     assert!(!lines.iter().any(|s| s.starts_with("Hold L")));
@@ -953,6 +902,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         input(&mut menu, p, MAPPER_L, true);
         let focused = view::build(p, &menu, false, 0).unwrap();
         assert_eq!(focused.command_cursor, Some(0));
+        assert!(focused.action_footer[0].to_bytes().starts_with(b"L+R3  Confirm: "));
         assert_eq!(focused.body, before.body);
         assert_eq!(focused.row, before.row);
         assert_eq!(focused.location, before.location);
@@ -1236,7 +1186,7 @@ fn full_theme_palette_is_scoped_to_menu_and_restored_for_badge_and_toast() {
 }
 
 #[test]
-fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
+fn footer_tracks_direct_section_actions_and_field_commands() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -1246,8 +1196,7 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
         menu.appearance.width = width;
         let header = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&header, false);
-        assert!(lines.iter().any(|line| line.contains("L + Left/Right or R3")
-            || line.contains("Left Close   Right Open   R3 Toggle")));
+        assert!(lines.iter().any(|line| line == "L+R3  Expand section"));
         assert!(!lines.iter().any(|line| line.contains("R3 Actions")));
     }
     input(&mut menu, profile, MAPPER_L, true);
@@ -1259,8 +1208,8 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
         menu.appearance.width = width;
         let field = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&field, false);
-        assert!(lines.iter().any(|line| line.contains("R3 Actions")));
-        assert!(!lines.iter().any(|line| line.contains("Left Close") || line.contains("Left/Right or R3")));
+        assert!(!lines.iter().any(|line| line.contains("R3 Actions")));
+        assert!(lines.iter().any(|line| line.starts_with("L+R3  ") && !line.contains("Collapse section") && !line.contains("Expand section")));
     }
 }
 

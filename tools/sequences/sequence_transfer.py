@@ -5,13 +5,12 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import tool_paths
 from dataclasses import dataclass
-import ftplib
-import io
+from types import MappingProxyType
+from collections.abc import Mapping
 import re
-import secrets
+import switch_mcp
 from sequence_sources import MAX_BYTES, RESERVED_FIGHTER_IDS, read_config, valid_fighter_id, write_generated
 from sequence_validation import validate_document
-from lan_network import TARGETS
 from workbench_history import digest
 
 ACTIVE = '/ultimate/kirby_assist'
@@ -21,15 +20,12 @@ ACTIVE = '/ultimate/kirby_assist'
 class Endpoint:
     kind: str
     path: str
-    port: int = 5000
-    address: str | None = None
+    device: switch_mcp.Device | None = None
 
     def __post_init__(self):
-        if self.kind not in ('local', 'switch1', 'switch2'):
-            raise ValueError('Endpoint must be local, switch1 or switch2')
-        if not 1 <= self.port <= 65535:
-            raise ValueError('FTP port must be 1..65535')
         if self.kind == 'local':
+            if self.device is not None:
+                raise ValueError('Local endpoint cannot use a Switch device')
             requested = Path(self.path).expanduser()
             if requested.is_symlink() or requested.parent.is_symlink():
                 raise ValueError('Symlink configuration paths are unsupported')
@@ -43,36 +39,11 @@ class Endpoint:
                     re.fullmatch(ACTIVE + r'/fighters/[a-z][a-z0-9_]*\.toml', self.path)
                     and valid_fighter_id(PurePosixPath(self.path).stem)):
                 raise ValueError('Only the configuration folder or TOML files may be transferred')
-            from lan_network import private_ipv4
-            object.__setattr__(self, 'address', private_ipv4(self.host))
-
-    @property
-    def host(self):
-        if self.kind == 'local':
-            raise ValueError('Local endpoint has no host')
-        return self.address or next(host for host, name in TARGETS if name == self.kind)
+            if self.device is None or not re.fullmatch(r'switch(?:[0-9]+|[-_][a-zA-Z0-9_-]+)?|' + switch_mcp.FTP_NAME, self.kind):
+                raise ValueError('Select a named Switch MCP server or FTP device')
 
     def label(self):
-        return self.path if self.kind == 'local' else f'{self.kind} {self.host}:{self.port}{self.path}'
-
-
-def connect(endpoint):
-    from lan_network import require_direct_lan_route
-    require_direct_lan_route(endpoint.host)
-    ftp = ftplib.FTP()
-    try:
-        ftp.connect(endpoint.host, endpoint.port, timeout=15)
-        ftp.login()
-        return ftp
-    except BaseException:
-        ftp.close()
-        raise
-
-
-def remote_read(ftp, path):
-    from lan_network import read_ftp_file
-    return read_ftp_file(ftp, path, limit=MAX_BYTES,
-                         limit_error='Remote configuration exceeds 512 KiB')
+        return self.path if self.kind == 'local' else f'{self.kind} {self.path}'
 
 
 def folder(endpoint):
@@ -110,19 +81,13 @@ def file_names(endpoint, fighter=None, parts=None, *, include_templates=True):
             names.append('templates.toml')
         names += ['fighters/' + path.name for path in sorted((root / 'fighters').glob('*.toml'))]
     else:
-        with connect(endpoint) as ftp:
-            if include_templates and any(PurePosixPath(entry).name == 'templates.toml'
-                                         for entry in ftp.nlst(endpoint.path)):
-                names.append('templates.toml')
-            directory = endpoint.path + '/fighters'
-            # Listing failure is not interpreted as an empty configuration folder.
-            entries = ftp.nlst(directory)
-            for entry in entries:
-                name = PurePosixPath(entry.rstrip('/')).name
-                if name.endswith('.toml'):
-                    if not valid_fighter_id(name[:-5]):
-                        raise ValueError('Invalid remote fighter filename')
-                    names.append('fighters/' + name)
+        if include_templates and 'templates.toml' in endpoint.device.names(endpoint.path):
+            names.append('templates.toml')
+        for name in endpoint.device.names(endpoint.path + '/fighters'):
+            if name.endswith('.toml'):
+                if not valid_fighter_id(name[:-5]):
+                    raise ValueError('Invalid remote fighter filename')
+                names.append('fighters/' + name)
     return sorted(set(names))
 
 
@@ -133,8 +98,7 @@ def path_for(endpoint, name):
 def read_file(endpoint, name):
     path = path_for(endpoint, name)
     if endpoint.kind != 'local':
-        with connect(endpoint) as ftp:
-            return remote_read(ftp, path)
+        return endpoint.device.read(path, MAX_BYTES)
     path = Path(path)
     root = Path(endpoint.path) if folder(endpoint) else path.parent
     if path.is_symlink() or root.is_symlink() or path.parent.is_symlink():
@@ -173,10 +137,17 @@ class FolderPlan:
     source: Endpoint
     destination: Endpoint
     fighter: str | None
-    source_files: dict
-    originals: dict
+    source_files: Mapping[str, bytes]
+    originals: Mapping[str, bytes | None]
     description: str
     parts: tuple[str, ...] | None = None
+
+    def __post_init__(self):
+        object.__setattr__(self, 'source_files', MappingProxyType(dict(self.source_files)))
+        object.__setattr__(self, 'originals', MappingProxyType(dict(self.originals)))
+
+    def changes(self):
+        return {name: raw for name, raw in self.source_files.items() if raw != self.originals[name]}
 
     def file_details(self):
         for name, data in self.source_files.items():
@@ -192,7 +163,10 @@ class FolderPlan:
 
 @dataclass(frozen=True)
 class SwitchPair:
-    plans: list
+    plans: tuple[FolderPlan, ...]
+
+    def __post_init__(self):
+        object.__setattr__(self, 'plans', tuple(self.plans))
 
     @property
     def description(self):
@@ -206,10 +180,7 @@ class SwitchPair:
 
 
 def read_files(endpoint, names):
-    if endpoint.kind == 'local':
-        return {name: read_file(endpoint, name) for name in names}
-    with connect(endpoint) as ftp:
-        return {name: remote_read(ftp, path_for(endpoint, name)) for name in names}
+    return {name: read_file(endpoint, name) for name in names}
 
 
 def prepare(source, destination, fighter=None, *, parts=None):
@@ -219,11 +190,12 @@ def prepare(source, destination, fighter=None, *, parts=None):
 def prepare_many(source, destinations, fighter=None, *, parts=None):
     seen = set()
     for endpoint in [source, *destinations]:
-        device = None if endpoint.kind == 'local' else (endpoint.host, endpoint.port)
-        key = (device, endpoint.path)
-        if key in seen:
+        keys = {(endpoint.kind, endpoint.path)}
+        if endpoint.device is not None:
+            keys.add((id(endpoint.device), endpoint.path))
+        if seen.intersection(keys):
             raise ValueError('Select distinct source and destination devices or folders')
-        seen.add(key)
+        seen.update(keys)
         if folder(source) != folder(endpoint):
             raise ValueError('Choose two configuration folders or two matching TOML files')
         if not folder(source) and PurePosixPath(endpoint.path).name != PurePosixPath(source.path).name:
@@ -247,91 +219,14 @@ def prepare_many(source, destinations, fighter=None, *, parts=None):
     return plans
 
 
-def store_verified(ftp, path, data):
-    ftp.storbinary('STOR ' + path, io.BytesIO(data))
-    if remote_read(ftp, path) != data:
-        raise RuntimeError('Read-back verification failed: ' + path)
-
-
-def publish_remote(ftp, changes, originals):
-    """Stage the whole selection before moving any live file on this device."""
-    token = secrets.token_hex(12)
-    staged = {}
-    moved = {}
-    published = set()
-    try:
-        for path, data in changes.items():
-            ensure_parent(ftp, path)
-            staged[path] = path + '.' + token + '.pending'
-            store_verified(ftp, staged[path], data)
-        for path, data in changes.items():
-            if remote_read(ftp, path) != originals[path]:
-                raise RuntimeError('Destination changed before overwrite: ' + path)
-            if originals[path] is not None:
-                backup = path + '.' + token + '.rollback'
-                # Keep the recovery name even if the rename succeeded but its reply was lost.
-                moved[path] = backup
-                ftp.rename(path, backup)
-                if remote_read(ftp, backup) != originals[path]:
-                    raise RuntimeError('Destination changed during replacement: ' + path)
-            ftp.rename(staged[path], path)
-            del staged[path]
-            published.add(path)
-            if remote_read(ftp, path) != data:
-                raise RuntimeError('Published file verification failed: ' + path)
-    except Exception as error:
-        failures = []
-        for path in reversed(changes):
-            try:
-                if path in published:
-                    if remote_read(ftp, path) != changes[path]:
-                        raise RuntimeError('Published file changed; refusing to remove it')
-                    ftp.delete(path)
-                if path in moved:
-                    current = remote_read(ftp, path)
-                    if current == originals[path] and remote_read(ftp, moved[path]) is None:
-                        continue
-                    if current is not None:
-                        raise RuntimeError('Destination occupied')
-                    ftp.rename(moved[path], path)
-                    if remote_read(ftp, path) != originals[path]:
-                        raise RuntimeError('Restored file differs from preview; inspect destination')
-            except Exception as failure:
-                failures.append(f'{moved.get(path, path)}: {failure}')
-        if failures:
-            raise RuntimeError(f'{error}; recovery required: ' + '; '.join(failures)) from error
-        raise
-    finally:
-        for temporary in staged.values():
-            try:
-                ftp.delete(temporary)
-            except ftplib.all_errors:
-                pass
-    for backup in moved.values():
-        try:
-            ftp.delete(backup)
-        except ftplib.all_errors as error:
-            raise RuntimeError(f'Files verified; remove retained recovery file {backup}: {error}') from error
-
-
-def ensure_parent(ftp, path):
-    parent = str(PurePosixPath(path).parent)
-    try:
-        ftp.cwd(parent)
-    except ftplib.error_perm as error:
-        if str(error)[:3] != '550':
-            raise
-        ftp.mkd(parent)
-
-
-def commit(plan, backup_root):
+def commit(plan, backup=True):
     if isinstance(plan, SwitchPair):
-        results = commit_many(plan.plans, backup_root)
+        results = commit_many(plan.plans, backup)
         return {'destinations': results, 'unchanged': all(r.get('unchanged') for r in results)}
-    return commit_many([plan], backup_root)[0]
+    return commit_many([plan], backup)[0]
 
 
-def commit_many(plans, backup_root):
+def commit_many(plans, backup):
     # Freeze one source and preflight every destination before writing to any device.
     first = plans[0]
     if file_names(first.source, first.fighter, first.parts) != sorted(first.source_files):
@@ -348,43 +243,41 @@ def commit_many(plans, backup_root):
         for name, original in plan.originals.items():
             if latest[name] != original:
                 raise RuntimeError('Destination changed after preview: ' + plan.destination.label() + ' / ' + name)
+    local_originals = {}
+    for index, plan in enumerate(plans, 1):
+        changed = plan.changes()
+        if not changed:
+            continue
+        if plan.destination.device is not None:
+            if len(plans) > 1:
+                plan.destination.device.require_closed()
+        elif backup:
+            prefix = f'{index}/' if len(plans) > 1 else ''
+            local_originals.update({prefix + name: plan.originals[name] for name in changed})
+    snapshot = switch_mcp.backup_files('sequences', local_originals) if local_originals else None
     results = []
     for plan in plans:
         try:
-            results.append(write_changes(plan, backup_root))
+            results.append(write_changes(plan, backup, snapshot))
         except Exception as error:
             if len(plans) == 1:
                 raise
             done = ', '.join(item['destination'] for item in results) or 'none'
             raise RuntimeError(f'Completed: {done}. Failed at {plan.destination.label()}: {error}. '
-                               f'Inspect backups in {backup_root} and preview again.') from error
+                               f'Inspect backups in {tool_paths.backup_root()} and preview again.') from error
     return results
 
 
-def write_changes(plan, backup_root):
-    files = {name: raw for name, raw in plan.source_files.items() if raw != plan.originals[name]}
+def write_changes(plan, backup, snapshot):
+    files = plan.changes()
     if not files:
         return {'unchanged': True, **plan.details()}
     originals = {name: plan.originals[name] for name in files}
-    snapshot = Path(backup_root) / secrets.token_hex(12) if backup_root is not None else None
-    if snapshot is not None:
-        snapshot.mkdir(parents=True)
-        for name, original in originals.items():
-            if original is not None:
-                write_generated(original, snapshot / 'before' / name)
-                if (snapshot / 'before' / name).read_bytes() != original:
-                    raise RuntimeError('Local backup verification failed')
     endpoint = plan.destination
     if endpoint.kind != 'local':
-        with connect(endpoint) as ftp:
-            changes = {path_for(endpoint, name): raw for name, raw in files.items()}
-            before = {path_for(endpoint, name): raw for name, raw in originals.items()}
-            try:
-                publish_remote(ftp, changes, before)
-            except Exception as error:
-                if snapshot is not None:
-                    raise RuntimeError(f'{error}; host backup: {snapshot}') from error
-                raise
+        changes = {path_for(endpoint, name): raw for name, raw in files.items()}
+        before = {path_for(endpoint, name): raw for name, raw in originals.items()}
+        snapshot = endpoint.device.publish(changes, before, backup=backup)
     else:
         for name, original in originals.items():
             if read_file(endpoint, name) != original:

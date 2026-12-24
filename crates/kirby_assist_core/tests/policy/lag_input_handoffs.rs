@@ -1,4 +1,5 @@
 //! Released manual jumps and queued grabs under delayed native feedback.
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::manual_controls::ManualJumpFence;
 use kirby_assist_core::assistance::defense_response::Response;
@@ -29,14 +30,14 @@ fn enemy(frame: f32) -> Opponent {
 }
 fn sequence(actions: &str) -> Sequence {
     Catalog::parse(&format!(
-        "[bowser.auto_react.test]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n"
+        "[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n"
     ))
     .unwrap()
     .entries()[0]
         .sequence
 }
 use crate::support;
-use support::{bowser_presets as presets, bowser_settings as settings};
+use support::{fixture_presets as presets, fixture_settings as settings};
 fn button(m: &mut MenuSelection, p: &MenuPresets, raw: u32, layout: ControlLayout) {
     m.set_binding_input(raw, layout);
     m.input(layout.policy_buttons(raw), p);
@@ -55,13 +56,13 @@ fn manual_jump_roles_follow_fixed_layout_jump() {
             "{layout:?} {raw:#x}"
         );
     }
-    let p = presets("[bowser.y.normal]\nbuiltin=normal\ndefault=true\n");
+    let p = presets(&format!("[{FIXTURE_NAME}.y.normal]\nbuiltin=normal\ndefault=true\n"));
     let mut grab = MenuSelection::new(&p);
     button(&mut grab, &p, 0, ControlLayout::Default);
     button(&mut grab, &p, MAPPER_Y, ControlLayout::Default);
     assert_eq!(grab.manual_native_actions(&p) & SEQUENCE_JUMP_BUTTONS, 0);
     assert_ne!(grab.manual_native_actions(&p) & MAPPER_R, 0);
-    let p = presets("[bowser.x.normal]\nbuiltin=normal\ndefault=true\n");
+    let p = presets(&format!("[{FIXTURE_NAME}.x.normal]\nbuiltin=normal\ndefault=true\n"));
     let mut m = MenuSelection::new(&p);
     button(&mut m, &p, 0, ControlLayout::Default);
     button(&mut m, &p, MAPPER_X, ControlLayout::Default);
@@ -70,13 +71,13 @@ fn manual_jump_roles_follow_fixed_layout_jump() {
 #[test]
 fn released_jump_remains_protected_during_lag_then_clears_on_native_jump() {
     let mut fence = ManualJumpFence::new();
-    assert!(fence.sample(1, 15, true, c(0.)));
+    assert!(fence.sample(1, FIXTURE_KIND, true, c(0.)));
     for _ in 0..1000 {
-        assert!(fence.sample(1, 15, false, c(0.)));
+        assert!(fence.sample(1, FIXTURE_KIND, false, c(0.)));
     }
     assert!(!fence.sample(
         1,
-        15,
+        FIXTURE_KIND,
         false,
         GameplayContext {
             status: kirby_assist_core::fighters::native_states::status::JUMP_SQUAT,
@@ -86,7 +87,7 @@ fn released_jump_remains_protected_during_lag_then_clears_on_native_jump() {
     assert!(!fence.pending());
     assert!(!fence.sample(
         1,
-        15,
+        FIXTURE_KIND,
         false,
         GameplayContext {
             situation: kirby_assist_core::fighters::native_states::situation::AIR,
@@ -94,23 +95,23 @@ fn released_jump_remains_protected_during_lag_then_clears_on_native_jump() {
         }
     ));
     assert!(
-        !fence.sample(1, 15, false, c(3.)),
+        !fence.sample(1, FIXTURE_KIND, false, c(3.)),
         "landing does not add a wait"
     );
 }
 #[test]
 fn jump_fence_uses_native_progress_and_resets_on_actor_or_scope_change() {
     let mut fence = ManualJumpFence::new();
-    fence.sample(1, 15, true, c(0.));
+    fence.sample(1, FIXTURE_KIND, true, c(0.));
     for frame in 1..24 {
-        assert!(fence.sample(1, 15, false, c(frame as f32)));
+        assert!(fence.sample(1, FIXTURE_KIND, false, c(frame as f32)));
     }
-    assert!(!fence.sample(1, 15, false, c(24.)));
-    fence.sample(1, 15, true, c(25.));
+    assert!(!fence.sample(1, FIXTURE_KIND, false, c(24.)));
+    fence.sample(1, FIXTURE_KIND, true, c(25.));
     for _ in 0..100 {
         assert!(fence.sample(
             1,
-            15,
+            FIXTURE_KIND,
             false,
             GameplayContext {
                 stopped: true,
@@ -307,7 +308,7 @@ fn native_grab_receipt_expires_only_after_actual_progress_or_scope_loss() {
 }
 #[test]
 fn retired_rule_control_is_rejected_instead_of_reserving_manual_jump() {
-    assert!(Catalog::parse("[bowser.auto_react.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n").is_err());
+    assert!(Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n")).is_err());
 }
 #[test]
 fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {
@@ -329,7 +330,6 @@ fn committed_automatic_binding_locks_block_configured_short_hop_starts() {
         Owner::AutoReact,
         Owner::OutOfShield,
         Owner::OptionRead,
-        Owner::Reflect,
         Owner::GrabDodge,
         Owner::Trip,
         Owner::Fair,
@@ -338,7 +338,7 @@ fn committed_automatic_binding_locks_block_configured_short_hop_starts() {
         ownership.select(true, &[Intent::input_sequence(owner, 1)]);
         for (source, slot) in [(MAPPER_X, "x"), (PresetSlot::DpadUp.button(), "dpad_up")] {
             let p = presets(&format!(
-                "[bowser.{slot}.hop]\nstart_delay=0\nactions=short_hop:1\ndefault=true\n"
+                "[{FIXTURE_NAME}.{slot}.hop]\nstart_delay=0\nactions=short_hop:1\ndefault=true\n"
             ));
             let mut m = MenuSelection::new(&p);
             button(&mut m, &p, 0, ControlLayout::Default);

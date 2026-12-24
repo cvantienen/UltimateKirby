@@ -1,4 +1,4 @@
-"""Host-only operation journal and content-addressed artifact snapshots."""
+"""Host-only operation journal and verified MCP receipts."""
 from __future__ import annotations
 
 import sys as _tool_sys
@@ -51,9 +51,10 @@ def receipts(path: Path) -> dict:
             match = re.match(r"\s+(/.+) \(([\d,]+) bytes; SHA-256 ([0-9a-f]{64})\)", line)
             if match:
                 manifests[match[1]] = {"path": match[1], "bytes": int(match[2].replace(",", "")), "sha256": match[3]}
-            if line.startswith("Uploaded and verified "):
-                verified.append(line.strip().removeprefix("Uploaded and verified "))
-            match = re.fullmatch(r"FTP update complete: all ([0-9]+) files verified by read-back SHA-256\.\s*", line)
+            match = re.match(r"(?:Uploaded and verified|Verified installed) (/.+)", line)
+            if match:
+                verified.append(match[1].strip())
+            match = re.fullmatch(r"(?:MCP|FTP) (?:update|verification) complete: all ([0-9]+) files verified by read-back SHA-256\.\s*", line)
             if match:
                 complete = int(match[1])
     return {"payloads": list(manifests.values()), "verified_files": verified,
@@ -73,21 +74,6 @@ class History:
             handle.flush()
             os.fsync(handle.fileno())
 
-    def archive(self, data: bytes) -> dict:
-        sha = digest(data)
-        folder = self.directory / "artifacts"
-        folder.mkdir(exist_ok=True)
-        path = folder / sha
-        if path.exists():
-            if digest(path.read_bytes()) != sha:
-                raise RuntimeError(f"Stored artifact is corrupt: {path}")
-        else:
-            with path.open("xb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-        return {"sha256": sha, "bytes": len(data), "archive": str(path)}
-
     def perform(self, action: str, details: dict, operation):
         token = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S-") + uuid.uuid4().hex[:10]
         log = self.directory / "logs" / (token + ".log")
@@ -106,9 +92,6 @@ class History:
                              "error": str(error), "receipt": receipts(log)})
                 raise
         receipt = receipts(log)
-        archived = {a["sha256"]: a["archive"] for a in details.get("artifacts", [])}
-        for payload in receipt["payloads"]:
-            payload["archive"] = archived.get(payload["sha256"])
         self.append({**base, "status": "success", "result": result, "receipt": receipt})
         print(f"History/log: {log}")
         return result

@@ -136,10 +136,6 @@ pub(super) struct CombatState {
     pub(super) ledge_visits: kirby_assist_core::assistance::ledge_trap::LedgeVisits,
     /// Whether a ledge interaction is active in the current observation.
     pub(super) ledge_active: bool,
-    /// Projectile-reflector policy state, including receipts.
-    pub(super) reflector: kirby_assist_core::fighters::game_and_watch::Runtime,
-    /// Counter policy and current controller proposal.
-    pub(super) counter: kirby_assist_core::fighters::lucina::Runtime,
     pub(super) trump: LedgeTrump,
     pub(super) spacing: kirby_assist_core::assistance::auto_spacing::Runtime,
     /// Optional reaction-rule engine for configured matchup responses.
@@ -202,8 +198,6 @@ impl CombatState {
             ledge: kirby_assist_core::assistance::ledge_trap::Runtime::new(),
             ledge_visits: kirby_assist_core::assistance::ledge_trap::LedgeVisits::new(),
             ledge_active: false,
-            reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
-            counter: kirby_assist_core::fighters::lucina::Runtime::new(),
             trump: LedgeTrump::new(),
             spacing: kirby_assist_core::assistance::auto_spacing::Runtime::new(),
             reactions: kirby_assist_core::assistance::reaction_rules::Runtime::new(),
@@ -283,7 +277,7 @@ impl State {
         }
         let recovery = kirby_assist_core::assistance::ledge_trap::sequence_interrupted(status);
         let reserved = self.delivery.action_owner.current_owner()
-            .is_some_and(|owner| !matches!(owner, Owner::Spacing | Owner::Counter));
+            .is_some_and(|owner| owner != Owner::Spacing);
         (reserved || recovery, recovery)
     }
 
@@ -292,8 +286,8 @@ impl State {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::assistance::controller::mode_rules::HeldModes::resolve_controller(
             self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
-            menu.is_some_and(|m| m.counter_held()),
-            self.combat.counter.reserves_input(),
+            false,
+            false,
             menu.is_some_and(|m| m.auto_spacing_held()),
             menu.is_some_and(|m| m.ledge_held),
             menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
@@ -315,7 +309,7 @@ impl State {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::assistance::controller::mode_rules::LifecycleModes {
             spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
-            counter_held: self.held_modes().counter_watch,
+            counter_held: false,
             grab_dodge_enabled: menu.is_some_and(|m| m.grab_dodge_enabled()),
         }
     }
@@ -333,14 +327,10 @@ impl State {
     /// A cancelled script must release its reservation before other policies sample.
     /// Shield hits, grab startup and reaction edges remain eligible for arbitration.
     pub(super) fn suspend_automatic_punishes(&mut self) {
-        for owner in [Owner::Reflect, Owner::Trip, Owner::Fair] {
+        for owner in [Owner::Trip, Owner::Fair] {
             if !self.delivery.action_owner.protected(owner) {
                 self.cancel_rejected_sequence(owner);
             }
-        }
-        let modes = self.lifecycle_modes();
-        if !modes.retain_suspended_counter(self.combat.counter.policy().awaiting_receipt()) {
-            self.cancel_rejected_sequence(Owner::Counter);
         }
     }
 
@@ -359,11 +349,9 @@ impl State {
             Owner::Trip => self.combat.kirby.cancel_trip(),
             Owner::Fair => self.combat.kirby.cancel_fair(),
             Owner::Trump => self.combat.trump.cancel_pending(),
-            Owner::Reflect => self.combat.reflector.cancel(),
-            Owner::Counter => self.combat.counter.cancel(),
             Owner::Spacing => self.combat.spacing.suspend_for_manual(),
             Owner::Defense => self.survival.guard.reset(),
-            Owner::Safety | Owner::Posture | Owner::Turbo => {}
+            Owner::Safety | Owner::Posture | Owner::Turbo | Owner::Reflect | Owner::Counter => {}
         }
         self.delivery.action_owner.release(owner);
     }
@@ -375,16 +363,6 @@ impl State {
         }
         let modes = self.lifecycle_modes();
         let cleanup_plan = modes.preemption(winning_owner);
-        if winning_owner != Some(Owner::Reflect) {
-            self.combat.reflector.cancel();
-        }
-        if cleanup_plan.keep_counter_aim {
-            self.combat.counter.idle_poll(true);
-        } else if !cleanup_plan.keep_counter {
-            self.combat.counter.cancel();
-        } else if winning_owner != Some(Owner::Counter) {
-            self.combat.counter.clear_output();
-        }
         if winning_owner.is_some_and(|owner| owner != Owner::Turbo) {
             self.combat.turbo = None;
             if let Some(tool) = self.combat.dash_pivot.as_mut() {
@@ -497,7 +475,6 @@ impl State {
 
     fn cancel_tool_proposals(&mut self) {
         self.invalidate_proposals();
-        self.combat.counter.cancel();
         self.combat.posture_target = None;
         self.combat.posture_floor_safe = false;
         self.combat.tilt_turn = Default::default();
@@ -546,7 +523,6 @@ impl State {
         self.combat.kirby.cancel_trip();
         self.combat.kirby.cancel_fair();
         self.combat.reactions.suspend();
-        self.combat.reflector.missing_observation();
         if let Some(menu) = self.presentation.settings_menu.as_mut().filter(|m| m.preview_slot().is_some()) {
             menu.finish_preview();
         }
@@ -562,7 +538,6 @@ impl State {
     /// Menu edits invalidate proposals while retaining native observations and history.
     pub(super) fn cancel_manual_tools(&mut self) {
         self.cancel_tool_proposals();
-        self.combat.reflector.cancel();
         self.survival.oos.reset();
         self.survival.floor_history = Default::default();
         self.survival.spot_dodge.reset();

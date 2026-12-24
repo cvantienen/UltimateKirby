@@ -368,7 +368,8 @@ impl Timeline {
             fresh,
             anchor,
             inward,
-            grab_reach: settings.fighter.grab.standing_range,
+            grab_reach: ctx.grab_scale.filter(|s| (0.01..=10.).contains(s))
+                .map_or(0., |scale| settings.fighter.grab.standing_range * scale),
             fighter_kind: settings.fighter_kind,
             now,
             elapsed: 0.0,
