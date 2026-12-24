@@ -60,7 +60,7 @@ unsafe fn first_active(object: *mut native::Object, module: Defense)
 
 #[cfg(not(test))]
 pub(crate) unsafe fn guard_bubble(object: *mut native::Object)
-    -> Option<kirby_assist_core::shared::observations::projectile_geometry::GuardBubble>
+    -> Option<game_reader_api::geometry::GuardBubble>
 {
     use crate::game_reader::native_volumes as volumes;
     super::geometry::collision_sample(object, |id| {

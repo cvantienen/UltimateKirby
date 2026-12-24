@@ -10,10 +10,10 @@ titleid = "01006A800016E000"
 crate-type = ["cdylib"]
 
 [dependencies]
+game_reader_api = { path = "../game_reader_api" }
 switch_socket = { path = "../switch_socket" }
 skyline = "0.6.0"
 nnsdk = "0.6.2"
-kirby_assist_core = { path = "../kirby_assist_core", features = ["reader"] }
 
 [profile.dev]
 panic = "abort"

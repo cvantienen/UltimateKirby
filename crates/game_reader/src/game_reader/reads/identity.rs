@@ -41,7 +41,8 @@ pub(super) unsafe fn active_fighter_manager() -> Option<*mut game::Object> {
 /// copied hook-published scene state rather than dereference this singleton.
 pub(crate) unsafe fn battle_menu_ready_go() -> Option<bool> {
     let manager = active_fighter_manager()?;
-    Some(game::is_ready_go(manager))
+    let ready = game::is_ready_go(manager);
+    (fighter_manager_instance() == Some(manager)).then_some(ready)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,13 +51,16 @@ pub(crate) enum BattlePhase { Idle, Playing, Results }
 /// An unavailable manager is not proof that a match ended.
 pub(crate) unsafe fn battle_phase() -> Option<BattlePhase> {
     let manager = fighter_manager_instance()?;
-    if game::is_result(manager) {
-        return Some(BattlePhase::Results);
-    }
-    if !game::is_ready_go(manager) {
-        return Some(BattlePhase::Idle);
-    }
-    (1..=8).contains(&game::entry_count(manager)).then_some(BattlePhase::Playing)
+    let phase = if game::is_result(manager) {
+        BattlePhase::Results
+    } else if !game::is_ready_go(manager) {
+        BattlePhase::Idle
+    } else if (1..=8).contains(&game::entry_count(manager)) {
+        BattlePhase::Playing
+    } else {
+        return None;
+    };
+    (fighter_manager_instance() == Some(manager)).then_some(phase)
 }
 
 pub(crate) unsafe fn recording_match_result() -> Option<game::recording::MatchResult> {

@@ -434,9 +434,12 @@ impl SettingsMenu {
     pub fn ledge_trump_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::ledge_trump_held)
     }
+    pub fn counter_held(&self) -> bool {
+        self.scoped().is_some_and(MenuSelection::counter_held)
+    }
     /// Reads hold-only spacing state from the scoped selection.
     pub fn auto_spacing_held(&self) -> bool {
-        self.scoped().is_some_and(MenuSelection::auto_spacing_held)
+        !self.counter_held() && self.scoped().is_some_and(MenuSelection::auto_spacing_held)
     }
     pub fn safety_jump_pressed(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::safety_jump_pressed)
@@ -449,7 +452,7 @@ impl SettingsMenu {
         )
     }
     pub fn auto_shield_active(&self) -> bool {
-        self.scoped().is_some_and(|m| m.auto_shield)
+        !self.counter_held() && self.scoped().is_some_and(|m| m.auto_shield)
     }
     pub fn manual_assist(&self) -> bool {
         self.scoped().is_some_and(|s| s.manual_assist)

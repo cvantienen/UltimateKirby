@@ -4,6 +4,13 @@
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
 use crate::game_reader as game;
+#[cfg(test)]
+impl crate::sampling::FighterSample {
+    fn scale_value(&self)->f32 { self.additional.scale.unwrap_or(f32::NAN) }
+    fn end_value(&self)->f32 { self.additional.motion_end.unwrap_or(f32::NAN) }
+    fn linked(&self)->bool { self.capture_links.contains(&true) }
+    fn stopped_value(&self)->bool { self.stopped }
+}
 use kirby_assist_core::assistance::autopilot_guard;
 use kirby_assist_core::shared::observations::{battle_objects, projectiles};
 use kirby_assist_core::shared::observations::projectile_geometry::Body;
@@ -12,9 +19,13 @@ use kirby_assist_core::shared::observations::observation::{
 };
 
 /// Resolve only after an activity check. Never retain the pointer across observations.
-pub(super) unsafe fn checked_accessor(id: u32) -> Option<*mut game::Object> {
+pub(super) unsafe fn checked_accessor(id: u32) -> Option<game::Handle> {
+    #[cfg(not(test))]
+    return game::is_active(id).then_some(id);
+    #[cfg(test)] {
     let object = game::module_accessor(id);
     (game::object_pointer_aligned(object) && game::battle_object_id(object) == id).then_some(object)
+    }
 }
 
 /// Reads copied baseline facts first, memoizing only optional/nonbaseline native reads.
@@ -28,7 +39,7 @@ macro_rules! cached_reads {
         $(#[$meta])*
         /// # Safety
         /// `object` must be a live native object for the duration of the read.
-        pub unsafe fn $name(&self, object: *mut game::Object) -> $ret {
+        pub unsafe fn $name(&self, object: game::Handle) -> $ret {
             let $id = game::battle_object_id(object);
             let $object = object;
             $(if let Some($fighter) = game::current_fighter($id) {
@@ -68,7 +79,7 @@ impl FrameReads {
         self.bodies[0].set(Some((id, body)));
     }
 
-    pub unsafe fn body(&self, object: *mut game::Object, local: bool) -> Body {
+    pub unsafe fn body(&self, object: game::Handle, local: bool) -> Body {
         let id = game::battle_object_id(object);
         let slots = if local { &self.bodies[..1] } else { &self.bodies[1..] };
         for slot in slots {
@@ -84,20 +95,23 @@ impl FrameReads {
 
     /// Never initiate automatic shield with depleted or missing native health.
     pub fn shield_available(&self, id: u32) -> bool {
+        #[cfg(not(test))]
+        return game::current_fighter(id).is_some_and(|a| a.shield[0] > 0. && a.shield[1] > 0.);
+        #[cfg(test)]
         game::current_fighter(id).and_then(|f| f.additional.shield)
             .is_some_and(|shield| shield.current > 0. && shield.maximum > 0.)
     }
 
-    pub unsafe fn position(&self, object: *mut game::Object) -> [f32; 2] {
+    pub unsafe fn position(&self, object: game::Handle) -> [f32; 2] {
         [self.pos_x(object), self.pos_y(object)]
     }
 
     /// A stopped fighter retains kinetic speed, but does not travel this frame.
-    pub unsafe fn movement_velocity(&self, object: *mut game::Object, stopped: bool) -> [f32; 2] {
+    pub unsafe fn movement_velocity(&self, object: game::Handle, stopped: bool) -> [f32; 2] {
         if stopped { [0.; 2] } else { [self.speed_x(object), self.speed_y(object)] }
     }
 
-    pub unsafe fn target_position(&self, object: *mut game::Object) -> Option<[f32; 2]> {
+    pub unsafe fn target_position(&self, object: game::Handle) -> Option<[f32; 2]> {
         // Track invulnerable rolls from the root. A partial read has no
         // reliable center. Reach charts keep the floor-relative Y anchor.
         let x = match self.body(object, false) {
@@ -122,6 +136,7 @@ impl FrameReads {
         self.projectiles.read(key, || {
             let id = key.id;
             if !matches!(id >> 28, 1 | 4) || !game::is_active(id) {
+                #[cfg(test)]
                 super::attack_sources::forget(id);
                 return None;
             }
@@ -135,8 +150,7 @@ impl FrameReads {
                 position: self.position(object),
                 velocity: [self.speed_x(object), self.speed_y(object)],
             };
-            (game::is_active(id) && game::module_accessor(id) == object
-                && game::battle_object_id(object) == id).then_some(value)
+            (game::is_active(id) && checked_accessor(id) == Some(object)).then_some(value)
         })
     }
 
@@ -150,20 +164,20 @@ impl FrameReads {
     }
 
     /// A failed native team read uses u64::MAX and cannot establish hostility.
-    pub unsafe fn hostile_to(&self, object: *mut game::Object, own_team: u64) -> bool {
+    pub unsafe fn hostile_to(&self, object: game::Handle, own_team: u64) -> bool {
         let team = self.team(object);
         own_team != u64::MAX && team != u64::MAX && team != own_team
     }
 
     /// Resolve a hostile fighter from this observation before reading combat facts.
-    pub unsafe fn hostile_fighter(&self, id: u32, own_id: u32, team: u64) -> Option<*mut game::Object> {
+    pub unsafe fn hostile_fighter(&self, id: u32, own_id: u32, team: u64) -> Option<game::Handle> {
         use kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER;
 
         if id >> 28 != OBJECT_CATEGORY_FIGHTER { return None; }
         self.hostile_source(id, own_id, team)
     }
 
-    pub unsafe fn hostile_source(&self, id: u32, own_id: u32, team: u64) -> Option<*mut game::Object> {
+    pub unsafe fn hostile_source(&self, id: u32, own_id: u32, team: u64) -> Option<game::Handle> {
         if id == own_id || !matches!(id >> 28, 0 | 1 | 4) || !game::is_active(id) {
             return None;
         }
@@ -213,9 +227,10 @@ impl FrameReads {
         /// latter also covers a captor-side stop link; IC partner/article
         /// links are different slots.
         capture_link(_id, object) -> bool =
-            CaptureLink: Bool(game::is_link(object, 0) || game::is_link(object, 2)) => baseline(fighter => fighter.capture_links.into_iter().any(|linked| linked));
+            CaptureLink: Bool(game::is_link(object, 0) || game::is_link(object, 2)) => baseline(fighter => fighter.linked());
     }
     /// Copy lifecycle statuses directly; do not duplicate the baseline in the lazy cache.
+    #[cfg(test)]
     pub fn known_statuses(&self) -> [Option<(u32, i32)>; 16] {
         game::with_current(|sample, _| std::array::from_fn(|index| {
             sample.fighters[index].as_ref().map(|fighter| (fighter.id, fighter.status))
@@ -230,7 +245,7 @@ impl FrameReads {
     ) -> Option<(u32, autopilot_guard::GuardClock)> {
         let clock = game::with_current(|sample, _| {
             sample.fighters.iter().flatten().find_map(|fighter| {
-                if !fighter.stable_combat_pose() || fighter.stopped {
+                if !fighter.stable_combat_pose() || fighter.stopped_value() {
                     return None;
                 }
                 observation::progress_clock(own, source,
@@ -265,7 +280,7 @@ impl FrameReads {
     /// Reads and validates the fighter ground-brake parameter once per object.
     /// # Safety
     /// `object` must be a live native object for the duration of this read.
-    pub unsafe fn ground_brake(&self, object: *mut game::Object) -> Option<f32> {
+    pub unsafe fn ground_brake(&self, object: game::Handle) -> Option<f32> {
         let id = game::battle_object_id(object);
         if let Some((_, value)) = self.ground_brake.get().filter(|(cached, _)| *cached == id) {
             return value;
@@ -276,7 +291,7 @@ impl FrameReads {
         value
     }
     /// Read the common walk/dash thresholds only for held ground spacing.
-    pub unsafe fn walk_limits(&self, object: *mut game::Object) -> Option<(f32, f32)> {
+    pub unsafe fn walk_limits(&self, object: game::Handle) -> Option<(f32, f32)> {
         use kirby_assist_core::shared::timing::motion_hash;
         const COMMON: u64 = motion_hash("common");
         const WALK_STICK_X: u64 = motion_hash("walk_stick_x");
@@ -290,7 +305,7 @@ impl FrameReads {
 
     /// Average horizontal speed over a short input delay. Only native braking
     /// states decelerate here. Never project past rest or reverse direction.
-    pub unsafe fn projected_speed_x(&self, object: *mut game::Object, frames: f32) -> f32 {
+    pub unsafe fn projected_speed_x(&self, object: game::Handle, frames: f32) -> f32 {
         use kirby_assist_core::fighters::native_states::{situation, status};
         let vx = self.speed_x(object);
         if frames <= 0. || vx == 0. || self.situation_kind(object) != situation::GROUND
@@ -309,7 +324,7 @@ impl FrameReads {
     /// `object` must be a live native fighter.
     pub unsafe fn air_physics(
         &self,
-        object: *mut game::Object,
+        object: game::Handle,
         steep_launch: bool,
     ) -> Option<kirby_assist_core::shared::observations::gameplay::AirPhysics> {
         use kirby_assist_core::shared::observations::gameplay::AirPhysics;
@@ -332,7 +347,7 @@ impl FrameReads {
     /// Caches the native reserved X/Y damage speeds for this observation.
     /// # Safety
     /// `object` must be a live native object for the duration of this read.
-    pub unsafe fn damage_launch(&self, object: *mut game::Object) -> [f32; 2] {
+    pub unsafe fn damage_launch(&self, object: game::Handle) -> [f32; 2] {
         let id = game::battle_object_id(object);
         if let Some((_, velocity)) = self.damage_launch.get().filter(|(cached, _)| *cached == id) {
             return velocity;
@@ -348,10 +363,10 @@ impl FrameReads {
     /// Caches and returns the two swept support results for the supplied path.
     /// # Safety
     /// `object` must be a live native object for the duration of the probe.
-    pub unsafe fn ground_support(&self, object: *mut game::Object, position: [f32; 2], vx: f32) -> [bool; 2] {
+    pub unsafe fn ground_support(&self, object: game::Handle, position: [f32; 2], vx: f32) -> [bool; 2] {
         let id = game::battle_object_id(object);
         self.ground.read(id, position, vx, || {
-            super::observations::ground_support(object, position, vx)
+            super::targets::ground_support(object, position, vx)
         })
     }
     cached_reads! {
@@ -363,11 +378,11 @@ impl FrameReads {
         motion_rate(_id, object) -> f32 = Rate: Float(game::motion_rate(object)) => baseline(fighter => fighter.rate);
         pos_x(_id, object) -> f32 = X: Float(game::pos_x(object)) => baseline(fighter => fighter.position[0]);
         pos_y(_id, object) -> f32 = Y: Float(game::pos_y(object)) => baseline(fighter => fighter.position[1]);
-        scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.additional.scale.unwrap_or(f32::NAN));
+        scale(_id, object) -> f32 = Scale: Float(game::scale(object)) => baseline(fighter => fighter.scale_value());
         facing(_id, object) -> f32 = Facing: Float(game::facing(object)) => baseline(fighter => fighter.facing);
         team(_id, object) -> u64 = Team: Motion(game::team(object)) => baseline(fighter => fighter.team);
-        is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object)) => baseline(fighter => fighter.stopped);
-        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.additional.motion_end.unwrap_or(f32::NAN));
+        is_stop(_id, object) -> bool = Stop: Bool(game::is_stop(object)) => baseline(fighter => fighter.stopped_value());
+        motion_end_frame(_id, object) -> f32 = EndFrame: Float(game::motion_end_frame(object)) => baseline(fighter => fighter.end_value());
         speed_x(_id, object) -> f32 =
             Vx: Float(game::speed_x(object, game::ALL_KINETIC_ENERGY_RESERVES)) => baseline(fighter => fighter.velocity[0]);
         speed_y(_id, object) -> f32 =
@@ -378,7 +393,7 @@ impl FrameReads {
     /// Reads a requested previous status, caching the latest-history entry.
     /// # Safety
     /// `object` must be a live native object for the duration of the read.
-    pub unsafe fn previous_status(&self, object: *mut game::Object, history: u32) -> i32 {
+    pub unsafe fn previous_status(&self, object: game::Handle, history: u32) -> i32 {
         if history == 0 { self.latest_previous_status(object) } else { game::previous_status(object, history) }
     }
 }

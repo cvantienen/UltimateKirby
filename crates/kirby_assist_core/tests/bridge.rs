@@ -8,7 +8,6 @@ use kirby_assist_core::{
         survival::combat_assist::SdiContext,
     },
     bridge::{decode, encode, MAX_BYTES},
-    fighters::kirby,
     live_input::LiveConfig,
     manual_controls::ManualContext,
     sequence_config::{Action, Sequence},
@@ -22,7 +21,7 @@ fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned>(value: &T) -> T
 }
 
 #[test]
-fn request_with_full_sequence_storage_and_tuning() {
+fn capture_options_preserve_slot_presence_without_transferring_recipes() {
     let mut config = LiveConfig::default();
     let mut seq = Sequence::default();
     seq.actions.fill(Action::Controller {
@@ -47,9 +46,14 @@ fn request_with_full_sequence_storage_and_tuning() {
         observe_trump: false,
         observe_spacing: true,
         observe_guard: false,
+        observe_counter: true,
     };
-    let (out, wants, snapshot) = round_trip(&(config, needs, policy));
-    assert_eq!(out.assist, config.assist);
+    let options = kirby_assist_core::bridge::api::CaptureOptions::from(&config);
+    let (out, wants, snapshot) = round_trip(&(options, needs, policy));
+    assert!(out.ledge.slots.into_iter().all(|slot| slot));
+    config.assist.sequence_overrides[1] = None;
+    let changed = kirby_assist_core::bridge::api::CaptureOptions::from(&config);
+    assert!(changed.ledge.slots[0] && !changed.ledge.slots[1]);
     assert!(wants.observe_spacing);
     assert_eq!(snapshot.analysis_settings, policy.analysis_settings);
 }
@@ -57,17 +61,6 @@ fn request_with_full_sequence_storage_and_tuning() {
 #[test]
 fn copied_response_with_clocks_and_no_diagnostic_string() {
     let own = NativeObservationBasics::default();
-    let observation = kirby::Observation {
-        object: 7,
-        kind: 6,
-        status: 0,
-        situation: 0,
-        motion: 1,
-        frame: 4.,
-        rate: 1.,
-        stopped: false,
-        facing: 1.,
-    };
     let facts = CapturedFacts {
         rule_observation: None,
         simple_readiness: [false; 3],
@@ -79,10 +72,11 @@ fn copied_response_with_clocks_and_no_diagnostic_string() {
             guard_context: Some(own.gameplay_context()),
         },
         combat: CombatFacts {
-            trip_context: kirby::trip_context(&observation, false, Default::default()),
-            fair_context: kirby::fair_context(&observation, false, || false),
-            fair_pending: false,
-            fair_hit_window: false,
+            strikes: [None; 8],
+            targets: Default::default(),
+            facing: 1.,
+            recovery_frames: None,
+            hit_now: None,
             outward: 1.,
         },
         posture: PostureFacts {
@@ -116,11 +110,7 @@ fn copied_response_with_clocks_and_no_diagnostic_string() {
             trajectory: None,
         },
         oos_context: None,
-        reflect_observation: None,
-        counter_observation: None,
-        counter_attacker_poses: [None; 16],
         spacing_observation: None,
-        counter_aim_direction: None,
     };
     let flags = AutomaticFlags {
         capture_link: true,
@@ -170,6 +160,18 @@ fn copied_response_with_clocks_and_no_diagnostic_string() {
     assert_eq!(statuses, clocks.0);
     assert_eq!(opponent, clocks.1);
     assert_eq!(guard.unwrap().1.motion, u64::MAX);
+}
+
+#[test]
+fn copied_roster_preserves_zero_ids_and_lifecycle_statuses_without_inventing_actors() {
+    use game_reader_api::{Actor, Baseline};
+    let mut frame = Baseline::default();
+    frame.actors[0] = Actor { present: 1, pose_valid: 1, id: 0, status: 3, ..Actor::default() };
+    frame.actors[4] = Actor { present: 1, id: 65536, status: 181, ..Actor::default() };
+    let statuses = frame.statuses();
+    assert_eq!(statuses[0], Some((0, 3)));
+    assert_eq!(statuses[4], Some((65536, 181)));
+    assert_eq!(statuses.iter().flatten().count(), 2);
 }
 
 #[test]

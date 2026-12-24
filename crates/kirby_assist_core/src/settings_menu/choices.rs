@@ -182,13 +182,18 @@ impl MenuSelection {
         self.view_changed();
     }
 
+    fn supported_binding(&self, slot: PresetSlot, helper: Builtin) -> bool {
+        helper.active() || helper == Builtin::Counter && slot.button() == MAPPER_Y
+            && self.y_fighter_kind == crate::fighters::fighter_kinds::LUCINA
+    }
+
     /// Keep saved recipes and their indices intact. An unsupported helper
     /// must leave the original physical button available, including R3.
     pub fn apply_fighter_bindings(&mut self, presets: &MenuPresets, kind: i32) {
         self.y_fighter_kind = kind;
         for slot in PresetSlot::BUTTONS {
             let index = self.choices[slot as usize];
-            if self.choice_builtin(presets, slot, index).is_some_and(|b| !b.active()) {
+            if self.choice_builtin(presets, slot, index).is_some_and(|b| !self.supported_binding(slot, b)) {
                 self.choices[slot as usize] = presets.list(slot).options.len()
                     + Builtin::Normal.visible_template_offset().unwrap();
             }
@@ -408,7 +413,7 @@ impl MenuSelection {
         (0..self.choice_end(presets, slot)).filter_map(move |index| {
             let source = visible(index)?;
             if let Some(helper) = source.builtin() {
-                if !helper.active() { return None; }
+                if !self.supported_binding(slot, helper) { return None; }
                 // Prefer the selected copy of a helper over the first copy.
                 if Some(helper) == preferred && index != selected {
                     return None;

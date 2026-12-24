@@ -157,7 +157,6 @@ unsafe extern "C" fn map_controls(
     wrapper: *mut c_void,
     output: *mut c_void,
     baseline: *const crate::api::Baseline,
-    decision: *mut crate::api::Decision,
     original: crate::api::Original,
     ctx: *mut c_void,
 ) {
@@ -165,7 +164,7 @@ unsafe extern "C" fn map_controls(
         original(ctx);
         return;
     };
-    let (Some(base), Some(decision)) = (baseline.as_ref(), decision.as_mut()) else {
+    let Some(base) = baseline.as_ref() else {
         original(ctx);
         return;
     };
@@ -185,9 +184,6 @@ unsafe extern "C" fn map_controls(
     let sampled =
         game::complete() && !passive_execution() && RUNTIME_ENABLED.load(Ordering::Acquire);
     let poll = mapper::prepare_poll(wrapper, index, output, sampled);
-    if trace {
-        poll.record_decision(decision, sampled.then_some(base.local));
-    }
     let start = timing.map(|_| Instant::now());
     original(ctx);
     let elapsed = start.map_or(Duration::ZERO, |start| start.elapsed());
@@ -277,24 +273,28 @@ fn initialize_configuration() -> Result<(), String> {
     Ok(())
 }
 
-/// Both NROs are resident before the common-module notification. The reader
-/// calls this once and owns the sole native mapper trampoline.
-const _: crate::api::Attach = kirby_assist_attach_v2;
-#[no_mangle]
-pub unsafe extern "C" fn kirby_assist_attach_v2(
-    version: u32,
-    service: crate::api::Exchange,
-    provider: *mut Option<kirby_assist_core::fighters::fighter_data::Provider>,
-) -> Option<crate::api::Mapper> {
-    if version != crate::api::VERSION {
-        return None;
+fn connect_reader(info: &skyline::nro::NroInfo<'_>) {
+    if info.name != "common" || game::SERVICE.get().is_some() {
+        return;
     }
-    let config = CONFIG.get()?;
-    let provider=provider.as_mut()?;
-    game::SERVICE.set(service).ok()?;
-    *provider=Some(kirby_assist_core::fighters::fighter_data::provide);
-    LIVE_EXECUTION.store(config.controls.enabled, Ordering::Release);
-    Some(map_controls)
+    let Some(config) = CONFIG.get() else { return };
+    let mut address = 0usize;
+    unsafe {
+        if skyline::nn::ro::LookupSymbol(&mut address, c"game_reader_subscribe_v6".as_ptr().cast()) != 0
+            || address == 0 || address % 4 != 0
+        {
+            skyline_log!("[kirby_assist] matching Game Reader not found; input disabled");
+            return;
+        }
+        let subscribe: crate::api::Subscribe = std::mem::transmute(address);
+        let Some(service) = subscribe(crate::api::VERSION, map_controls) else {
+            skyline_log!("[kirby_assist] Game Reader subscription rejected; input disabled");
+            return;
+        };
+        if game::SERVICE.set(service).is_ok() {
+            LIVE_EXECUTION.store(config.controls.enabled, Ordering::Release);
+        }
+    }
 }
 
 pub fn install() {
@@ -302,8 +302,12 @@ pub fn install() {
         skyline_log!("[kirby_assist] configuration failed: {error}");
         return;
     }
+    if let Err(error) = skyline::nro::add_hook(connect_reader) {
+        skyline_log!("[kirby_assist] reader registration failed: {error}");
+        return;
+    }
     MASTER_IN_MATCH.store(true, Ordering::Release);
     settings_menu::install();
     master_switch::install();
-    skyline_log!("[kirby_assist] menu ready; awaiting reader v2");
+    skyline_log!("[kirby_assist] menu ready; awaiting Game Reader");
 }

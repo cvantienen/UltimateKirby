@@ -87,7 +87,7 @@ unsafe fn record_hurtboxes(
         detail.floats[6] = part.radius;
         detail.ints = [part.raw_status, part.effective_status, 0, 0];
         observe_geometry(detail);
-        // Preserve invincible and intangible geometry too. The assistance
+        // Preserve invincible and intangible geometry too. The measured
         // body calculation intentionally considers only vulnerable parts.
         if part.radius == 0. { continue; }
         if part.bone == 0 || part.bone >> 40 != 0 {
@@ -286,7 +286,8 @@ unsafe fn transform_joint(
         reader::unavailable();
         result = invalid_vector();
     } else if ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
-        if !hurtbox { reader::unavailable(); }
+        // An unavailable transform rejects that shape, not unrelated observations.
+        if !hurtbox { unavailable_observation(); }
         result = invalid_vector();
     }
     let mut detail = geometry_detail(id, lease.stamp.1, 2, [joint_hash, u64::from(apply_transform)]);
@@ -314,8 +315,11 @@ pub unsafe fn cliff_position(object: *mut native::Object) -> native::Vector3 {
     detail.availability = if valid { 1 } else { 4 };
     detail.floats[..3].copy_from_slice(&[result.x, result.y, result.z]);
     observe_geometry(detail);
-    if !valid || ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
+    if !valid {
         reader::unavailable();
+        return invalid_vector();
+    }
+    if ![result.x, result.y, result.z].iter().all(|v| v.is_finite()) {
         return invalid_vector();
     }
     result
@@ -381,7 +385,7 @@ pub(super) unsafe fn transform_body(
     object: *mut native::Object,
     snapshot: &crate::game_reader::hurtboxes::HurtboxSnapshot,
     scale: f32,
-) -> kirby_assist_core::shared::observations::projectile_geometry::Body {
+) -> game_reader_api::geometry::Body {
     snapshot.body(scale, |bone, [x, y, z]| {
         let mut result = invalid_vector();
         transform_joint(object, bone, &native::Vector3 { x, y, z }, &mut result, true, true);
@@ -401,10 +405,10 @@ pub(super) unsafe fn collision_sample<T>(object: *mut native::Object, read: impl
 
 #[cfg(not(test))]
 pub(crate) unsafe fn fighter_body(object: *mut native::Object, scale: f32)
-    -> kirby_assist_core::shared::observations::projectile_geometry::Body
+    -> game_reader_api::geometry::Body
 {
     use crate::game_reader::hurtboxes;
-    use kirby_assist_core::shared::observations::projectile_geometry::Body;
+    use game_reader_api::geometry::Body;
     collision_sample(object, |id| match hurtboxes::read(id) {
         Ok(snapshot) => transform_body(object, &snapshot, scale),
         Err(hurtboxes::ReadError::UnsupportedLayout) => Body::Unsupported,

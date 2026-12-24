@@ -10,7 +10,7 @@ pub(super) use super::tech_types::{TechAssessment, TECH_INPUT_DELAY_FRAMES};
 /// Reads the fighter's consumed Guard and independent damage-reaction clock.
 /// # Safety
 /// `object` must be a live fighter with the pinned native control/work modules.
-pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (bool, Option<f32>) {
+pub(super) unsafe fn input_feedback(object: game::Handle, status: i32) -> (bool, Option<f32>) {
     use kirby_assist_core::fighters::native_states::{status as native, work_ids};
     use kirby_assist_core::assistance::survival::tech_prediction::{is_tech_status, is_tumble_status};
 
@@ -20,7 +20,7 @@ pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (
     let reaction = (status == native::DAMAGE_AIR || is_tumble_status(status)).then(|| {
         game::work_float(object, work_ids::FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_REACTION_FRAME)
     });
-    (guard, reaction)
+    (guard, reaction.filter(|v| v.is_finite()))
 }
 
 /// Reads only native status, work flags, and passive transition terms.
@@ -30,7 +30,7 @@ pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (
 #[allow(clippy::too_many_arguments)] // Shared signature with the host observation fixture.
 pub(super) unsafe fn assess_tech(
     reads: &super::frame::FrameReads,
-    object: *mut game::Object,
+    object: game::Handle,
     enabled: bool,
     _horizon: f32,
     _input_delay: f32,
@@ -89,12 +89,23 @@ pub(super) unsafe fn assess_tech(
         wall_enabled,
         ceiling_enabled,
     );
-    // The native rhombus component order and selector are unverified. A
-    // hurtbox or model scale cannot substitute for the stage collision shape.
+    // Touch flags can precede the situation change. Only accept a surface we
+    // are moving into, with its corresponding native passive term enabled.
+    let early_touch = !native_contact && !passive_disabled && !stopped
+        && situation == kirby_assist_core::fighters::native_states::situation::AIR
+        && kirby_assist_core::assistance::survival::tech_prediction::is_tumble_status(status)
+        && (floor_enabled || wall_enabled || ceiling_enabled)
+        && game::surface_contacts(object).is_some_and(|[down, left, right, up]| {
+            let vx = reads.speed_x(object);
+            let vy = reads.speed_y(object);
+            floor_enabled && down && vy < 0.
+                || wall_enabled && (left && vx < 0. || right && vx > 0.)
+                || ceiling_enabled && up && vy > 0.
+        });
     TechAssessment {
         status,
         situation,
-        contact_in: native_contact.then_some(0.),
+        contact_in: (native_contact || early_touch).then_some(0.),
         remaining_stop,
     }
 }

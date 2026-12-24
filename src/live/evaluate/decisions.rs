@@ -7,7 +7,7 @@ use super::{
 use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
-use kirby_assist_core::fighters::kirby::FollowupSample;
+use kirby_assist_core::fighters::kirby::{self, FollowupSample};
 use kirby_assist_core::assistance::autopilot_guard::GuardSample;
 use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
 use kirby_assist_core::assistance::controller::action_owner::Owner;
@@ -43,6 +43,8 @@ pub(super) struct SnapshotProvenance {
 }
 
 pub(super) fn sample_spacing(state: &mut State, snapshot: &BattleSnapshot, tick: i64) {
+    state.combat.spacing.observe(snapshot.provenance.id.generation, snapshot.object_id,
+        snapshot.fighter_kind, &snapshot.facts.combat.strikes);
     // Only this snapshot's guard decision may suppress a spacing report.
     let held = snapshot.policy.spacing_allowed
         && state.spacing_allowed()
@@ -58,6 +60,22 @@ fn sample_kirby(state: &mut State, snapshot: &BattleSnapshot) {
     let combo_enabled = state.presentation.settings_menu.as_ref()
         .and_then(|m| m.for_fighter(snapshot.fighter_kind))
         .is_some_and(|m| m.combo_assist());
+    let combat = &snapshot.facts.combat;
+    let pose = &snapshot.own.native;
+    let observation = kirby::Observation {
+        object: snapshot.object_id,
+        kind: snapshot.fighter_kind,
+        status: snapshot.tech_obs.assessment.status,
+        situation: snapshot.tech_obs.assessment.situation,
+        motion: pose.motion_kind,
+        frame: pose.motion_frame,
+        rate: pose.motion_rate,
+        stopped: pose.stopped,
+        facing: combat.facing,
+    };
+    let mut trip = kirby::trip_context(&observation, snapshot.flags.trip_kirby, combat.targets);
+    trip.smash_buffer_open |= combat.recovery_frames.is_some_and(|remaining| remaining <= 6.);
+    let fair = kirby::fair_context(&observation, combat.hit_now.is_some(), || combat.hit_now == Some(true));
     state.combat.kirby.sample(FollowupSample {
         kind: snapshot.fighter_kind,
         combo_enabled,
@@ -65,13 +83,13 @@ fn sample_kirby(state: &mut State, snapshot: &BattleSnapshot) {
         trip_enabled: snapshot.flags.trip_kirby,
         allow_fair: snapshot.allows_response(state, Owner::Fair),
         allow_trip: snapshot.allows_response(state, Owner::Trip),
-        fair: snapshot.facts.combat.fair_context,
+        fair,
         velocity_y: snapshot.facts.combo_velocity_y,
-        trip: snapshot.facts.combat.trip_context,
+        trip,
     });
     if state.delivery.trace.enabled() {
         state.combat.kirby.record_training(
-            &mut state.delivery.trace.training, &snapshot.facts.combat.trip_context, combo_enabled,
+            &mut state.delivery.trace.training, &trip, combo_enabled,
         );
     }
     if state.combat.kirby.fair_output.owned == 0 {
@@ -237,6 +255,7 @@ pub(super) fn evaluate(
     admit_automatic(state, snapshot);
     sample_reactions(state, snapshot);
     sample_kirby(state, snapshot);
+    sample_counter(state, snapshot);
     if let Some(context) = snapshot.facts.ledge.guard_context {
         sample_defensive_guard(state, snapshot, &context);
     } else {
@@ -441,7 +460,26 @@ pub(super) fn sample_ledge_response(
     }
 }
 
-/// Advances defensive guard state using admitted threat and action facts.
+/// A hold watches for contact without reserving a special during idle polls.
+pub(super) fn sample_counter(state: &mut State, snapshot: &BattleSnapshot) {
+    use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment;
+    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
+    let held = snapshot.fighter_kind == LUCINA && state.held_modes().counter_watch;
+    let incoming = snapshot.facts.ledge.guard_assessment;
+    let delay = snapshot.own.sequence_input_delay;
+    // Lucina's Down B (Counter) starts on frame six, not the retaliatory hit's frame four.
+    state.survival.counter_press = held && !snapshot.own.native.stopped
+        && !snapshot.flags.capture_link && !snapshot.tech_obs.clatter
+        && snapshot.facts.ledge.guard_context.is_some_and(|c| c.can_down_special)
+        && (0.0..=12.).contains(&delay)
+        && matches!(incoming, IncomingAssessment::ObservedGeometry {
+            source: Some(id), time: Some(time), hit: true,
+        } if id != snapshot.object_id && id >> 28 == 0 && (delay + 6. ..=delay + 7.).contains(&time));
+    if !held || !matches!(incoming, IncomingAssessment::ObservedGeometry { hit: true, .. }) {
+        state.survival.counter_delivered = false;
+    }
+}
+
 pub(super) fn sample_defensive_guard(
     state: &mut State,
     snapshot: &BattleSnapshot,

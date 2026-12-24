@@ -10,6 +10,10 @@ extern "C" {}
 
 use kirby_assist_core::bridge::api;
 mod reader_client;
+use reader_client::facts as game_reader;
+use game_reader::grabs;
+#[path = "reader_client/grab_forecast.rs"]
+mod grab_forecast;
 mod live;
 
 #[skyline::main(name = "kirby_assist")]

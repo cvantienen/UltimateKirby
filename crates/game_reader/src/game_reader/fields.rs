@@ -1,7 +1,8 @@
 //! Read-only, fighter-specific instance selectors from skyline-smash d2ca90d.
 //! Work IDs overlap across kinds. Never use the selected costume or copied ability
 //! to choose a fighter's allocation layout.
-use kirby_assist_core::{fighters::{fighter_kinds as kind, native_states::work_ids}, recording_schema::Query};
+use game_reader_api::recording_schema::Query;
+use game_reader_api::fighters::{fighter_kinds as kind, native_states::work_ids};
 
 type Fields = &'static [(Query, i32)];
 // A single layout declaration drives both direct dispatch and fixed sample capacity.

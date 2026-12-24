@@ -11,7 +11,7 @@ pub mod combat_assist {
     pub struct SdiContext {
         pub object: u32,
         pub damage_stop: bool,
-        /// Current victim damage percentage; automatic SDI stops above 60%.
+        /// Current victim damage percentage.
         pub damage_percent: f32,
         pub remaining: u64,
         pub input_delay: f32,
@@ -26,8 +26,8 @@ pub mod combat_assist {
         manual_control: bool,
     }
     impl SdiState {
-        fn eligible(enabled: bool, ctx: SdiContext) -> bool {
-            enabled && ctx.damage_stop && (0.0..=60.0).contains(&ctx.damage_percent)
+        pub fn eligible(enabled: bool, ctx: SdiContext) -> bool {
+            enabled && ctx.damage_stop && ctx.damage_percent.is_finite() && ctx.damage_percent >= 0.
                 && ctx.remaining <= MAX_DAMAGE_STOP_DI_FRAMES
                 && launch_di_window(ctx.input_delay).is_some_and(|window| ctx.remaining > window)
         }

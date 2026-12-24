@@ -71,6 +71,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         observe_trump: trump_held || trump.active(),
         observe_spacing: state.spacing_allowed(),
         observe_guard: menu.is_some_and(|menu| menu.auto_shield_active()),
+        observe_counter: state.held_modes().counter_watch,
     }
 }
 
@@ -189,13 +190,6 @@ fn snapshot_observation_policy(
         } else {
             (false, false)
         },
-        counter_config: None,
-        counter_held: false,
-        reflect_config: None,
-        reflect_targets: None,
-        reflect_allowed: false,
-        counter_allowed: false,
-        counter_aim_target: None,
         spacing_held,
         spacing_allowed: current && state.spacing_allowed(),
         oos_enabled: grabs_enabled,
@@ -230,18 +224,14 @@ fn snapshot_observation_policy(
     }
 }
 
-#[cfg(test)]
-/// Derives the automatic-mode scope, Kirby follow-up watches and grab limits
-/// from the policy snapshot and the fighter's own pose.
-pub(super) unsafe fn derive_automatic_flags(
-    reads: &frame::FrameReads,
-    object: *mut game::Object,
-    _config: &Config,
-    fighter_kind: i32,
-    own: &NativeObservationBasics,
+pub(super) fn derive_automatic_flags(
+    base: &crate::api::Baseline,
     policy: &ObservationPolicySnapshot,
 ) -> AutomaticFlags {
-    let NativeFighterPose { status: native_status, situation, stopped, .. } = own.native;
+    let native_status = base.status;
+    let fighter_kind = base.kind;
+    let situation = base.situation;
+    let stopped = base.stopped != 0;
     let ObservationPolicySnapshot {
         automatic_suspended,
         trip_queued,
@@ -259,7 +249,7 @@ pub(super) unsafe fn derive_automatic_flags(
     let watch_responses = rules_on || oos_enabled || grab_dodge_enabled;
     // The baseline includes both capture links even with reaction rules off.
     // Other policies need the same safety gate independently of those rules.
-    let capture_link = reads.capture_link(object);
+    let capture_link = base.capture_link != 0;
     let automatic_scope = kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope::new(
         !watch_responses,
         native_status,
@@ -284,7 +274,7 @@ pub(super) unsafe fn derive_automatic_flags(
             fighter_kind,
         );
     let fallback_grab_range = if oos_enabled {
-        kirby_assist_core::fighters::fighter_data::standing_reach(fighter_kind, reads.scale(object)).unwrap_or(0.)
+        kirby_assist_core::fighters::fighter_data::standing_reach(fighter_kind, base.scale).unwrap_or(0.)
     } else {
         0.
     };

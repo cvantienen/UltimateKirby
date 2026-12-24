@@ -14,15 +14,24 @@ MAX_PAYLOAD = 524288
 HELLO, FRAME, END, HEARTBEAT, SCENE, MENU = range(1, 7)
 SCENE_DATA = struct.Struct('<BBBBIII')
 MENU_DATA = struct.Struct('<BBHi')
-PHASES = ('Unknown', 'Idle (nonbattle)', 'Playing', 'Results')
+PHASES = ('Unknown', 'Idle (not Ready-Go)', 'Playing', 'Results')
+MODE_CONTEXTS = {
+    0x01000000: 'Menu hub', 0x02010000: 'Smash', 0x04040000: 'Training',
+    # The Solo word persists on return to Solo / Co-op. Neither word identifies the page.
+    0x07010100: 'Quickplay', 0x07010101: 'Quickplay',
+    0x07010200: 'Battle Arena',
+}
 PAGES = ('Ledge', 'Buttons', 'Assists', 'Fighter', 'Style', 'TCP', 'Diagnostics')
 
 
 def decode_scene(payload):
     phase, training, initialized, melee, mode, valid, buttons = SCENE_DATA.unpack(payload)
-    if phase >= len(PHASES) or training not in (0, 1, 255) or initialized not in (0, 1, 255):
+    if phase >= len(PHASES) or training not in (0, 1, 255) or initialized not in (0, 1, 255) or valid & ~7:
         raise ValueError('Invalid scene telemetry')
-    return dict(phase=PHASES[phase], training=None if training == 255 else bool(training),
+    context = MODE_CONTEXTS.get(mode) if valid & 1 and initialized == 1 else None
+    if phase in (2, 3) and (context in ('Menu hub', 'Quickplay') or (training != 255 and context and (context == 'Training') != bool(training))):
+        context = None
+    return dict(phase=PHASES[phase], context=context, training=None if training == 255 else bool(training),
                 initialized=bool(initialized) if valid & 1 and initialized != 255 else None,
                 melee=melee if valid & 1 else None, mode=mode if valid & 1 else None,
                 valid=valid, buttons=buttons if valid & 2 else None)
@@ -66,7 +75,7 @@ class IncompleteStream(ValueError):
     """The transport closed before the next complete envelope."""
 
 
-def envelopes(stream, *, full=False):
+def envelopes(stream, *, full=False, archive=None):
     """Validate a single session from a buffered TCP stream or KBTM file."""
     session = None
     sequence = dropped = failures = elapsed = 0
@@ -75,6 +84,7 @@ def envelopes(stream, *, full=False):
             raise IncompleteStream('Truncated telemetry header')
         magic, version, kind, reserved, size, sid, seq, gen, us, lost, failed = HEADER.unpack(header)
         if (magic != b'KBTM' or version != 1 or reserved or size > MAX_PAYLOAD
+                or not sid or (kind in (FRAME, END) and not gen)
                 or kind not in (HELLO, FRAME, END, HEARTBEAT, SCENE, MENU)
                 or (kind == SCENE and (gen or size != SCENE_DATA.size))
                 or (kind == MENU and (gen or size != MENU_DATA.size))
@@ -95,6 +105,8 @@ def envelopes(stream, *, full=False):
         elif kind == MENU:
             decode_menu(payload)
         session, sequence, elapsed, dropped, failures = sid, seq + 1, us, lost, failed
+        if archive is not None:
+            archive.write(header + payload)
         yield Envelope(header, kind, sid, seq, gen, us, lost, failed, payload)
     if session is None:
         raise IncompleteStream('Missing hello')
@@ -102,25 +114,24 @@ def envelopes(stream, *, full=False):
 
 def receive(stream, archive=None, *, full=False, extract=None):
     """Read a blocking buffered stream; retain only the current envelope."""
+    previous_scene = None
     frames = total = dropped = failures = 0
     start = last = time.monotonic()
-    for header, kind, sid, seq, gen, us, lost, failed, payload in envelopes(stream, full=full):
+    for header, kind, sid, seq, gen, us, lost, failed, payload in envelopes(stream, full=full, archive=archive):
         if kind == FRAME:
             frames += 1
             if frames == 1:
                 print(f'First frame: seq={seq} generation={gen}', flush=True)
             if seq == extract:
                 return payload
-        elif kind == SCENE:
+        elif kind == SCENE and payload != previous_scene:
+            previous_scene = payload
             print(f'seq={seq} elapsed_us={us} scene={decode_scene(payload)}', flush=True)
         elif kind == MENU:
             menu = decode_menu(payload)
             page = (menu['page'] or 'unknown page') if menu['visible'] else 'hidden'
             fighter = menu['fighter_kind'] if menu['fighter_kind'] is not None else 'unknown'
             print(f'seq={seq} elapsed_us={us} Kirby Assist overlay={page} fighter_kind={fighter}', flush=True)
-        if archive is not None:
-            archive.write(header)
-            archive.write(payload)
         dropped, failures = lost, failed
         total += HEADER.size + len(payload)
         now = time.monotonic()
@@ -143,7 +154,10 @@ def main():
     parser.add_argument('--archive', type=Path, help='Create a new local KBTM archive')
     parser.add_argument('--validate', action='store_true', help='Fully decode each frame (slower)')
     parser.add_argument('--extract', type=int, metavar='SEQ', help='Replay to frame SEQ and create frame-SEQ.bin')
+    parser.add_argument('--jsonl', action='store_true', help='Stream named events to stdout instead of statistics')
     args = parser.parse_args()
+    if args.jsonl and args.extract is not None:
+        parser.error('--jsonl cannot be combined with --extract')
     if (args.archive and args.replay) or (args.extract is not None and not args.replay):
         parser.error('Use --archive with a host or --extract with --replay')
     try:
@@ -155,6 +169,12 @@ def main():
                 sock = stack.enter_context(socket.create_connection((args.host, 42420), timeout=10))
                 stream = stack.enter_context(sock.makefile('rb', buffering=65536))
             archive = stack.enter_context(args.archive.open('xb')) if args.archive else None
+            if args.jsonl:
+                import json
+                from telemetry_fields import named_events
+                for event in named_events(envelopes(stream, archive=archive)):
+                    print(json.dumps(event, allow_nan=False, separators=(',', ':')), flush=True)
+                return
             frame = receive(stream, archive, full=args.validate, extract=args.extract)
             if frame is not None:
                 with Path(f'frame-{args.extract}.bin').open('xb') as out:

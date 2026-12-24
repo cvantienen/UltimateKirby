@@ -163,7 +163,7 @@ pub unsafe fn read(object: u32) -> Result<HurtboxSnapshot, ReadError> {
     })
 }
 
-use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
+use game_reader_api::geometry::{Body, BodyBounds};
 
 impl HurtboxSnapshot {
     /// A partially transformed group would underestimate the fighter's extent.

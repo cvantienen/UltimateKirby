@@ -8,7 +8,7 @@ use super::{active_fighter_manager, fighter_manager_instance, game, game_entry_i
 use crate::game_reader::{roster_fighter_kind, roster_work_int};
 #[cfg(test)]
 use game::{fighter_kind as roster_fighter_kind, work_int as roster_work_int};
-use kirby_assist_core::shared::observations::battle_objects::{
+use game_reader_api::objects::{
     append_fighter, FightersInGame, ManagerRoster, BITSHIFT_CATEGORY, OBJECT_CATEGORY_FIGHTER,
 };
 
@@ -73,14 +73,14 @@ unsafe fn append_partner(ids: &mut FightersInGame, id: u32, object: *mut game::O
     let kind = roster_fighter_kind(id);
     if !matches!(
         kind,
-        kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO
-            | kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA
+        game_reader_api::fighters::fighter_kinds::ICE_CLIMBERS_POPO
+            | game_reader_api::fighters::fighter_kinds::ICE_CLIMBERS_NANA
     ) {
         return;
     }
     let partner = roster_work_int(
             object,
-            kirby_assist_core::fighters::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
+            game_reader_api::fighters::native_states::work_ids::FIGHTER_POPO_INSTANCE_WORK_ID_INT_PARTNER_OBJECT_ID,
         ) as u32;
     if partner == id
         || partner >> 28 != OBJECT_CATEGORY_FIGHTER
@@ -93,10 +93,10 @@ unsafe fn append_partner(ids: &mut FightersInGame, id: u32, object: *mut game::O
         || game::battle_object_id(other) != partner
         || game_entry_id(partner) != entry_id
         || roster_fighter_kind(partner)
-            != if kind == kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO {
-                kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA
+            != if kind == game_reader_api::fighters::fighter_kinds::ICE_CLIMBERS_POPO {
+                game_reader_api::fighters::fighter_kinds::ICE_CLIMBERS_NANA
             } else {
-                kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO
+                game_reader_api::fighters::fighter_kinds::ICE_CLIMBERS_POPO
             }
     {
         return;
@@ -127,7 +127,7 @@ pub(crate) unsafe fn human_fighter(object: *mut game::Object) -> bool {
     }
     let entry = game::fighter_entry(manager, entry_id) as *mut game::Object;
     // An Ice Climber partner shares the leader's human entry and can share a
-    // mapper index. Only the entry's current actor may drive local assistance.
+    // mapper index. Only the entry's current actor may own the local controller route.
     if !game::object_pointer_aligned(entry) || game::current_fighter_id(entry) != u64::from(id) {
         return false;
     }

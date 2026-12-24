@@ -35,8 +35,8 @@ pub(crate) struct World {
 impl World {
     /// A held guard has coincident endpoints. Use the inscribed sphere
     /// during nonuniform scaling so empty corners never become contacts.
-    pub(crate) fn bubble(&self) -> Option<kirby_assist_core::shared::observations::projectile_geometry::GuardBubble> {
-        use kirby_assist_core::shared::observations::projectile_geometry::GuardBubble;
+    pub(crate) fn bubble(&self) -> Option<game_reader_api::geometry::GuardBubble> {
+        use game_reader_api::geometry::GuardBubble;
         let basis = self.axes?;
         let [x, y, z, x2, y2, z2, radius] = self.shape;
         if [x, y, z] != [x2, y2, z2] || !self.shape.iter().all(|v| v.is_finite()) || radius <= 0. {

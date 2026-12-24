@@ -1,5 +1,5 @@
 //! Native HID sampling; the master worker retains ownership of its 16 ms loop.
-use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
+use game_reader_api::input::HANDHELD_NPAD_ID;
 
 const NPAD_STYLE_FULL_KEY: u32 = 0x1;
 const NPAD_STYLE_HANDHELD: u32 = 0x2;

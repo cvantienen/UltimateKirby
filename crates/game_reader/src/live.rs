@@ -1,13 +1,8 @@
-//! Sole owner of game-state hooks, native sampling and TCP. Assistance is optional.
+//! Sole owner of game-state hooks, native sampling and TCP. Consumers subscribe at common-module load.
 use crate::game_reader as game;
 pub(crate) use game::controller;
-use kirby_assist_core::{
-    assistance::{ledge_trump::nearest_floor_edge, survival::combat_assist::SdiContext},
-    bridge,
-    live_input::{mapper_hook::mapper_offset, LiveConfig as Config},
-    manual_controls::ManualContext,
-    shared::observations::gameplay::GameplayContext,
-};
+use game_reader_api::{self as api, codec as bridge, input::mapper_offset};
+mod facts;
 use skyline::hooks::{getRegionAddress, Region};
 use std::{
     ffi::c_void,
@@ -16,44 +11,14 @@ use std::{
         OnceLock,
     },
 };
-use kirby_assist_core::bridge::api;
 /// Tracks bounded copied IDs for attacks that may be projectiles.
 #[path = "game_reader/adapters/attack_sources.rs"]
 mod attack_sources;
-use kirby_assist_core::bridge::tech_types;
-/// Builds cached blast-zone and trajectory observations during damage stop.
-#[path = "game_reader/adapters/damage.rs"]
-mod damage;
-/// Caches copied native facts for one synchronous observation.
-#[path = "game_reader/reads/frame.rs"]
-mod frame;
-/// Converts copied native attack geometry for shared defense observations.
-#[path = "game_reader/adapters/hitboxes.rs"]
-mod hitboxes;
-use kirby_assist_core::fighters::kirby as kirby_followups;
 /// Contains pinned native parameter-table and key identifiers.
-pub(crate) mod native_params {
-    /// Native ground-braking parameter key.
-    pub(crate) const PARAM_GROUND_BRAKE: u64 = 0x0c8cc9db76;
-    /// Native vertical air-acceleration parameter key.
-    pub(crate) const PARAM_AIR_ACCEL_Y: u64 = 0xba18057d9;
-    /// Native stable vertical air-speed parameter key.
-    pub(crate) const PARAM_AIR_SPEED_Y_STABLE: u64 = 0x12ec5626fe;
-    /// Native damage-fly-top gravity parameter key.
-    pub(super) const PARAM_DAMAGE_FLY_TOP_GRAVITY: u64 = 0x1a58828323;
-    /// Native damage-fly-top terminal-speed parameter key.
-    pub(super) const PARAM_DAMAGE_FLY_TOP_TERMINAL_SPEED: u64 = 0x1d71e21b0b;
-}
+pub(crate) use api::facts::native_params;
 /// Implements bounded read-only native queries for fighters and stage geometry.
 #[path = "game_reader/reads/mod.rs"]
 pub(crate) mod observations;
-/// Reads native passive-transition eligibility for frame-by-frame auto-tech.
-#[path = "game_reader/adapters/tech.rs"]
-mod tech;
-use observations::{combat_targets, nearest_ledge_opponent};
-use tech::assess_tech;
-#[path = "game_reader/acquisition/mod.rs"]
-mod observation;
 static MANAGER_SLOT: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
@@ -61,9 +26,9 @@ static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
 pub(crate) static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static INTRO: AtomicBool = AtomicBool::new(false);
-static ASSIST: OnceLock<api::Mapper> = OnceLock::new();
-fn feature_activity_allowed() -> bool {
-    ENABLED.load(Ordering::Acquire) && ASSIST.get().is_some()
+static SUBSCRIBER: OnceLock<api::Mapper> = OnceLock::new();
+fn subscriber_active() -> bool {
+    ENABLED.load(Ordering::Acquire) && SUBSCRIBER.get().is_some()
 }
 
 unsafe extern "C" fn exchange(
@@ -79,10 +44,9 @@ unsafe extern "C" fn exchange(
     let input = std::slice::from_raw_parts(input, len);
     let output = std::slice::from_raw_parts_mut(output, cap);
     match op {
-        api::COLLECT if feature_activity_allowed() && MAPPING_CALLBACK.load(Ordering::Acquire) => {
+        api::FACT if subscriber_active() && MAPPING_CALLBACK.load(Ordering::Acquire) => {
             return bridge::decode(input)
-                .and_then(|request| observation::collect(request))
-                .and_then(|response| bridge::encode(&response, output))
+                .and_then(|request| facts::read(request,output))
                 .unwrap_or(0);
         }
         api::STATUS => {
@@ -91,7 +55,6 @@ unsafe extern "C" fn exchange(
                 &api::Status {
                     reader: ENABLED.load(Ordering::Acquire),
                     body: game::hurtboxes::verified(),
-                    reflect: false,
                     enabled: t.enabled,
                     connected: t.connected,
                     error: t.error,
@@ -122,7 +85,7 @@ unsafe extern "C" fn exchange(
                 }
                 api::TCP => game::transport::set_enabled(on && ENABLED.load(Ordering::Acquire)),
                 _ => {
-                    if on && feature_activity_allowed() {
+                    if on && subscriber_active() {
                         attack_sources::tracking(true)
                     } else {
                         attack_sources::clear()
@@ -143,10 +106,6 @@ unsafe extern "C" fn exchange(
             let Some(player)=bridge::decode::<u32>(input).filter(|p|*p<8) else{return 0};
             return bridge::encode(&game::hid::selected_hid_buttons(player),output).unwrap_or(0);
         }
-        api::OVERLAY => {
-            let Some(state)=bridge::decode::<(bool,u8,i32)>(input) else{return 0};
-            game::screens::overlay(state);
-        }
         _ => return 0,
     }
     bridge::encode(&(), output).unwrap_or(0)
@@ -155,6 +114,7 @@ unsafe extern "C" fn exchange(
 fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Baseline {
     let mut b = api::Baseline {
         index,
+        stage: -1,
         ready: -1,
         changing: -1,
         ..Default::default()
@@ -176,10 +136,43 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Ba
             .fighter(s.local, std::time::Instant::now())
             .filter(|f| f.has_combat_state())
         {
+            b.stage = s.stage_id.unwrap_or(-1);
+            b.verified_layout = game::verified_layout().into();
+            b.unresolved = s.context.unresolved_entries;
+            b.roster = s.roster_ids.map(|id| id.unwrap_or(u32::MAX));
+            for (out, actor) in b.actors.iter_mut().zip(&s.fighters) {
+                let Some(actor) = actor else { continue };
+                out.present = 1;
+                out.id = actor.id;
+                out.kind = actor.kind;
+                out.status = actor.status;
+                out.situation = actor.situation;
+                if actor.stable_combat_pose() {
+                    out.pose_valid = 1;
+                    out.team = actor.team;
+                    out.entry = actor.additional.entry_id.unwrap_or(-1);
+                    out.previous_status = actor.previous_status;
+                    out.stopped = actor.stopped.into();
+                    out.links = actor.capture_links.map(u8::from);
+                    out.scale = actor.additional.scale.unwrap_or(f32::NAN);
+                    out.motion_end = actor.additional.motion_end.unwrap_or(f32::NAN);
+                    out.shield = actor.additional.shield.map_or([f32::NAN;2], |v| [v.current,v.maximum]);
+                    out.motion = actor.motion;
+                    out.frame = actor.frame;
+                    out.rate = actor.rate;
+                    out.position = actor.position;
+                    out.velocity = actor.velocity;
+                    out.facing = actor.facing;
+                    out.damage = actor.damage;
+                }
+            }
             b.sampled = 1;
             b.generation = s.generation;
             b.update = s.update;
             b.local = f.id;
+            b.scale = f.additional.scale.unwrap_or(f32::NAN);
+            b.motion = f.motion;
+            b.capture_link = f.capture_links.contains(&true).into();
             b.status = f.status;
             b.kind = f.kind;
             b.age_us = s.captured.elapsed().as_micros() as u64;
@@ -226,7 +219,7 @@ unsafe extern "C" fn invoke(ctx: *mut c_void) {
     }
 }
 #[skyline::hook(offset = MAPPING_OFFSET.load(Ordering::Relaxed))]
-/// Temporarily overlays accepted assistance on native controller data,
+/// Temporarily overlays a changed controller report on native controller data,
 /// chains the mapper, then restores physical state.
 /// # Safety
 /// Native arguments must match the pinned mapper ABI (ABI stands for Application Binary Interface) and point to live mapping data.
@@ -247,25 +240,19 @@ unsafe fn map_controls(
     }
     let enabled = ENABLED.load(Ordering::Acquire);
     let recording = enabled && game::recording_enabled();
-    if recording {
-        use observations::BattlePhase;
-        let phase=match observations::battle_phase(){Some(BattlePhase::Playing)=>2,Some(BattlePhase::Idle)=>1,Some(BattlePhase::Results)=>3,None=>0};
-        game::screens::observe(phase,game::is_training_mode());
-    }
     let mut reader = enabled.then(game::Reader::new);
     if recording {
         if let Some(r) = reader.as_mut() {
             game::recording_pulse(true, r);
         }
     }
-    let capture = recording.then(|| game::controller_capture::begin(wrapper, index, output));
-    if let Some(assist) = ASSIST.get() {
+    let _capture = recording.then(|| game::controller_capture::begin(wrapper, index, output));
+    if let Some(callback) = SUBSCRIBER.get() {
         let sample = reader
             .as_mut()
             .and_then(|r| game::sample_mapper(wrapper, index, r));
         let base = baseline(index, sample.as_ref());
         let _lease = game::SampleLease::install(sample);
-        let mut decision = api::Decision::default();
         let pad=controller::local_controller(wrapper,index).unwrap_or(std::ptr::null_mut());
         let physical=pad.as_ref().map(controller::Controller::report).unwrap_or_default();
         let mut proposed=physical;
@@ -282,11 +269,8 @@ unsafe fn map_controls(
             arg,
         };
         let ctx = std::ptr::addr_of_mut!(mapping).cast();
-        assist(index, report.cast(), mapped.cast(), &base, &mut decision, invoke, ctx);
+        callback(index, report.cast(), mapped.cast(), &base, invoke, ctx);
         invoke(ctx);
-        if let Some(c) = capture.filter(|_| decision.valid == 1) {
-            c.decision(sample.map(|s| s.local), decision.flags, decision.owner);
-        }
     } else {
         original!()(mappings, index, output, wrapper, arg);
     }
@@ -310,7 +294,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
         return flags;
     }
     let id = game::battle_object_id(object);
-    if id >> 28 != kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER
+    if id >> 28 != api::objects::OBJECT_CATEGORY_FIGHTER
         || !game::is_active(id)
         || game::module_accessor(id) != object
     {
@@ -319,7 +303,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if game::recording_enabled() {
         game::recording_pulse(false, &mut game::Reader::new());
     }
-    if game::scene_status(object) == kirby_assist_core::fighters::native_states::status::ENTRY {
+    if game::scene_status(object) == api::fighters::native_states::status::ENTRY {
         INTRO.store(true, Ordering::Release);
     }
     flags
@@ -353,6 +337,24 @@ unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
     Ok(())
 }
 
+static REGISTERED: AtomicBool = AtomicBool::new(false);
+
+/// Register one process-lifetime consumer. No consumer is required for TCP capture.
+/// # Safety
+/// The callback must remain valid until title exit and match the negotiated ABI.
+#[no_mangle]
+pub unsafe extern "C" fn game_reader_subscribe_v6(
+    version: u32,
+    callback: api::Mapper,
+) -> Option<api::Exchange> {
+    if version != api::VERSION || !REGISTERED.load(Ordering::Acquire)
+    {
+        return None;
+    }
+    SUBSCRIBER.set(callback).ok()?;
+    Some(exchange)
+}
+
 pub fn install() {
     if let Err(e) = unsafe { resolve_battle_startup() } {
         println!("[game_reader] unavailable: {e}");
@@ -360,7 +362,9 @@ pub fn install() {
     }
     if let Err(e) = skyline::nro::add_hook(common) {
         println!("[game_reader] registration failed: {e}");
+        return;
     }
+    REGISTERED.store(true, Ordering::Release);
 }
 fn common(info: &skyline::nro::NroInfo<'_>) {
     static ONCE: AtomicBool = AtomicBool::new(false);
@@ -370,25 +374,8 @@ fn common(info: &skyline::nro::NroInfo<'_>) {
     game::init_counter();
     game::scene::init();
     game::init_collision_readers();
-    let mut ptr = 0usize;
-    unsafe {
-        if skyline::nn::ro::LookupSymbol(&mut ptr, c"kirby_assist_attach_v2".as_ptr().cast()) == 0
-            && ptr != 0
-            && ptr % 4 == 0
-        {
-            let attach: api::Attach = std::mem::transmute(ptr);
-            let mut provider=None;
-            if let Some(callback) = attach(api::VERSION, exchange, &mut provider) {
-                if provider.is_some_and(kirby_assist_core::fighters::fighter_data::install_provider) {
-                    let _ = ASSIST.set(callback);
-                }
-            }
-        }
-        attack_sources::install(ASSIST.get().is_some());
-    }
+    game::transport::set_enabled(crate::config::tcp_enabled());
+    unsafe { attack_sources::install(); }
     skyline::install_hooks!(observe_commands, map_controls);
-    println!(
-        "[game_reader] native ready, assist={} tcp=off",
-        ASSIST.get().is_some()
-    );
+    println!("[game_reader] native ready, tcp={}", game::transport::status().enabled);
 }

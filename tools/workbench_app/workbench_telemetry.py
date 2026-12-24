@@ -14,31 +14,35 @@ import time
 from lan_network import private_ipv4, require_direct_lan_route
 from receive_telemetry import (END, FRAME, HEADER, HELLO, MENU, SCENE, Envelope, IncompleteStream,
                                decode_menu, decode_scene, envelopes)
-from workbench_battle import MAX_MATCH_BYTES, decode
+from workbench_battle import MAX_MATCH_BYTES, QUERY_SCHEMA, decode
 
 MAX_FRAMES = 1_000_000
 LEASE_SECONDS = 30
 
 
-def frame_info(packet):
+def frame_info(packet, baseline):
     return dict(session=str(packet.session), sequence=str(packet.sequence),
                 elapsed_us=packet.elapsed_us, dropped=str(packet.dropped),
-                native_failures=str(packet.failures))
+                native_failures=str(packet.failures),
+                session_drops=str(packet.dropped - baseline[0]),
+                session_failures=str(packet.failures - baseline[1]))
 
 
 def activity(row):
-    return ', '.join(f"{f['name']} · {f['status_name']}" for f in row['fighters']) or 'No fighters observed'
+    return ', '.join(f"{f['name']} #{f['id']} · {f['status_name']}" for f in row['fighters']) or 'No fighters observed'
 
 
 def describe(kind, payload):
     if kind == SCENE:
         scene = decode_scene(payload)
-        return f"Scene: {scene['phase']} · mode {scene['mode'] if scene['mode'] is not None else 'unknown'}"
+        context = f"{scene['context']} · " if scene['context'] else ''
+        buttons = f" · HID 0x{scene['buttons']:08x}" if scene['buttons'] is not None else ''
+        return f"Scene: {context}{scene['phase']} · mode {scene['mode'] if scene['mode'] is not None else 'unknown'}{buttons}"
     menu = decode_menu(payload)
     if not menu['visible']:
         return 'Kirby Assist overlay: hidden'
     fighter = menu['fighter_kind'] if menu['fighter_kind'] is not None else 'unknown'
-    return f"Kirby Assist overlay: {menu['page'] or 'unknown page'} · fighter {fighter}"
+    return f"Kirby Assist overlay: {menu['page'] or 'unknown page'} · Assist profile ID {fighter}"
 
 
 class Telemetry:
@@ -82,6 +86,8 @@ class Telemetry:
         self.ends = array('h')
         self._finish_recording()
         self.record_path = None
+        self.gap_events = self.longest_gap = self.gaps_with_drops = 0
+        self.unavailable_queries = self.frames_with_unavailable = 0
         self.events.clear()
         self.recent.clear()
         self.context = array('Q')
@@ -109,7 +115,10 @@ class Telemetry:
                 host = private_ipv4(data.get('host'))
                 self._reset()
                 self.token = secrets.token_hex(16)
-                self.state = dict(status='Connecting', frames=0, samples=0)
+                self.state = dict(status='Connecting', frames=0, samples=0, queries_seen=0,
+                                  queries_registered=len(QUERY_SCHEMA))
+                self.observed_queries = set()
+                self.context_packets = {}
                 self.stop.clear()
                 self.last_poll = time.monotonic()
                 self.worker = threading.Thread(target=self._listen, args=(host,), daemon=True)
@@ -128,10 +137,32 @@ class Telemetry:
                     return dict(status='Disconnected', error=self.state.get('error'), **self._record_status())
                 self._reset()
                 return {'status': 'Disconnected'}
+            if operation == 'coverage' and self.worker:
+                with self.state_lock:
+                    seen = self.observed_queries.copy()
+                    return dict(session=self.state.get('session'), frames=self.state['frames'],
+                                skipped_ticks=self.skipped_ticks, drops=self.state.get('session_drops'),
+                                gap_events=self.gap_events, longest_gap=self.longest_gap,
+                                gaps_with_drop_increase=self.gaps_with_drops,
+                                unavailable_queries=self.unavailable_queries,
+                                frames_with_unavailable=self.frames_with_unavailable,
+                                read_failures=self.state.get('session_failures'),
+                                observed=[meta[0] for key, meta in QUERY_SCHEMA.items() if key in seen],
+                                not_observed=[meta[0] for key, meta in QUERY_SCHEMA.items() if key not in seen])
+            if operation in ('start_recording', 'stop_recording'):
+                with self.state_lock:
+                    if not self.worker or self.state.get('status') != 'Live':
+                        raise ValueError('Connect to live telemetry first')
+                    if operation == 'start_recording':
+                        if not self.recording:
+                            self._start_recording()
+                    else:
+                        self._finish_recording()
+                    return dict(status='Live', **self._record_status())
             if operation == 'download':
                 with self.state_lock:
                     if self.recording or not self.record_path:
-                        raise ValueError('Disconnect before downloading')
+                        raise ValueError('Stop recording before downloading')
                     return self.record_path.open('rb')
             if operation == 'poll' and self.worker:
                 with self.state_lock:
@@ -183,11 +214,15 @@ class Telemetry:
             delta = (tick - self.previous_tick[1]) & 0xffffffff
             if 1 < delta < 0x80000000:
                 self.skipped_ticks += delta - 1
-        self.previous_tick = packet.generation, tick
+                self.gap_events += 1
+                self.longest_gap = max(self.longest_gap, delta - 1)
+                self.gaps_with_drops += int(packet.dropped > self.previous_tick[2])
+        self.previous_tick = packet.generation, tick, packet.dropped
 
     def _record_status(self):
         return dict(recording=self.recording is not None,
-                    skipped_ticks=self.skipped_ticks,
+                    skipped_ticks=self.skipped_ticks, gap_events=self.gap_events, longest_gap=self.longest_gap,
+                    unavailable_queries=self.unavailable_queries, frames_with_unavailable=self.frames_with_unavailable,
                     record_error=self.state.get('record_error'),
                     filename=self.record_path.name if self.record_path else None)
 
@@ -196,7 +231,13 @@ class Telemetry:
         path = self.battle.directory / f'game-{secrets.token_hex(12)}.kbtm'
         self.recording = open(path, 'xb', opener=lambda name, flags: os.open(name, flags, 0o600))
         self.record_path = path
-        self.record_samples = 0
+        self.record_samples = self.record_sequence = 0
+        self.state.pop('record_error', None)
+        self.record_origin = self.latest.elapsed_us
+        # A clip is an independent KBTM stream. Seed change-only state, never old fighters.
+        self._record(self.latest._replace(kind=HELLO, generation=0, payload=b''))
+        for kind, payload in self.context_packets.items():
+            self._record(self.latest._replace(kind=kind, generation=0, payload=payload))
 
     def _record(self, packet):
         if not self.recording:
@@ -207,14 +248,30 @@ class Telemetry:
             self._finish_recording()
             self.state['record_error'] = 'Recording reached the replay limit'
             return
-        self.recording.write(packet.header)
-        self.recording.write(packet.payload)
+        header = HEADER.pack(b'KBTM', 1, packet.kind, 0, len(packet.payload), packet.session,
+                             self.record_sequence, packet.generation, packet.elapsed_us - self.record_origin,
+                             packet.dropped, packet.failures)
+        try:
+            self.recording.write(header)
+            self.recording.write(packet.payload)
+        except OSError as error:
+            self.state['record_error'] = str(error)
+            with suppress(OSError):
+                self._finish_recording()
+            self.record_path = None
+            return
+        self.record_sequence += 1
         self.record_samples += sample
 
     def _finish_recording(self):
         if self.recording:
             file, self.recording = self.recording, None
-            file.close()
+            try:
+                file.close()
+            except OSError as error:
+                self.state['record_error'] = str(error)
+                self.record_path = None
+                return
             if not self.record_samples:
                 self.record_path.unlink(missing_ok=True)
                 self.record_path = None
@@ -245,7 +302,9 @@ class Telemetry:
                         total += HEADER.size + len(packet.payload)
                         count += int(packet.kind == FRAME)
                         now = time.monotonic()
-                        changes = frame_info(packet)
+                        if packet.kind == HELLO:
+                            baseline = packet.dropped, packet.failures
+                        changes = frame_info(packet, baseline)
                         changes['bytes'] = total
                         if now - start >= 1:
                             changes['fps'] = round(count / (now - start), 1)
@@ -265,13 +324,27 @@ class Telemetry:
                         elif packet.kind == MENU:
                             changes.update(menu=decode_menu(packet.payload))
                         elif packet.kind == END:
+                            if (self.state.get('generation') == str(packet.generation)
+                                    and ('scene' in self.state or 'menu' in self.state)):
+                                changes.update(row=None, generation=None)
                             changes.update(end_generation=str(packet.generation),
                                            winner=packet.payload[0] if packet.payload else None)
                         with self.state_lock:
-                            if packet.kind == HELLO:
-                                self._start_recording()
-                            elif packet.kind == FRAME:
+                            self.latest = packet._replace(header=b'', payload=b'')
+                            if packet.kind == FRAME:
                                 self._observe_tick(packet)
+                                coverage = changes['row'].get('capture_coverage') or {}
+                                unavailable = coverage.get('unavailable_queries', 0)
+                                self.unavailable_queries += unavailable
+                                self.frames_with_unavailable += int(unavailable > 0)
+                                self.observed_queries.update(q['query'] for q in changes['row']['queries'])
+                                changes['queries_seen'] = len(self.observed_queries)
+                            elif packet.kind in (SCENE, MENU):
+                                self.context_packets[packet.kind] = packet.payload
+                                if packet.kind == SCENE and not changes['scene']['valid'] & 4:
+                                    self.context_packets.pop(MENU, None)
+                            elif packet.kind == END and self.state.get('scene', {}).get('phase') == 'Playing':
+                                self.context_packets.pop(SCENE, None)
                             self._record(packet)
                             if packet.kind in (FRAME, SCENE, MENU, END):
                                 changes.update(samples=index + 1, sample_us=packet.elapsed_us)
@@ -281,12 +354,14 @@ class Telemetry:
                                     text = f'Match {packet.generation} ended'
                                 else:
                                     text = describe(packet.kind, packet.payload)
-                                if packet.kind != FRAME or not self.events or text != self.events[-1]['text']:
+                                repeated_scene = packet.kind == SCENE and changes['scene'] == self.state.get('scene')
+                                repeated_frame = packet.kind == FRAME and self.events and text == self.events[-1]['text']
+                                if not repeated_scene and not repeated_frame:
                                     self.events.append(dict(index=index, time_us=packet.elapsed_us, text=text))
                             self.state.update(changes, status='Live')
                             if 'sample_us' in changes:
                                 sample = {key: self.state.get(key) for key in
-                                          ('row', 'scene', 'menu', 'generation', 'dropped', 'native_failures')}
+                                          ('row', 'scene', 'menu', 'generation', 'end_generation', 'dropped', 'native_failures')}
                                 self.recent.append(dict(sample, index=index, elapsed_us=packet.elapsed_us,
                                                         is_frame=packet.kind == FRAME))
         except Exception as error:
@@ -320,6 +395,8 @@ class Telemetry:
             if self.closed:
                 raise RuntimeError('Workbench is closing')
             offset = self.archive.tell() - len(packet.payload) - HEADER.size
+            if packet.kind == HELLO:
+                self.baseline = packet.dropped, packet.failures
             # Keep legacy frame-only indices and winner placement for old archives.
             if packet.kind == END and not scene and not menu and packet.generation == last_generation:
                 self.ends[-1] = packet.payload[0] if packet.payload else -1
@@ -343,6 +420,8 @@ class Telemetry:
                     menu = 0
             elif packet.kind == END:
                 end = offset
+                if packet.generation == last_generation:
+                    frame = 0
             else:
                 menu = offset
             self.offsets.append(offset)
@@ -375,12 +454,13 @@ class Telemetry:
             winner = ended.payload[0]
         current = packet if packet.kind == FRAME else self._packet(frame) if frame else None
         row = self._decode(current.payload, index, packet.elapsed_us) if current else None
-        return dict(frame_info(packet), token=self.token, index=index, samples=len(self.times),
+        return dict(frame_info(packet, self.baseline), token=self.token, index=index, samples=len(self.times),
                     generation=str(current.generation) if current else None, row=row,
                     is_frame=packet.kind == FRAME,
                     scene=decode_scene(self._packet(scene).payload) if scene else None,
                     menu=decode_menu(self._packet(menu).payload) if menu else None,
                     frames=self.frames, skipped_ticks=self.skipped_ticks, duration_us=self.times[-1],
+                    gap_events=self.gap_events, longest_gap=self.longest_gap,
                     winner=winner,
                     next_us=self.times[index + 1] if index + 1 < len(self.times) else None,
                     end_generation=str(ended.generation) if ended else (

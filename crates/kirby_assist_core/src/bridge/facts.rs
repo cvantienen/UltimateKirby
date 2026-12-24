@@ -1,9 +1,8 @@
 use crate::assistance::survival::auto_di;
 use crate::assistance::{
-    auto_spacing, autopilot_guard, attack_forecast, out_of_shield, spot_dodge,
+    auto_spacing, autopilot_guard, out_of_shield, spot_dodge,
 };
 use crate::fighters::kirby;
-use super::reflection;
 use crate::shared::observations::gameplay::{ObservedOpponent, Opponent};
 
 use crate::bridge::tech_types::TechAssessment;
@@ -65,13 +64,8 @@ pub struct CapturedFacts {
     pub damage: DamageFacts,
     /// Optional out-of-shield response context.
     pub oos_context: Option<out_of_shield::Context>,
-    /// Reserved for bridge compatibility. Specialist observations remain empty.
-    pub reflect_observation: Option<ReflectObservation>,
-    pub counter_observation: Option<CounterObservation>,
-    pub counter_attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
     pub spacing_observation:
         Option<(auto_spacing::Config, GameplayContext, Option<Opponent>)>,
-    pub counter_aim_direction: Option<f32>,
 }
 /// Own context, nearby Auto React targets and the actor being followed.
 pub type RuleObservation = (
@@ -79,18 +73,6 @@ pub type RuleObservation = (
     [Option<ObservedOpponent>; 8],
     Option<Opponent>,
 );
-/// Reserved fields retain the paired v2 wire layout.
-pub type ReflectObservation = (
-    reflection::Config,
-    reflection::Context,
-    Option<reflection::Threat>,
-);
-pub type CounterObservation = (
-    attack_forecast::Config,
-    attack_forecast::Context,
-    Option<attack_forecast::Threat>,
-);
-
 /// Own-fighter and opponent facts for the ledge, trump and defensive-guard policies.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(crate = "crate::bridge::serde")]
@@ -111,14 +93,11 @@ pub type LedgeObservation = (GameplayContext, Option<Opponent>, Option<[f32; 2]>
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(crate = "crate::bridge::serde")]
 pub struct CombatFacts {
-    /// Native-compatible Kirby trip target context.
-    pub trip_context: kirby::TripContext,
-    /// Native-compatible fair follow-up context.
-    pub fair_context: kirby::FairContext,
-    /// Whether a fair follow-up request is pending.
-    pub fair_pending: bool,
-    /// Whether a fair hit window is currently active.
-    pub fair_hit_window: bool,
+    pub strikes: [Option<auto_spacing::Strike>; 8],
+    pub targets: kirby::TripTargets,
+    pub facing: f32,
+    pub recovery_frames: Option<f32>,
+    pub hit_now: Option<bool>,
     /// Signed attacker direction used for outward DI.
     pub outward: f32,
 }
@@ -168,6 +147,7 @@ pub struct ObservationNeeds {
     pub observe_trump: bool,
     pub observe_spacing: bool,
     pub observe_guard: bool,
+    pub observe_counter: bool,
 }
 /// Copied policy decisions and thresholds shared with one observation pass.
 #[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
@@ -175,12 +155,9 @@ pub struct ObservationNeeds {
 pub struct ObservationPolicySnapshot {
     /// Whether automatic policy actions are currently suspended.
     pub automatic_suspended: bool,
-    /// Reserved for bridge compatibility; never used to request a counter.
-    pub counter_config: Option<attack_forecast::Config>,
     /// Physical spacing hold captured before native queries.
     pub spacing_held: bool,
     pub spacing_allowed: bool,
-    pub counter_held: bool,
     /// Whether a trip follow-up is queued.
     pub trip_queued: bool,
     /// Whether grab dodge is enabled.
@@ -225,13 +202,6 @@ pub struct ObservationPolicySnapshot {
     /// Whether native policy inputs indicate shielding.
     pub self_shielded: bool,
     pub damage_geometry: Option<(u32, u64, Option<auto_di::BlastZone>)>,
-    /// Legacy specialist fields remain empty or false on the wire.
-    pub reflect_config: Option<reflection::Config>,
-    pub reflect_targets:
-        Option<reflection::ReflectionTargets>,
-    pub reflect_allowed: bool,
-    pub counter_allowed: bool,
-    pub counter_aim_target: Option<u32>,
     pub guard_clock_source: Option<u32>,
     pub grab_handoff_pending: bool,
     pub grab_handoff_target: Option<u32>,

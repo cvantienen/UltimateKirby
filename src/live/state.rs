@@ -164,6 +164,8 @@ pub(super) struct SurvivalState {
     pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::assistance::survival::auto_di::BlastZone>)>,
     /// Out-of-shield response policy state.
     pub(super) oos: kirby_assist_core::assistance::out_of_shield::Runtime,
+    pub(super) counter_press: bool,
+    pub(super) counter_delivered: bool,
     pub(super) guard: kirby_assist_core::assistance::autopilot_guard::Runtime,
     /// Optional spot-dodge policy and target state.
     pub(super) spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime,
@@ -219,6 +221,8 @@ impl SurvivalState {
             damage_trajectory: None,
             damage_geometry: None,
             oos: kirby_assist_core::assistance::out_of_shield::Runtime::new(),
+            counter_press: false,
+            counter_delivered: false,
             guard: kirby_assist_core::assistance::autopilot_guard::Runtime::new(),
             spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime::new(),
         }
@@ -286,7 +290,7 @@ impl State {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::assistance::controller::mode_rules::HeldModes::resolve_controller(
             self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
-            false,
+            menu.is_some_and(|m| m.counter_held()),
             false,
             menu.is_some_and(|m| m.auto_spacing_held()),
             menu.is_some_and(|m| m.ledge_held),
@@ -483,6 +487,7 @@ impl State {
         self.combat.dash_pivot = None;
         self.combat.ledge.reset();
         self.survival.guard.reset();
+        self.survival.counter_press = false;
         self.survival.tech_output = TechOutput::default();
         if let Some(tech) = self.survival.tech_input.as_mut() {
             tech.cancel_request();

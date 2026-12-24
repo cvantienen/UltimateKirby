@@ -198,6 +198,12 @@ fn apply_menu_modes(state: &mut State) {
     let spacing_held = menu.is_some_and(|m| m.auto_spacing_held());
     let modes = state.held_modes();
     let ledge_held = modes.ledge_active;
+    if menu.is_some_and(|m| m.counter_held()) {
+        state.survival.guard.reset();
+        state.delivery.action_owner.set_guard_threat(false);
+    } else {
+        state.survival.counter_delivered = false;
+    }
     attack_sources::tracking(true);
     let displaced = state.delivery.action_owner.set_l_mode_hold(modes.l_owner);
     state.delivery.action_owner.set_ledge_hold(ledge_held);

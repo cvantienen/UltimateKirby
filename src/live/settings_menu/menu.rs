@@ -352,10 +352,6 @@ pub(super) fn install() {
                 diagnostics::refresh_telemetry_report();
                 unsafe {
                     poll_scene_menu();
-                    let visible=MENU_VISIBLE.load(Ordering::Acquire) && super::super::RUNTIME_ENABLED.load(Ordering::Acquire);
-                    let page=VIEW.try_lock().ok().and_then(|v|v.as_ref().map(|s|s.training_category)).unwrap_or(255);
-                    let state=(visible,if visible {page}else{255},REQUESTED_FIGHTER.load(Ordering::Acquire).max(-1));
-                    let _:Option<()>=crate::reader_client::call(crate::api::OVERLAY,&state);
                 }
             }
         });

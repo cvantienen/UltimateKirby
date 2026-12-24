@@ -1,9 +1,9 @@
 //! Rust/Python wire compatibility for independent telemetry frames.
 #![allow(dead_code)]
-#[path = "../../../crates/game_reader/src/game_reader/recording.rs"]
+#[path = "../src/game_reader/recording.rs"]
 pub mod recording;
 #[allow(dead_code)]
-#[path = "../../../crates/game_reader/src/game_reader/sampling.rs"]
+#[path = "../src/game_reader/sampling.rs"]
 pub mod sampling;
 
 use recording::{Details, encode};

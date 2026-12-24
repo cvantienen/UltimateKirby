@@ -1,6 +1,7 @@
 //! Opponent acquisition and interpreted timing.
 use super::super::frame::FrameReads;
 use super::*;
+use crate::grab_forecast::Forecast;
 use kirby_assist_core::fighters::{fighter_data, native_states::{self, situation, status, work_ids}};
 use kirby_assist_core::assistance::reaction_rules;
 use kirby_assist_core::shared::observations::{battle_objects::{self, FightersInGame}, gameplay};
@@ -10,10 +11,10 @@ use kirby_assist_core::shared::observations::{battle_objects::{self, FightersInG
 unsafe fn opponents(
     reads: &FrameReads,
     roster: FightersInGame,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     source: Option<u32>,
-) -> impl Iterator<Item = (usize, u32, *mut game::Object)> + '_ {
+) -> impl Iterator<Item = (usize, u32, game::Handle)> + '_ {
     let team = reads.team(own);
     roster.into_iter().enumerate().filter_map(move |(slot, id)| {
         let id = id?;
@@ -27,7 +28,7 @@ unsafe fn opponents(
 
 unsafe fn observed_cliff_position(
     reads: &FrameReads,
-    object: *mut game::Object,
+    object: game::Handle,
     status: i32,
 ) -> Option<[f32; 2]> {
     if status != status::CLIFF_WAIT {
@@ -46,7 +47,7 @@ unsafe fn observed_cliff_position(
 /// Native manager and object state must remain valid during this synchronous query.
 pub(in super::super) unsafe fn posture_opponent(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     input_delay: f32,
     check_overlap: bool,
@@ -100,7 +101,7 @@ pub(in super::super) unsafe fn posture_opponent(
 }
 
 /// Preserve animation identity during hitstop without exposing a running clock.
-unsafe fn opponent_motion(reads: &FrameReads, enemy: *mut game::Object, stopped: bool) -> MotionTiming {
+unsafe fn opponent_motion(reads: &FrameReads, enemy: game::Handle, stopped: bool) -> MotionTiming {
     MotionTiming {
         kind: reads.motion_kind(enemy),
         frame: reads.motion_frame(enemy),
@@ -109,7 +110,7 @@ unsafe fn opponent_motion(reads: &FrameReads, enemy: *mut game::Object, stopped:
     }
 }
 
-unsafe fn target_vulnerability(reads: &FrameReads, enemy: *mut game::Object) -> Option<bool> {
+unsafe fn target_vulnerability(reads: &FrameReads, enemy: game::Handle) -> Option<bool> {
     use kirby_assist_core::shared::observations::projectile_geometry::Body;
     if !game::target_vulnerability(enemy)? {
         return Some(false);
@@ -123,7 +124,7 @@ unsafe fn target_vulnerability(reads: &FrameReads, enemy: *mut game::Object) -> 
 
 unsafe fn opponent_information(
     reads: &FrameReads,
-    enemy: *mut game::Object,
+    enemy: game::Handle,
     status: i32,
     situation: i32,
 ) -> kirby_assist_core::shared::observations::observation::OpponentInformation {
@@ -140,7 +141,7 @@ unsafe fn opponent_information(
 // run consecutively, even when stale rolls change the animation rate.
 // Use the post-dodge opening so a startup cannot land inside intangibility.
 unsafe fn dodge_opening(
-    enemy: *mut game::Object,
+    enemy: game::Handle,
     status: i32,
     vulnerable: Option<bool>,
 ) -> Option<f32> {
@@ -160,7 +161,7 @@ unsafe fn dodge_opening(
 
 unsafe fn opponent_predictions(
     reads: &FrameReads,
-    enemy: *mut game::Object,
+    enemy: game::Handle,
     status: i32,
     situation: i32,
     vulnerability: Option<bool>,
@@ -213,7 +214,7 @@ unsafe fn opponent_predictions(
 
 pub(in super::super) unsafe fn spacing_opponent_ranked(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     incoming_source: Option<u32>,
 ) -> Option<Opponent> {
@@ -292,7 +293,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
 /// Native fighter IDs must be revalidated by this function before each accessor read.
 pub(in super::super) unsafe fn combat_targets(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     watch_trip: bool,
     watch_sdi: bool,
@@ -368,7 +369,7 @@ pub(in super::super) unsafe fn combat_targets(
     }
     if watch_sdi && !attacker_found && opposing_count == 1
         && game::with_current(|sample, _| {
-            sample.context.unresolved_entries == 0 && sample.roster_ids == roster
+            sample.unresolved() == 0 && sample.roster_ids == roster
         }).unwrap_or(false)
     {
         outward = sole_opponent_direction;
@@ -386,7 +387,7 @@ pub(in super::super) struct RuleTargetQuery {
 
 pub(in super::super) unsafe fn rule_targets(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     query: RuleTargetQuery,
 ) -> ([Option<gameplay::ObservedOpponent>; 8], Option<Opponent>) {
@@ -520,28 +521,12 @@ pub(in super::super) unsafe fn tracked_ledge_clock(reads: &FrameReads, tracked: 
 /// Native object accessors are only valid during the current observation.
 pub(in super::super) unsafe fn nearest_ledge_opponent(
     reads: &FrameReads,
-    object: *mut game::Object,
+    object: game::Handle,
     own_id: u32,
-    settings: AssistSettings,
-    #[cfg(not(test))] tracked: Option<u32>,
-    #[cfg(not(test))] preview: bool,
+    settings: kirby_assist_core::bridge::api::LedgeFilter,
+    tracked: Option<u32>,
+    preview: bool,
 ) -> Option<Opponent> {
-    #[cfg(test)]
-    let (tracked, preview) = {
-        let state = STATE.try_lock().ok()?;
-        (
-            state
-                .combat
-                .ledge
-                .policy()
-                .and_then(LedgeTrap::observation_target),
-            state
-                .presentation
-                .settings_menu
-                .as_ref()
-                .is_some_and(|m| m.preview_slot().is_some()),
-        )
-    };
     let roster = reads.roster()?;
     let position = reads.position(object);
     let mut nearest: Option<(bool, f32, Opponent)> = None;
@@ -669,7 +654,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         // Only an already playing timeline locks a target.
         let slot = kirby_assist_core::assistance::ledge_trap::option_slot(status)
             .or_else(|| drop.then_some(kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Drop));
-        let responding = !preview && slot.is_some_and(|slot| settings.sequence_overrides[slot as usize].is_some());
+        let responding = !preview && slot.is_some_and(|slot| settings.slots[slot as usize]);
         if nearest.as_ref().is_none_or(|(active, best, _)| {
             if responding == *active { distance < *best } else { responding }
         }) {
@@ -684,7 +669,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
 /// are excluded until their timing/geometry has a verified model.
 pub(in super::super) unsafe fn grab_targets(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
 ) -> kirby_assist_core::assistance::spot_dodge::GrabTargets {
     use kirby_assist_core::assistance::spot_dodge::GrabTargets;
@@ -695,16 +680,17 @@ pub(in super::super) unsafe fn grab_targets(
     };
     for (slot, id, enemy) in opponents(reads, roster, own, own_id, None) {
         let status = reads.status_kind(enemy);
-        if !matches!(status, native_states::CATCH | native_states::CATCH_DASH | native_states::CATCH_TURN)
-            || reads.situation_kind(enemy) != situation::GROUND
+        let ordinary = matches!(status, native_states::CATCH | native_states::CATCH_DASH | native_states::CATCH_TURN);
+        let situation = reads.situation_kind(enemy);
+        if !(ordinary && situation == situation::GROUND
+            || status >= status::SPECIAL_N && matches!(situation, situation::GROUND | situation::AIR))
             || reads.capture_link(enemy)
         {
             continue;
         }
-        let enemy_kind = reads.fighter_kind(enemy);
-        let Some(grab) = fighter_data::ordinary_grab(enemy_kind, status) else {
-            continue;
-        };
+        let kind = reads.fighter_kind(enemy);
+        if !ordinary && native_states::fighter_noncombat(kind, status) { continue; }
+        let grab = fighter_data::ordinary_grab(kind, status);
         use kirby_assist_core::assistance::spot_dodge::GrabForecast;
         let stopped = reads.is_stop(enemy);
         let frame = reads.motion_frame(enemy);
@@ -721,6 +707,8 @@ pub(in super::super) unsafe fn grab_targets(
             }),
             Err(_) => GrabForecast::NoContact,
         };
+        // Without a catalog window only a currently overlapping native grab is evidence.
+        if grab.is_none() && forecast != GrabForecast::Contact(0.) { continue; }
         targets[slot] = Some(kirby_assist_core::assistance::spot_dodge::Target {
             id,
             status,
@@ -732,9 +720,9 @@ pub(in super::super) unsafe fn grab_targets(
             position: reads.position(enemy),
             velocity,
             facing: reads.facing(enemy),
-            first: grab.first,
-            last: grab.last,
-            reach: grab.reach.unwrap_or(0.),
+            first: grab.map_or(0, |g| g.first),
+            last: grab.map_or(0, |g| g.last),
+            reach: grab.and_then(|g| g.reach).unwrap_or(0.),
         });
     }
     targets

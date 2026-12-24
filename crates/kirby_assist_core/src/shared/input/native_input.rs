@@ -11,84 +11,32 @@
 use crate::assistance::controller::action_owner::Owner;
 use crate::shared::observations::gameplay::ControllerOutput;
 
-// MappedInputs::buttons is a different word from ControlModule button IDs.
-// Pinned HDR ext.rs a8f98eace1c6a7b45c88cb3f0ac1ef05426624dc, Buttons.
-pub const MAPPED_SPECIAL: u32 = 0x2;
-pub const MAPPED_ATTACK: u32 = 0x1;
-pub const MAPPED_GUARD: u32 = 0x8;
-pub const MAPPED_CATCH: u32 = 0x10;
-pub const MAPPED_JUMP: u32 = 0x4;
-pub const MAPPED_JUMP_MINI: u32 = 0x40;
-pub const MAPPED_GUARD_HOLD: u32 = 0x10000;
-pub const MAPPED_TAUNT_UP: u32 = 0x400;
-pub const MAPPED_TAUNT_DOWN: u32 = 0x1000;
-pub const MAPPED_TAUNT_SIDES: u32 = 0x6000;
-pub const MAPPED_ATTACK_RAW: u32 = 0x200;
-pub const MAPPED_ATTACK_HOLD_BITS: u32 = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
-/// `NPAD_ID_HANDHELD` from libnx's `hid.h`.
-pub const HANDHELD_NPAD_ID: u32 = 0x20;
+pub use game_reader_api::input::*;
 
-pub const MAPPER_SLOT_COUNT: i32 = 8;
-pub const MAPPER_DPAD_UP: u32 = 1;
-pub const MAPPER_DPAD_RIGHT: u32 = 1 << 1;
-pub const MAPPER_DPAD_DOWN: u32 = 1 << 2;
-pub const MAPPER_DPAD_LEFT: u32 = 1 << 3;
-pub const MAPPER_DPAD_BUTTONS: u32 = MAPPER_DPAD_UP | MAPPER_DPAD_RIGHT | MAPPER_DPAD_DOWN | MAPPER_DPAD_LEFT;
-pub const MAPPER_L3: u32 = 1 << 16;
-pub const MAPPER_R3: u32 = 1 << 17;
-pub const MAPPER_STICK_CLICKS: u32 = MAPPER_L3 | MAPPER_R3;
-// Controller::ButtonBitfield l_*/r_* digital stick aliases in the pinned HDR
-// layout. A stick flick includes these as well as its analog axis.
-pub const MAPPER_LEFT_STICK_UP: u32 = 1 << 20;
-pub const MAPPER_LEFT_STICK_RIGHT: u32 = 1 << 21;
-pub const MAPPER_LEFT_STICK_DOWN: u32 = 1 << 22;
-pub const MAPPER_LEFT_STICK_LEFT: u32 = 1 << 23;
-pub const MAPPER_LEFT_STICK_HORIZONTAL: u32 = MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_LEFT;
-pub const MAPPER_LEFT_STICK_DIRECTIONS: u32 = 0xf << 20;
-pub const MAPPER_RIGHT_STICK_UP: u32 = 1 << 24;
-pub const MAPPER_RIGHT_STICK_RIGHT: u32 = 1 << 25;
-pub const MAPPER_RIGHT_STICK_DOWN: u32 = 1 << 26;
-pub const MAPPER_RIGHT_STICK_LEFT: u32 = 1 << 27;
-pub const MAPPER_RIGHT_STICK_DIRECTIONS: u32 = 0xf << 24;
-const MAPPER_EXTRA_BUTTON_CHANNELS: u32 = 0xf << 12;
-
-// Save order, picker labels and HID conversion must agree. Menu-only buttons
-// are deliberately excluded from the inputs a recipe may request.
+// Save order and picker labels must agree.
 macro_rules! recipe_buttons {
-    ($($button:ident: $bit:literal, $hid:ident, $token:literal, $label:literal;)+) => {
-        $(pub const $button: u32 = 1 << $bit;)+
+    ($($button:ident: $token:literal, $label:literal;)+) => {
         const RECIPE_BUTTONS: u32 = 0 $(| $button)+;
         pub(crate) const BUTTON_TOKENS: &[(u32, &str)] = &[$(($button, $token)),+];
         pub(crate) const INPUT_BUTTONS: &[(u32, &str)] = &[$(($button, $label)),+];
-
-        pub fn mapper_buttons(hid: u64) -> u32 {
-            0 $(| bits_if(hid & crate::live_input::$hid != 0, $button))+
-        }
     };
 }
 recipe_buttons! {
-    MAPPER_A: 5, HID_A, "a", "A";
-    MAPPER_B: 6, HID_B, "b", "B";
-    MAPPER_X: 4, HID_X, "x", "X";
-    MAPPER_Y: 7, HID_Y, "y", "Y";
-    MAPPER_L: 8, HID_L, "l", "L";
-    MAPPER_R: 9, HID_R, "r", "R";
-    MAPPER_ZL: 10, HID_ZL, "zl", "ZL";
-    MAPPER_ZR: 11, HID_ZR, "zr", "ZR";
+    MAPPER_A: "a", "A";
+    MAPPER_B: "b", "B";
+    MAPPER_X: "x", "X";
+    MAPPER_Y: "y", "Y";
+    MAPPER_L: "l", "L";
+    MAPPER_R: "r", "R";
+    MAPPER_ZL: "zl", "ZL";
+    MAPPER_ZR: "zr", "ZR";
 }
-pub const MAPPER_PLUS: u32 = 1 << 18;
-pub const MAPPER_MINUS: u32 = 1 << 19;
-pub const MAPPER_MENU: u32 = MAPPER_PLUS | MAPPER_MINUS;
 /// Physical gameplay buttons shared by authored sequences and live controls.
 pub const SEQUENCE_JUMP_BUTTONS: u32 = MAPPER_X | MAPPER_ZL;
 pub const SEQUENCE_GRAB_BUTTONS: u32 = MAPPER_R | MAPPER_Y;
 pub const SEQUENCE_GUARD_BUTTONS: u32 = MAPPER_ZR;
 /// Native Grab also produces Guard and Attack.
 pub const SEQUENCE_GUARD_INPUTS: u32 = SEQUENCE_GUARD_BUTTONS | SEQUENCE_GRAB_BUTTONS;
-// Native Controller channels outside the ordinary face/shoulder words.
-pub const MAPPER_DIGITAL_L: u32 = 1 << 28;
-pub const MAPPER_DIGITAL_R: u32 = 1 << 29;
-pub const MAPPER_EXTRA_BUTTONS: u32 = MAPPER_EXTRA_BUTTON_CHANNELS | MAPPER_DIGITAL_L | MAPPER_DIGITAL_R;
 /// Native buttons that an assist policy may replace, excluding the D-pad.
 pub const ASSIST_BUTTONS: u32 = RECIPE_BUTTONS
     | MAPPER_STICK_CLICKS
@@ -100,15 +48,6 @@ pub const GAMEPLAY_BUTTONS: u32 = ASSIST_BUTTONS | MAPPER_DPAD_BUTTONS;
 /// Every gameplay control belongs to the caller: a fully owned input tape.
 pub const fn fully_owned(owned: u32) -> bool {
     owned & GAMEPLAY_BUTTONS == GAMEPLAY_BUTTONS
-}
-
-/// `bits` when `condition` holds, otherwise no bits.
-pub const fn bits_if(condition: bool, bits: u32) -> u32 {
-    if condition {
-        bits
-    } else {
-        0
-    }
 }
 
 const SHOULDERS: [(u32, u32); 2] = [
@@ -294,34 +233,6 @@ impl ControllerSelector {
     }
 }
 
-/// Bind the configured physical controller to its current game mapper slot.
-/// Controller identity and mapper slot are separate namespaces: controller 0
-/// can occupy another mapper slot after entering a different battle lobby.
-pub fn selected_controller_mapper(
-    selected_player: u32,
-    controller_npad: u32,
-    mapper_index: i32,
-) -> Option<i32> {
-    // libnx hid.h: No1..No8 = 0..7; Handheld has its own ID. It is the
-    // console's local Player 1 input, rather than an additional battle slot.
-    let local_player = if controller_npad == HANDHELD_NPAD_ID { 0 } else { controller_npad };
-    (selected_player < 8 && local_player == selected_player && (0..8).contains(&mapper_index))
-        .then_some(mapper_index)
-}
-
-/// Converts read-only HID menu samples without expanding gameplay tape ownership.
-pub fn menu_mapper_buttons(hid: u64) -> u32 {
-    mapper_buttons(hid)
-        | bits_if(hid & (1 << 4) != 0, MAPPER_L3)
-        | bits_if(hid & (1 << 5) != 0, MAPPER_R3)
-        | bits_if(hid & crate::live_input::HID_PLUS != 0, MAPPER_PLUS)
-        | bits_if(hid & crate::live_input::HID_MINUS != 0, MAPPER_MINUS)
-        | bits_if(hid & (1 << 12) != 0, MAPPER_DPAD_LEFT)
-        | bits_if(hid & (1 << 13) != 0, MAPPER_DPAD_UP)
-        | bits_if(hid & (1 << 14) != 0, MAPPER_DPAD_RIGHT)
-        | bits_if(hid & (1 << 15) != 0, MAPPER_DPAD_DOWN)
-}
-
 /// Receipt requirements resolved only for the winning proposal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReceiptRequirements {
@@ -392,28 +303,6 @@ impl ProposalMetadata {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-// All four words describe one view of the same input. `pressed` is an edge
-// (off -> on), whereas `held` stays on for as long as a button remains pressed.
-pub struct ButtonTrace {
-    pub held: u32,
-    pub previous: u32,
-    pub pressed: u32,
-    pub released: u32,
-}
-
-impl ButtonTrace {
-    /// Remove a physical control and both of its edges from this poll.
-    pub fn without(self, mask: u32) -> Self {
-        Self {
-            held: self.held & !mask,
-            previous: self.previous & !mask,
-            pressed: self.pressed & !mask,
-            released: self.released & !mask,
-        }
-    }
-}
-
 /// Changes only assist-owned bits and their edge history. The caller supplies
 /// a fresh physical trace each mapping call and restores it after mapping.
 #[derive(Default)]
@@ -476,59 +365,8 @@ impl MapperButtonOverlay {
     }
 }
 
-mod controller_route {
-    //! Pinned controller ownership-chain reads, shared with host-tested input helpers.
-    use super::MAPPER_SLOT_COUNT;
-    pub(super) const MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES: usize = 0x48;
-    pub(super) const CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES: usize = 0x118;
-    pub(super) const INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES: usize = 0x58;
-    pub(super) const CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES: usize = 8;
-    pub(super) const INPUT_INDEX_FIELD_OFFSET_BYTES: usize = 8;
-    pub(super) const MINIMUM_NATIVE_POINTER_ADDRESS: usize = 0x1000;
-
-    /// Resolve the input-mapper index through the game's controller ownership chain.
-    /// A ControlModule's +8 field is NOT its controller index.
-    /// # Safety
-    /// `accessor` and every non-null pointer in this game-version-specific chain
-    /// must point to live, sufficiently large, aligned native allocations.
-    pub unsafe fn controller_index(accessor: *const u8) -> Option<i32> {
-        if !native_pointer_address(accessor) {
-            return None;
-        }
-        // Each step loads the pointer stored at an offset in the previous object.
-        // add(offset) alone moves an address; read() follows the stored pointer.
-        // A non-null pointer is still not proof of validity: native lifetime/version
-        // checks remain the caller's responsibility, as documented in Safety above.
-        let control = read_native_pointer(accessor, MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES)?;
-        let first = read_native_pointer(control, CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES)?;
-        let second = read_native_pointer(first, INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES)?;
-        let input = read_native_pointer(second, CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES)?;
-        let index = input.add(INPUT_INDEX_FIELD_OFFSET_BYTES).cast::<i32>().read();
-        (0..MAPPER_SLOT_COUNT).contains(&index).then_some(index)
-    }
-
-    /// Follow the pointer stored `offset` bytes into `object`; same safety contract
-    /// as `controller_index`.
-    unsafe fn read_native_pointer(object: *const u8, offset: usize) -> Option<*const u8> {
-        let pointer = object.add(offset).cast::<*const u8>().read();
-        native_pointer_address(pointer).then_some(pointer)
-    }
-
-    // These checks reject null, small sentinel and misaligned addresses. They do
-    // NOT prove mapped memory or object lifetime; callers must validate the live
-    // native callback identity/readiness before entering this chain.
-    /// Checks whether native pointer address.
-    fn native_pointer_address(pointer: *const u8) -> bool {
-        let address = pointer as usize;
-        address >= MINIMUM_NATIVE_POINTER_ADDRESS && address.is_multiple_of(std::mem::align_of::<usize>())
-    }
-}
-pub use controller_route::controller_index;
-
 // Compiled only by cargo test on the host; these assertions are not live
 // Switch logging or gameplay callbacks. Add regressions here for new behavior.
-#[cfg(test)]
-use crate::live_input::{HID_A, HID_B, HID_ZR};
 #[cfg(test)]
 #[path = "../../../tests/unit/native_input.rs"]
 mod tests;

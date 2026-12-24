@@ -65,19 +65,32 @@ const BattleStages = (() => {
   function camera(points, info = stageInfo(null)) {
     const valid = points.filter(p => Number.isFinite(p.x) && Number.isFinite(p.y));
     const wide = info.name === "Big Battlefield";
-    // Keep a central safe area while letting close exchanges fill more of the view.
     const close = valid.length && !wide && info.form !== "unknown";
-    const half = wide ? 115 : close ? 65 : 90;
-    const left = Math.min(-half, ...valid.map(p => p.x - 18));
-    const right = Math.max(half, ...valid.map(p => p.x + 18));
-    const bottom = Math.min(-20, ...valid.map(p => p.y - 12));
-    const top = Math.max(wide ? 105 : close ? 50 : 70, ...valid.map(p => p.y + (p.height || 24) + 12));
-    const scale = Math.min(close ? 4.6 : 3.7, 720 / (right - left), 320 / (top - bottom));
-    return {scale, centerX:(left+right)/2, centerY:(top+bottom)/2,
-      x: value => 400 + (value - (left + right) / 2) * scale,
-      y: value => 208 - (value - (top + bottom) / 2) * scale};
+    const half = wide ? 115 : close ? 54 : 90;
+    const xs = valid.map(p => p.x);
+    const focus = valid.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0;
+    const anchor = close ? Math.max(-65, Math.min(65, focus * 0.8)) : 0;
+    const left = Math.min(anchor-half, ...xs.map(x => x-18));
+    const right = Math.max(anchor+half, ...xs.map(x => x+18));
+    const bottom = Math.min(-16, ...valid.map(p => p.y-12));
+    const top = Math.max(wide ? 105 : close ? 42 : 70, ...valid.map(p => p.y + (p.height || 24) + 12));
+    return projection((left+right)/2, (top+bottom)/2, Math.min(close ? 5.5 : 3.7, 720/(right-left), 320/(top-bottom)));
   }
-  function drawStage(ctx, info, backdrop, x, y, decorative = true) {
+  function projection(centerX, centerY, scale) {
+    return {scale, centerX, centerY, x: value => 400 + (value-centerX)*scale,
+      y: value => 208 - (value-centerY)*scale};
+  }
+  function follow(previous, target, elapsed) {
+    if (!previous || !(elapsed >= 0 && elapsed < 250000)) return target;
+    const blend = 1 - Math.exp(-elapsed / 110000);
+    const dx = (previous.centerX-target.centerX)*(1-blend);
+    const dy = (previous.centerY-target.centerY)*(1-blend);
+    // Fit the whole target immediately on zoom-out, even while the center catches up.
+    const scale = Math.min(previous.scale+(target.scale-previous.scale)*blend,
+      390/(360/target.scale+Math.abs(dx)), 172/(160/target.scale+Math.abs(dy)), target.scale);
+    return projection(target.centerX+dx, target.centerY+dy, scale);
+  }
+  function drawStage(ctx, info, backdrop, x, y, decorative = true, seconds = 0) {
     const palettes = {jungle:["#142b36", "#568363", "#b6b97a"], sea:["#263c68", "#75aeb9", "#ded4a1"],
       dream:["#524783", "#d69ec7", "#c1e3bc"], castle:["#35465b", "#a6b4bd", "#c8ad83"],
       city:["#323b65", "#af8b85", "#a4c5b2"], stadium:["#10243c", "#346c82", "#8fccbd"],
@@ -92,7 +105,10 @@ const BattleStages = (() => {
     if (hasBackdrop) {
       ctx.save();
       ctx.beginPath();ctx.rect(0,0,viewport.width,viewport.height);ctx.clip();
-      drawImageCover(ctx,backdrop,viewport.width,viewport.height);
+      ctx.translate(-24 + 20*Math.tanh((x(0)-400)/350), -14 + 12*Math.tanh((y(0)-300)/180));
+      drawImageCover(ctx,backdrop,viewport.width+48,viewport.height+28);
+      ctx.fillStyle = "rgba(6,16,35,0.23)";
+      ctx.fillRect(0,0,viewport.width+48,viewport.height+28);
       ctx.restore();
     }
     if (!decorative || (!hasBackdrop && (info.form === "unknown" || info.theme === "training"))) {
@@ -100,6 +116,21 @@ const BattleStages = (() => {
       ctx.strokeStyle="rgba(210,235,255,0.12)"; ctx.lineWidth=1;
       for(let i=-240;i<=240;i+=20) {ctx.beginPath();ctx.moveTo(x(i),35);ctx.lineTo(x(i),330);ctx.stroke();}
       for(let i=-40;i<=140;i+=20) {ctx.beginPath();ctx.moveTo(20,y(i));ctx.lineTo(780,y(i));ctx.stroke();}
+    } else if (!hasBackdrop && info.name === "NorthernCave") {
+      const glow = ctx.createRadialGradient(410, 240, 15, 410, 240, 440);
+      glow.addColorStop(0, "#479b98"); glow.addColorStop(0.52, "#164356"); glow.addColorStop(1, "#0b1024");
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, 800, 450);
+      for (let i = 0; i < 32; i++) {
+        const u = i * 27, base = i % 2 ? 450 : 0;
+        const height = (50 + Math.abs(u - 400) * 0.34 + (i * 37 % 65)) * (base ? -1 : 1);
+        ctx.fillStyle = i % 3 ? "#101934cc" : "#15344cbb";
+        ctx.beginPath(); ctx.moveTo(u - 65, base); ctx.lineTo(u + 12, base + height); ctx.lineTo(u + 34, base); ctx.fill();
+      }
+      ctx.fillStyle = "#9bffe7aa";
+      for (let i = 0; i < 86; i++) {
+        const v = 450 - (i * 83 + seconds * (7 + i % 6)) % 450;
+        ctx.fillRect((i * 137) % 800 + 8 * Math.sin(seconds + i), v, 2, 2);
+      }
     } else if (!hasBackdrop && info.theme === "space") {
       for (let i=0;i<115;i++) {
         const size = i%7 ? 1 : 2;
@@ -177,6 +208,6 @@ const BattleStages = (() => {
     ctx.drawImage(image, (width-image.naturalWidth*scale)/2, (height-image.naturalHeight*scale)/2,
       image.naturalWidth*scale, image.naturalHeight*scale);
   }
-  return {viewport, stageInfo, camera, drawStage, drawImageCover};
+  return {viewport, stageInfo, camera, follow, drawStage, drawImageCover};
 })();
 if (typeof module !== "undefined") module.exports = BattleStages;

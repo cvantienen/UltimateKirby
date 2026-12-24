@@ -6,12 +6,12 @@ use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessmen
 use kirby_assist_core::assistance::attack_forecast;
 use kirby_assist_core::shared::observations::battle_objects;
 use kirby_assist_core::shared::observations::gameplay::AirPhysics;
-use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, GuardBubble, body_contact};
+use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, GuardBubble, GuardContact, body_contact};
 
 /// Checks one object's active hitboxes against shared defender bounds.
 struct HitboxScan<'a> {
     reads: &'a FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     velocity: [f32; 2],
     situation: i32,
     envelope: Envelope,
@@ -23,7 +23,7 @@ struct HitboxScan<'a> {
 /// # Safety
 /// `own` and `enemy` must point to live game objects with native APIs available.
 unsafe fn object_has_active_hitbox_threat(
-    enemy: *mut game::Object,
+    enemy: game::Handle,
     target_velocity: [f32; 2],
     scan: &mut HitboxScan<'_>,
 ) -> IncomingAssessment {
@@ -81,7 +81,7 @@ unsafe fn object_has_active_hitbox_threat(
 /// Shield defense shares one scan of the roster and remembered weapon/item sources.
 pub(in super::super) unsafe fn incoming_fighter_assessment(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     position: [f32; 2],
     velocity: [f32; 2],
@@ -94,7 +94,7 @@ pub(in super::super) unsafe fn incoming_fighter_assessment(
 
 unsafe fn scan_incoming_fighter_attack(
     reads: &FrameReads,
-    own: *mut game::Object,
+    own: game::Handle,
     own_id: u32,
     velocity: [f32; 2],
     envelope: Envelope,

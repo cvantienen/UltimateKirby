@@ -87,7 +87,7 @@ pub fn set_enabled(on: bool) {
     if on
         && !STARTED.swap(true, AcqRel)
         && thread::Builder::new()
-            .name("kirby-tcp".into())
+            .name("game-reader-tcp".into())
             .stack_size(128 * 1024)
             .spawn(worker)
             .is_err()

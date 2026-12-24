@@ -140,7 +140,7 @@ impl DetailCheckpoint {
 
 #[cfg(test)]
 #[test]
-fn saturated_recording_counts_loss_without_growing_or_invalidating_assistance() {
+fn saturated_recording_counts_loss_without_growing_or_invalidating_the_lease() {
     let _capture = RecordingCapture::enter();
     let mut sample = super::sampling::MatchSample::empty(Instant::now());
     sample.local = 1;
@@ -218,7 +218,7 @@ pub(crate) fn controller(index: i32, physical: Option<super::recording::Controll
     if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
         dropped_controller(); return;
     }
-    // Auxiliary read failures revoke assistance, not an already-copied controller
+    // Auxiliary read failures revoke the live lease, not an already-copied controller
     // packet. current() still requires a fresh local fighter in this lease.
     let Some(sample) = reader::current() else { dropped_controller(); return; };
     OBSERVATIONS.with(|observations| {
@@ -366,7 +366,7 @@ thread_local! {
     }) };
 }
 
-/// Prevents auxiliary native acquisition while assistance evaluates a published snapshot.
+/// Prevents auxiliary native acquisition during snapshot-only evaluation.
 /// Restores the previous phase on unwind and nested evaluation.
 #[cfg(test)]
 pub(crate) struct SnapshotOnlyLease(bool);
@@ -597,10 +597,10 @@ macro_rules! signed_query {
 
 // The schema supplies argument types and explicit fallbacks. Reads with
 // special admission, native aliases or different recording IDs stay local.
-kirby_assist_core::standard_recording_queries!();
+game_reader_api::standard_recording_queries!();
 
 pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
-    use kirby_assist_core::fighters::native_states::work_ids::*;
+    use game_reader_api::fighters::native_states::work_ids::*;
     let query = match work_id {
         FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X => Query::ReservedLaunchX,
         FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_Y => Query::ReservedLaunchY,
@@ -611,7 +611,7 @@ pub unsafe fn work_float(object: *mut native::Object, work_id: i32) -> f32 {
 }
 
 pub unsafe fn work_int(object: *mut native::Object, work_id: i32) -> i32 {
-    use kirby_assist_core::fighters::native_states::work_ids;
+    use game_reader_api::fighters::native_states::work_ids;
     let query = match work_id {
         work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID => Query::AttackerEntry,
         work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME => Query::CatchLockout,
@@ -776,9 +776,9 @@ pub(crate) fn capture_commands(sample: &super::sampling::MatchSample) {
 
 /// Supplement ATTACK callbacks with active items and fighter articles, even mid-match.
 pub(crate) unsafe fn include_active_sources(
-    sources: &mut Vec<kirby_assist_core::shared::observations::projectiles::ProjectileKey>,
+    sources: &mut Vec<game_reader_api::objects::ProjectileKey>,
 ) {
-    use kirby_assist_core::shared::observations::projectiles::ProjectileKey;
+    use game_reader_api::objects::ProjectileKey;
     thread_local! { static IDS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) }; }
     let Some(before) = permit() else { return };
     let initial = sources.len();

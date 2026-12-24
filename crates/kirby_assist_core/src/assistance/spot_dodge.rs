@@ -132,7 +132,9 @@ pub fn startup_geometry(
 }
 
 fn is_grab_target(target: Target) -> bool {
-    matches!(target.status, states::CATCH | states::CATCH_DASH | states::CATCH_TURN)
+    (matches!(target.status, states::CATCH | states::CATCH_DASH | states::CATCH_TURN)
+        || target.status >= states::status::SPECIAL_N && target.status != states::status::FINAL
+            && target.first == 0 && target.last == 0 && target.forecast == GrabForecast::Contact(0.))
         && target.motion != timing::NO_MOTION_KIND
         && target.frame.is_finite()
         && target.frame >= 0.0
@@ -197,9 +199,6 @@ pub fn contact_with_shape(
         || !is_grab_target(target)
         || !target.rate.is_finite()
         || target.rate < 0.
-        || target.first == 0
-        || target.last < target.first
-        || target.last > 120
     {
         return None;
     }
@@ -208,7 +207,7 @@ pub fn contact_with_shape(
     if target.forecast == GrabForecast::Contact(0.) {
         return Some(0.);
     }
-    if target.rate == 0. {
+    if target.rate == 0. || target.first == 0 || target.last < target.first || target.last > 120 {
         return None;
     }
     let last = (f32::from(target.last) + 1.0 - target.frame) / target.rate;

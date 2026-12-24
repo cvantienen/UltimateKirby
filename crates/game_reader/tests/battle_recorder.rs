@@ -1,22 +1,22 @@
 #![allow(dead_code)]
 
-#[path = "../../../crates/game_reader/src/game_reader/sampling.rs"]
+#[path = "../src/game_reader/sampling.rs"]
 mod sampling;
 #[allow(unused_imports)]
-#[path = "../../../crates/game_reader/src/game_reader/recording.rs"]
+#[path = "../src/game_reader/recording.rs"]
 mod recording;
-#[path = "../../../crates/game_reader/src/game_reader/frame_clock.rs"]
+#[path = "../src/game_reader/frame_clock.rs"]
 mod frame_clock;
-#[path = "../../../crates/game_reader/src/game_reader/transport.rs"]
+#[path = "../src/game_reader/transport.rs"]
 mod transport;
-#[path = "../../../crates/game_reader/src/game_reader/recorder.rs"]
+#[path = "../src/game_reader/recorder.rs"]
 mod recorder;
-#[path = "../../game_reader/tests/support/recorder_loss.rs"]
+#[path = "support/recorder_loss.rs"]
 mod loss_tests;
 
-#[path = "../../../crates/game_reader/src/game_reader/controller.rs"]
+#[path = "../src/game_reader/controller.rs"]
 mod controller;
-#[path = "../../../crates/game_reader/src/game_reader/controller_capture.rs"]
+#[path = "../src/game_reader/controller_capture.rs"]
 mod controller_capture;
 use recording::LocalPacket;
 thread_local! {
@@ -30,7 +30,7 @@ fn local_packet_dropped() { LOST.set(true); }
 
 #[test]
 fn unchanged_reports_do_not_trigger_native_restoration_even_with_nan_axes() {
-    use kirby_assist_core::bridge::api::Report;
+    use game_reader_api::Report;
     let physical = Report { left_trigger: f32::NAN, ..Report::default() };
     let mut proposed = physical;
     assert!(!controller::overlay_changed(&physical, &proposed));

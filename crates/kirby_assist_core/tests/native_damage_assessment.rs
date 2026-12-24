@@ -1,6 +1,7 @@
 //! Compile the production read-only damage adapter against copied native facts.
 #![allow(dead_code)]
 mod game_reader {
+    pub type Handle = *mut Object;
     use std::cell::Cell;
     pub struct Object {
         pub position: [f32; 2],
@@ -86,7 +87,7 @@ mod live {
             }
         }
     }
-    #[path = "../../../crates/game_reader/src/game_reader/adapters/damage.rs"]
+    #[path = "../../../src/reader_client/adapters/damage.rs"]
     mod damage;
     use crate::game_reader::{Object, QUERIES};
     use kirby_assist_core::assistance::survival::combat_assist::SdiContext;
@@ -157,13 +158,13 @@ mod live {
             .sample_exclusive_with_previous(
                 true,
                 kirby_assist_core::assistance::survival::combat_assist::SdiContext {
-                    damage_percent: 60.01,
+                    damage_percent: 165.0,
                     ..context
                 },
                 safety,
                 [0.; 2]
             )
-            .is_none());
+            .is_some());
         let queries = count();
         o.position = [10., 5.];
         let (_, safety, trajectory) =

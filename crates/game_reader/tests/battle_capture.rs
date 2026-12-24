@@ -1,24 +1,32 @@
 //! Execute the production recorder transaction with copied native boundary fixtures.
 #![allow(dead_code)]
 
-#[path = "../../../crates/game_reader/src/game_reader/sampling.rs"]
+#[path = "../src/game_reader/sampling.rs"]
 mod sampling;
 #[allow(unused_imports)]
-#[path = "../../../crates/game_reader/src/game_reader/recording.rs"]
+#[path = "../src/game_reader/recording.rs"]
 mod recording;
-#[path = "../../../crates/game_reader/src/game_reader/battle_capture.rs"]
+#[path = "../src/game_reader/battle_capture.rs"]
 mod battle_capture;
+#[path = "../src/game_reader/scene.rs"]
+mod scene;
+#[path = "../src/game_reader/screens.rs"]
+mod screens;
+mod hid {
+    pub unsafe fn selected_hid_buttons(_: u32) -> Option<u64> { None }
+}
 
 mod frame_clock {
     thread_local! { pub static TICK: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) }; }
     pub fn counter() -> Option<u32> { TICK.get() }
 }
-#[path = "../../game_reader/tests/support/capture_transport.rs"]
+#[path = "support/capture_transport.rs"]
 mod transport;
-#[path = "../../../crates/game_reader/src/game_reader/recorder.rs"]
+#[path = "../src/game_reader/recorder.rs"]
 mod recorder;
 mod native {
-    pub fn stage_id() -> i32 { 1 }
+    thread_local! { pub static STAGE: std::cell::Cell<i32> = const { std::cell::Cell::new(1) }; }
+    pub fn stage_id() -> i32 { STAGE.get() }
     pub fn is_training_mode() -> bool { false }
 }
 mod reader {
@@ -40,7 +48,7 @@ mod reader {
             let mut roster_ids = [None; CAPACITY];
             roster_ids[0] = Some(1);
             Some(MatchSample { fighters, roster_ids, generation: 0, update: 0, local: u32::MAX,
-                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(1) })
+                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(super::native::stage_id()) })
         }
     }
     pub fn timing_matches(_: &FighterSample) -> bool { true }
@@ -60,6 +68,7 @@ mod queries {
     pub fn finish(f: impl FnOnce(super::recording::Details<'_>)) { f(Default::default()); }
 }
 mod live {
+    pub static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     pub mod observations {
         thread_local! {
             pub static ACTIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(Some(true)) };

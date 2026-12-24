@@ -2,22 +2,21 @@
 //! battle facts, and hand off to snapshot-only assistance evaluation.
 //! Native accessors and lazy readers never cross the decision boundary.
 use super::*;
+use super::targets as observations;
 
 mod collection;
-use crate::live::api::*;
+use crate::api::*;
 
 use self::collection::*;
 
 use kirby_assist_core::shared::observations::gameplay::NativeFighterPose;
 
-
-
 /// Borrowed for one synchronous capture. Only copied facts may leave this scope.
 struct CaptureContext<'a> {
     spatial: std::cell::Cell<Option<GameplayContext>>,
     reads: &'a frame::FrameReads,
-    object: *mut game::Object,
-    config: &'a Config,
+    object: game::Handle,
+    config: &'a CaptureOptions,
     object_id: u32,
     fighter_kind: i32,
     tracked: Option<u32>,
@@ -25,6 +24,7 @@ struct CaptureContext<'a> {
     needs: ObservationNeeds,
     policy: ObservationPolicySnapshot,
     flags: AutomaticFlags,
+    observe_hit: bool,
     own: NativeObservationBasics,
     tech_obs: TechObservation,
 }
@@ -60,7 +60,7 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
     if own.native.status != local_status {
         return None;
     }
-    let flags = derive_automatic_flags(&reads, object, fighter_kind, &own, &policy);
+    let flags = request.flags;
     let tech_obs = observe_tech_state(
         &reads,
         object,
@@ -79,6 +79,7 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
         tracked: request.tracked, preview: request.preview, needs,
         policy,
         flags,
+        observe_hit: request.observe_hit,
         own,
         tech_obs,
     };
@@ -91,7 +92,6 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
         .filter(|id| incoming.imminent(capture.own.sequence_input_delay)
             && id >> 28 == kirby_assist_core::shared::observations::battle_objects::OBJECT_CATEGORY_FIGHTER)
         .or(capture.policy.guard_clock_source);
-    let known_statuses = reads.known_statuses();
     let guard_clock = reads.known_guard_clock(object_id, guard_clock_source);
     let Some((current, grab_clock_opponent)) = game::with_current(|sample, _| {
         let opponent = if capture.policy.grab_handoff_pending {
@@ -107,14 +107,14 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
         return None;
     }
     if !game::complete() || observations::local_accessor(object_id,index)!=Some(object) {return None;}
-    Some(Response {facts: collected, flags, own, tech_obs, floor_history: capture.policy.floor_history,
-        known_statuses, grab_clock_opponent, guard_clock})
+    Some(Response {facts: collected, own, tech_obs, floor_history: capture.policy.floor_history,
+        grab_clock_opponent, guard_clock})
 }
 
 unsafe fn observe_native_basics(
     reads: &frame::FrameReads,
-    object: *mut game::Object,
-    config: &Config,
+    object: game::Handle,
+    config: &CaptureOptions,
 ) -> NativeObservationBasics {
     let mut native = NativeFighterPose {
         status: reads.status_kind(object),
@@ -126,12 +126,13 @@ unsafe fn observe_native_basics(
         ..NativeFighterPose::default()
     };
     if native.status == kirby_assist_core::fighters::native_states::GUARD_DAMAGE {
-        native.shield_stun_frames = Some(game::work_int(
+        let stun = game::work_int(
             object,
             kirby_assist_core::fighters::native_states::work_ids::FIGHTER_STATUS_GUARD_DAMAGE_WORK_INT_STIFF_FRAME,
-        ));
+        );
+        native.shield_stun_frames = (stun >= 0).then_some(stun);
     }
-    let damage_stop = (config.auto_sdi || config.auto_di.enabled)
+    let damage_stop = (config.auto_sdi || config.auto_di)
         && (kirby_assist_core::fighters::native_states::status::DAMAGE
             ..=kirby_assist_core::fighters::native_states::status::DOWN_REFLECT_LR)
             .contains(&native.status)
@@ -146,9 +147,9 @@ unsafe fn observe_native_basics(
 /// Observes native auto-tech eligibility and clatter state.
 unsafe fn observe_tech_state(
     reads: &frame::FrameReads,
-    object: *mut game::Object,
+    object: game::Handle,
     stopped: bool,
-    config: &Config,
+    config: &CaptureOptions,
     auto_tech_enabled: bool,
     floor_history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechObservation {
@@ -171,70 +172,5 @@ unsafe fn observe_tech_state(
     TechObservation {
         assessment, clatter_remaining, native_guard, reaction_remaining,
         clatter, tech, auto_tech_enabled,
-    }
-}
-/// Derives the automatic-mode scope, Kirby follow-up watches and grab limits
-/// from the policy snapshot and the fighter's own pose.
-pub(super) unsafe fn derive_automatic_flags(
-    reads: &frame::FrameReads,
-    object: *mut game::Object,
-    fighter_kind: i32,
-    own: &NativeObservationBasics,
-    policy: &ObservationPolicySnapshot,
-) -> AutomaticFlags {
-    let NativeFighterPose { status: native_status, situation, stopped, .. } = own.native;
-    let ObservationPolicySnapshot {
-        automatic_suspended,
-        trip_queued,
-        grab_dodge_enabled,
-        oos_enabled,
-        rules_on,
-        dodge_follow,
-        automatic_sequence_committed,
-        up_b_receipt,
-        analysis_settings,
-        ..
-    } = *policy;
-    // Both acquisition and receipt tracking use the same scope. A held
-    // mode may suspend ordinary helpers while a response remains enabled.
-    let watch_responses = rules_on || oos_enabled || grab_dodge_enabled;
-    // The baseline includes both capture links even with reaction rules off.
-    // Other policies need the same safety gate independently of those rules.
-    let capture_link = reads.capture_link(object);
-    let automatic_scope = kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope::new(
-        !watch_responses,
-        native_status,
-        situation,
-        stopped,
-        capture_link,
-        dodge_follow.is_some(),
-        automatic_sequence_committed,
-    )
-    .with_up_b_receipt(
-        !watch_responses,
-        capture_link,
-        up_b_receipt,
-        native_status,
-        situation,
-        dodge_follow.is_some(),
-    );
-    let trip_kirby =
-        kirby_followups::trip_enabled(
-            automatic_suspended && !trip_queued,
-            analysis_settings.get(kirby_assist_core::config::fighter::TRIP_FOLLOWUP) == 1.,
-            fighter_kind,
-        );
-    let fallback_grab_range = if oos_enabled {
-        kirby_assist_core::fighters::fighter_data::standing_reach(fighter_kind, reads.scale(object)).unwrap_or(0.)
-    } else {
-        0.
-    };
-    let trip_watch = kirby_followups::trip_watch(trip_kirby, native_status, trip_queued);
-    AutomaticFlags {
-        capture_link,
-        scope: automatic_scope,
-        trip_kirby,
-        trip_watch,
-        fallback_grab_range,
     }
 }

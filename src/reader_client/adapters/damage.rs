@@ -15,7 +15,7 @@ pub(super) type SafetyContext = ([f32; 2], BlastZone);
 /// The object pointer must be valid for the duration of the native reads.
 pub(super) unsafe fn observe(
     reads: &super::frame::FrameReads,
-    object: *mut game::Object,
+    object: game::Handle,
     hit: SdiContext,
     cached: Option<GeometryCache>,
     with_trajectory: bool,

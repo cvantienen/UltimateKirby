@@ -53,7 +53,7 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     let proposals = include_str!("../../../src/live/mapper/proposals.rs");
     let snapshot = include_str!("../../../src/live/evaluate/snapshot.rs");
     let sampling = include_str!("../../../src/live/evaluate/decisions.rs");
-    let collection = include_str!("../../../crates/game_reader/src/game_reader/acquisition/collection.rs");
+    let collection = include_str!("../../../src/reader_client/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(mapper.contains("let modes = state.held_modes();"));
     assert!(snapshot.contains("let modes = state.held_modes();"));
@@ -64,7 +64,7 @@ fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
     assert!(sampling.contains("state.spacing_allowed()"));
     assert!(lifecycle.contains("action_owner.allows(Owner::Spacing)"));
     assert!(lifecycle.contains("!self.combat.grab_handoff.pending()"));
-    assert!(!sampling.contains("sample_counter("));
+    assert!(sampling.contains("sample_counter(state, snapshot)"));
     assert!(!sampling.contains("sample_reflect("));
     assert!(proposals.contains("let spacing_active = state.held_modes().spacing_active"));
     assert!(proposals.contains("spacing_held: spacing_active"));
@@ -76,9 +76,9 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     let capture = include_str!("../../../crates/game_reader/src/game_reader/controller_capture.rs");
     let lease = capture.split("impl Drop for RecordingLease").nth(1).unwrap();
     let begin = map.find("recording.then(|| game::controller_capture::begin").unwrap();
-    assert!(begin < map.find("ASSIST.get()").unwrap());
+    assert!(begin < map.find("SUBSCRIBER.get()").unwrap());
     assert!(begin < map.find("game::sample_mapper").unwrap());
-    assert!(map.find("invoke(ctx);").unwrap() < map.find("capture.filter(").unwrap());
+    assert!(map.contains("let _capture = recording.then"));
     let live = include_str!("../../../src/live.rs");
     let active = live.split_once("game::Lease::enter(*base)").unwrap().1.split_once("\n}").unwrap().0;
     let prepare = active.find("mapper::prepare_poll").unwrap();
@@ -112,11 +112,11 @@ fn original_mapper_is_consumed_once_even_if_assist_skips_or_repeats_it() {
     assert!(invoke.contains("if let Some(call) = m.call.take() {"));
     assert_eq!(invoke.matches("call(m.mappings, m.index, m.output, m.wrapper, m.arg)").count(), 1);
     let map = reader_function("unsafe fn map_controls(");
-    let (assisted, standalone) = map.split_once("if let Some(assist) = ASSIST.get()").unwrap().1
+    let (assisted, standalone) = map.split_once("if let Some(callback) = SUBSCRIBER.get()").unwrap().1
         .rsplit_once("} else {").unwrap();
     assert_eq!(assisted.matches("original!()").count(), 1);
     let saved = assisted.find("call: Some(original!())").unwrap();
-    let callback = assisted.find("assist(index, report.cast(), mapped.cast(), &base, &mut decision, invoke, ctx);").unwrap();
+    let callback = assisted.find("callback(index, report.cast(), mapped.cast(), &base, invoke, ctx);").unwrap();
     let fallback = assisted.find("invoke(ctx);").unwrap();
     assert!(saved < callback && callback < fallback);
     assert!(!assisted[callback..fallback].contains("return"));
@@ -149,8 +149,8 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("game::scene_status(object)").unwrap());
     assert!(commands.trim_end().ends_with("flags"));
     let exchange = reader_function("fn exchange(");
-    assert!(exchange.find("api::COLLECT if feature_activity_allowed() && MAPPING_CALLBACK.load").unwrap()
-        < exchange.find("observation::collect(request)").unwrap());
+    assert!(exchange.find("api::FACT if subscriber_active() && MAPPING_CALLBACK.load").unwrap()
+        < exchange.find("facts::read(request,output)").unwrap());
 }
 
 #[test]

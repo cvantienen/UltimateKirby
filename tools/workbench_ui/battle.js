@@ -84,7 +84,7 @@ function recordedStageArt(row) {
 function assetURL(path) {
   if (
     typeof path !== "string" ||
-    !/^(portraits\/(full|small)|stages)\/[A-Za-z0-9_.-]+\.png$/.test(path)
+    !/^(?:(?:portraits\/(?:full|small)|stages)\/[A-Za-z0-9_-]+\.png|stages\/\d+ - [A-Za-z0-9_-]+\.jpg)$/.test(path)
   )
     return null;
   return (
@@ -111,8 +111,9 @@ async function loadAssets() {
     for (const stage of catalog.stages || []) {
       const url = assetURL(stage.path);
       if (url) {
-        $("stage-art").add(new Option(stage.name, url));
-        stageAssets.set(stageKey(stage.name), url);
+        const name = stage.id == null ? stage.name : BattleCanvas.stageInfo(stage.id).name;
+        $("stage-art").add(new Option(name, url));
+        stageAssets.set(stageKey(name), url);
         if (stage.id != null) stageAssets.set(stageKey(stage.id), url);
       }
     }
@@ -454,7 +455,7 @@ function paint(tag, a, text) {
   else if (tag === "text") {
     ctx.fillStyle = a.fill;
     ctx.font = `${a["font-weight"] || 400} ${a["font-size"] || 12}px sans-serif`;
-    ctx.fillText(text, a.x, a.y); ctx.restore(); return;
+    ctx.fillText(text, a.x, a.y, a.maxWidth ?? 800); ctx.restore(); return;
   }
   if (a.fill && a.fill !== "none") {
     ctx.fillStyle = a.fill; ctx.globalAlpha *= a["fill-opacity"] ?? 1;
@@ -511,6 +512,27 @@ function fighterTrail(row, fighter, sampleOffset) {
   }
   return points;
 }
+function observedScene(scene, row, ended) {
+  if (!row || row.noFrame) {
+    const phase = scene?.phase === "Playing" && ended != null ? "Match ended" : scene?.phase;
+    return {...scene, phase: phase ?? "Unknown"};
+  }
+  const current = scene?.phase === "Playing" ? scene : null;
+  const result = {...current, phase: "Playing"};
+  for (const query of row.queries ?? []) {
+    if (query.object !== 0xffffffff || query.source !== "native") continue;
+    switch (query.name) {
+      case "training_mode": result.training = query.value; break;
+      case "native_mode_initialized": result.initialized = query.value; break;
+      case "native_mode_word": result.mode = Number(query.value); break;
+      case "native_melee_flag": result.melee = query.value; break;
+    }
+  }
+  if (result.mode !== current?.mode || !result.initialized || result.training !== current?.training)
+    result.context = null;
+  return result;
+}
+const situations = ["Ground", "Cliff", "Air", "Water", "Restraint", "Outfield", "Ladder", "Odd"];
 function drawScene(ctx, row) {
   const {scene, menu} = row;
   ctx.save();
@@ -523,13 +545,15 @@ function drawScene(ctx, row) {
     ctx.fillText("OBSERVED SCENE", 400, 100);
     ctx.fillStyle = "#eff6ff";
     ctx.font = "bold 28px system-ui";
-    ctx.fillText(scene?.phase ?? "Scene unknown", 400, 146);
+    const {phase, context} = observedScene(scene, row, row.end_generation);
+    const heading = row.end_generation != null ? "Match ended" : phase === "Playing" ? "Waiting for battle frame" : phase === "Unknown" ? "" : phase;
+    ctx.fillText([context, heading].filter(Boolean).join(" · ") || "Scene telemetry", 400, 146);
     ctx.font = "16px system-ui";
-    ctx.fillText(`Training: ${scene?.training ?? "unknown"}   ·   Initialized: ${scene?.initialized ?? "unknown"}`, 400, 182);
-    ctx.fillText(`Mode: ${scene?.mode ?? "unknown"}   ·   Melee: ${scene?.melee ?? "unknown"}`, 400, 210);
-    ctx.fillText("No fighter observations · stock menu page unknown", 400, 246);
+    ctx.fillText(`Training: ${displayValue(scene?.training)}   ·   Initialized: ${displayValue(scene?.initialized)}`, 400, 182);
+    ctx.fillText(`Mode code: ${scene?.mode ?? "—"}   ·   Melee: ${scene?.melee ?? "—"}`, 400, 210);
+    if (scene?.buttons != null) ctx.fillText(`Selected controller · 0x${scene.buttons.toString(16)}`, 400, 246);
   }
-  if (layerEnabled("show-overlay") && (row.noFrame || menu?.visible)) {
+  if (layerEnabled("show-overlay") && menu?.visible) {
     const top = row.noFrame ? 276 : 34;
     ctx.fillStyle = "#0b1528ed";
     ctx.fillRect(150, top, 500, 64);
@@ -538,21 +562,27 @@ function drawScene(ctx, row) {
     ctx.fillText(`Kirby Assist overlay · ${!menu ? "unknown" : menu.visible ? menu.page ?? "unknown page" : "hidden"}`, 400, top + 25);
     ctx.fillStyle = "#cedeef";
     ctx.font = "14px system-ui";
-    ctx.fillText(menu?.visible ? `Fighter kind: ${menu.fighter_kind ?? "unknown"} · selection unknown` : "No visible page reported", 400, top + 48);
+    ctx.fillText(menu?.visible ? `Assist profile ID: ${menu.fighter_kind ?? "unknown"} · not fighter selection` : "No visible page reported", 400, top + 48);
   }
   ctx.restore();
 }
+let cameraState = null;
 function renderArena(row, time = row.time_us, next = null) {
   visualTime = time; visualNext = next;
   const ctx = clearArena();
-  if (row.noFrame) return drawScene(ctx, row);
+  if (row.noFrame) {
+    cameraState = null;
+    return drawScene(ctx, row);
+  }
   const visible = row.fighters.filter((f) => !hiddenFighters.has(f.id));
   const fighters = $("show-fighters").checked ? visible.filter(observedPosition) : [];
   const objects = $("show-objects").checked ? (row.objects || []).filter((o) =>
     Array.isArray(o.position) && finite(o.position[0]) && finite(o.position[1])) : [];
   const contacts = visible.flatMap(f=>f.surfaces || []).filter(s=>Array.isArray(s.position) && finite(s.position[0]) && finite(s.position[1]));
   const surfaces = $("show-surfaces").checked ? contacts : [];
-  const smooth = (playing || tcp?.live) && layerEnabled("smooth-playback") && continuousSamples(row, next);
+  // Joint transforms belong to the sampled pose, not an interpolated one.
+  const smooth = (playing || tcp?.live) && layerEnabled("smooth-playback") &&
+    !layerEnabled("show-geometry") && !layerEnabled("show-joints") && continuousSamples(row, next);
   const amount = smooth ? Math.max(0, Math.min(1, (time - row.time_us) / (next.time_us - row.time_us))) : 0;
   const sampleOffset = records.findIndex(sample => sample.index === row.index);
   const positions = new Map();
@@ -571,13 +601,17 @@ function renderArena(row, time = row.time_us, next = null) {
     return [...traces.get(f.id), ...(continuousFighter(f, following) ? [following] : [])];
   });
   const stage = BattleCanvas.stageInfo(row.stage);
-  const cameraPoints = [...bounds.map(f=>({...f,height:BattleCanvas.fighterMetrics(f).height})),
-    ...objects.map(o=>({x:o.position[0],y:o.position[1]})),
-    ...(smooth && $("show-objects").checked ? (next.objects || []).filter(BattleObjects.position).map(o=>({x:o.position[0],y:o.position[1]})) : [])];
-  const {x, y, scale: worldScale} = BattleCanvas.camera(cameraPoints, stage);
+  const cameraPoints = bounds.map(f => ({...f, height: BattleCanvas.fighterMetrics(f).height}));
+  if (!cameraPoints.length) for (const o of objects) cameraPoints.push({x:o.position[0], y:o.position[1]});
+  const target = BattleCanvas.camera(cameraPoints, stage);
+  const track = (playing || tcp?.live) && layerEnabled("smooth-playback") && cameraState &&
+    (cameraState.row === row || continuousSamples(cameraState.row, row));
+  const camera = track ? BattleCanvas.follow(cameraState.camera, target, time-cameraState.time) : target;
+  cameraState = {camera, row, time};
+  const {x, y, scale: worldScale} = camera;
   const decorative = layerEnabled("show-backdrop");
   const backdrop = decorative && cachedImage(recordedStageArt(row));
-  BattleCanvas.drawStage(ctx, stage, backdrop, x, y, decorative);
+  BattleCanvas.drawStage(ctx, stage, backdrop, x, y, decorative, time / 1e6);
   if (stage.form === "normal" && !/Battlefield|Final Destination|Training|ShamFight/.test(stage.name)) {
     const floors = surfaces.filter(s=>s.side === "down").sort((a,b)=>a.position[0]-b.position[0]);
     for(let i=1;i<floors.length;i++) {
@@ -589,9 +623,9 @@ function renderArena(row, time = row.time_us, next = null) {
   }
   if ($("show-surfaces").checked) paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
   paint("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
-    `${stage.name} · ${stage.form} · proportional world XY · illustrative stage`);
+    `${stage.name} · ${stage.form}`);
   paint("text", {x: 36, y: 438, fill: "#c1ccdc", "font-size": 11},
-    "Art / combat cues are illustrative · not confirmed animation, geometry or collision");
+    "Illustrative replay · shapes show sampled positions, not confirmed hits");
   for (const s of surfaces) {
     paint("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
     if (Array.isArray(s.normal) && finite(s.normal[0]) && finite(s.normal[1]))
@@ -603,7 +637,7 @@ function renderArena(row, time = row.time_us, next = null) {
     const visual = following ? BattleObjects.interpolate(o,following,amount) : o;
     BattleObjects.draw(ctx,visual,x,y,$("show-labels").checked,paint);
   }
-  if (layerEnabled("show-effects")) renderRecordedGeometry(row, x, y);
+
   for (const f of fighters) {
     const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
     const position = positions.get(f.id), px = x(position.x), py = y(position.y);
@@ -627,62 +661,60 @@ function renderArena(row, time = row.time_us, next = null) {
       ctx.restore();
     } else paint("circle", {cx: px, cy: py, r: 12, fill: color});
     if ($("show-labels").checked) {
-      paint("text", {x: px + 18, y: py - 30, fill: color, "font-size": 13, "font-weight": 700},
-        `${f.name} · ${finite(f.damage) ? scalarText(f.damage, 1) + "%" : "damage unknown"}`);
-      paint("text", {x: px + 18, y: py - 15, fill: "#d5deec", "font-size": 10},
-        `${f.status_name ?? "Status unknown"} · motion f${scalarText(f.frame, 1)} · stocks ${f.stocks ?? "unknown"}`);
+      const labelX = Math.max(6, Math.min(654, px-68));
+      const labelY = Math.max(42, Math.min(365, py-height-14));
+      paint("rect", {x:labelX, y:labelY-14, width:140, height:20, fill:"#071323", opacity:0.82});
+      paint("text", {x:labelX+5, y:labelY, fill:color, "font-size":12, "font-weight":700, maxWidth:130},
+        `#${f.id} · ${f.status_name ?? "—"} · f${scalarText(f.frame, 1)}`);
     }
     if (finite(f.facing) && f.facing !== 0)
       paint("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
   }
-  if ($("show-labels").checked && $("show-fighters").checked) visible.slice(0, 8).forEach((f, index) => {
-    const width = Math.min(170, 760 / Math.max(1, visible.length)), hx = 20 + index * width;
-    const color = colors[(f.slot >= 0 ? f.slot : index) % colors.length];
-    paint("rect", {x: hx, y: 385, width: width - 5, height: 35, fill: "#101827", opacity: 0.85});
-    const portrait = $("show-portraits").checked && cachedImage(portraitAssets.get(f.kind));
-    if (portrait) { ctx.save(); ctx.beginPath(); ctx.rect(hx,385,32,35); ctx.clip(); ctx.drawImage(portrait,hx,385,32,35); ctx.restore(); }
-    paint("text", {x: hx + 36, y: 398, fill: color, "font-size": 10}, f.name);
-    paint("text", {x: hx + 36, y: 415, fill: "#fff1dd", "font-size": 16, "font-weight": 700},
-      `${observedPosition(f) && finite(f.damage) ? f.damage.toFixed(1) + "%" : "?"} · ${f.stocks ?? "?"}`);
-  });
+  if (layerEnabled("show-geometry") || layerEnabled("show-joints")) renderRecordedGeometry(row, x, y);
+  if ($("show-labels").checked && $("show-fighters").checked) {
+    const slots = fighterSlots(row);
+    const columns = Math.min(8, slots.length);
+    const width = Math.min(188, 760 / columns);
+    slots.forEach(({slot, fighter:f, id}, index) => {
+      if (hiddenFighters.has(id)) return;
+      const hx = 400 + (index%columns-columns/2)*width;
+      const top = index < columns ? 385 : 347;
+      const color = colors[slot % colors.length];
+      paint("rect", {x:hx,y:top,width:width-4,height:36,fill:"#081221",opacity:0.9});
+      const portrait = f && width >= 110 && $("show-portraits").checked && cachedImage(portraitAssets.get(f.kind));
+      if (portrait) ctx.drawImage(portrait,hx,top,32,35);
+      const inset = width >= 110 ? 36 : 4;
+      const label = {x:hx+inset, maxWidth:width-inset-6, "font-weight":700};
+      paint("text", {...label,y:top+13,fill:color,"font-size":11}, f ? `${f.name} #${f.id}` : `Slot ${slot} · —`);
+      paint("text", {...label,y:top+30,fill:"#fff1dd","font-size":15},
+        `${combat(f) && finite(f.damage) ? f.damage.toFixed(1)+"%" : "—"} · ${f?.stocks ?? "—"}`);
+    });
+  }
   if (row.menu?.visible) drawScene(ctx, row);
 }
 function renderRecordedGeometry(row, x, y) {
-  const details = (row.geometry || []).filter((d) => d.availability === "available" && d.values &&
-    !hiddenFighters.has(d.object));
-  let localIndex = 0;
-  for (const detail of details) {
+  for (const detail of row.geometry ?? []) {
+    if (detail.availability !== "available" || !detail.values || hiddenFighters.has(detail.object)) continue;
     const v = detail.values;
-    if (detail.kind === "joint" && detail.coordinate_space === "world" &&
-        Array.isArray(v.position) && v.position.every(finite)) {
-      paint("circle", {cx: x(v.position[0]), cy: y(v.position[1]), r: 3, fill: "#b8e9ff"});
-    }
-    if (!["attack", "hurtbox"].includes(detail.kind) || !Array.isArray(v.start) ||
-        !Array.isArray(v.end) || v.start.length < 3 || v.end.length < 3 ||
-        !v.start.every(finite) || !v.end.every(finite) || !finite(v.radius) || v.radius < 0) continue;
-    let sx, sy, ex, ey, width;
-    if (detail.coordinate_space === "world") {
-      sx = x(v.start[0]); sy = y(v.start[1]); ex = x(v.end[0]); ey = y(v.end[1]);
-      width = 2 * v.radius * Math.abs(x(1) - x(0));
-    } else if (detail.coordinate_space === "local") {
-      // Local endpoints need a full bone transform; independent joint positions are insufficient.
-      const column = localIndex % 4, line = Math.floor(localIndex / 4);
-      const originX = 90 + column * 190, originY = 65 + line * 65;
-      const extent = Math.max(1, ...v.start.map(Math.abs), ...v.end.map(Math.abs)) + v.radius;
-      const scale = 20 / extent;
-      sx = originX + v.start[2] * scale; sy = originY - v.start[1] * scale;
-      ex = originX + v.end[2] * scale; ey = originY - v.end[1] * scale;
-      width = 2 * v.radius * scale;
-      paint("text", {x: originX-70, y: originY+30, fill: "#ffd18a", "font-size": 9},
-        `Local ${detail.kind} · ${detail.object} · not world aligned`);
-      localIndex++;
-    } else continue;
-    paint("line", {x1:sx, y1:sy, x2:ex, y2:ey, stroke:detail.kind === "attack" ? "#ff694e" : "#77dbaf",
-      "stroke-width": Math.max(1, width), opacity:0.35});
+    if (layerEnabled("show-joints") && detail.kind === "joint" && detail.coordinate_space === "world" &&
+        finite(v.position?.[0]) && finite(v.position?.[1]))
+      paint("circle", {cx:x(v.position[0]), cy:y(v.position[1]), r:2, fill:"#b8e9ff"});
+    if (!layerEnabled("show-geometry")) continue;
+    const color = {attack:"#ff694e", hurtbox:"#77dbaf", grab:"#fbc966", shield:"#82bbff",
+      reflector:"#df97ff", absorber:"#ebacd6", search_world:"#fff1aa"}[detail.kind];
+    const shape = color && BattleCanvas.worldShape(detail);
+    if (!shape) continue;
+    const {start, end, radius} = shape;
+    const r = radius * Math.abs(x(1)-x(0));
+    if (start[0] === end[0] && start[1] === end[1])
+      paint("circle", {cx:x(start[0]), cy:y(start[1]), r, fill:color, opacity:0.36});
+    else paint("line", {x1:x(start[0]), y1:y(start[1]), x2:x(end[0]), y2:y(end[1]),
+      stroke:color, "stroke-width":2*r, opacity:0.36});
   }
 }
 function displayValue(value) {
-  if (value == null) return "unavailable";
+  if (value == null) return "—";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.map(displayValue).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -713,7 +745,7 @@ function renderControllers(row) {
     node("p", `Controller ${row.input.controller} · local fighter ID ${row.local ?? "unknown"}`, parent);
     renderControllerChannel(parent, "Physical", row.input.physical);
     renderControllerChannel(parent, "Mapped", row.input.mapped);
-  } else if (!(row.controllers || []).length)
+  } else if (!(row.controllers || []).length && row.scene?.buttons == null)
     node("p", "Controller inputs not recorded in this sample.", parent);
 }
 function renderQueries(row) {
@@ -728,8 +760,8 @@ function renderQueries(row) {
     const body = node("tbody", "", table);
     for (const query of row.queries) {
       const tr = node("tr", "", body);
-      node("td", `${query.name ?? "Unknown query"} · query ${displayValue(query.query)} · source ${displayValue(query.source)}`, tr);
-      node("td", `Typed value (${displayValue(query.value_type)}): ${displayValue(query.value)}`, tr).className = "query-value";
+      node("td", `${fieldName(query.name ?? "Unknown query")} · #${displayValue(query.query)} · ${fieldName(query.source ?? "—")}`, tr);
+      node("td", `${displayValue(query.value)} · ${displayValue(query.value_type)}`, tr).className = "query-value";
       const provenance = node("td", "", tr);
       node("p", readProvenance(query), provenance);
       if (query.provenance === "attack_command")
@@ -738,7 +770,7 @@ function renderQueries(row) {
         node("p", "Game-consumed input. Physical origin is unverified.", provenance);
       if (query.enabled_terms)
         node("p", "Enabled in this mask · " + (query.enabled_terms.join(", ") || "none"), provenance);
-      if (query.query >= 89) {
+      if (query.arguments) {
         for (const [name, value] of Object.entries(query.arguments ?? {}))
           node("p", name + " · " + displayValue(value), provenance);
       }
@@ -746,11 +778,18 @@ function renderQueries(row) {
       node("p", `Raw argument bits (u64, no inferred semantics): ${displayValue(query.args)}`, provenance);
     }
   }
-  if (!(row.queries || []).length)
+  if (row.noFrame && row.scene) {
+    const scene = observedScene(row.scene, row, row.end_generation);
+    node("strong", "Scene observations", parent);
+    for (const [key, value] of Object.entries(scene)) {
+      if (value != null) node("p", `${key}: ${value}`, parent);
+    }
+  } else if (!(row.queries || []).length)
     node("p", "No available queries recorded in this sample; absence is not a zero or false result.", parent);
   for (const detail of row.geometry || []) {
     const card = node("div", "", parent);
     node("strong", `${displayValue(detail.kind)} ${detail.coordinate_space === 'not_geometry' ? 'indexed observation' : 'geometry'} · ${displayValue(detail.availability)} · ${detail.coordinate_space === 'not_geometry' ? 'not geometry' : `${displayValue(detail.coordinate_space)} coordinates`}`, card);
+    if (detail.world_endpoints) node("p", `World start: ${displayValue(detail.world_endpoints.start)} · End: ${displayValue(detail.world_endpoints.end)}`, card);
     node("p", readProvenance(detail), card);
     node("p", `Source ${displayValue(detail.source)} · argument bits ${displayValue(detail.args)}`, card);
     node("p", detail.values == null ? "Native detail unavailable; not a zero result." : JSON.stringify(detail.values), card);
@@ -758,7 +797,7 @@ function renderQueries(row) {
   if (row.geometry_coverage) {
     const coverage = row.geometry_coverage;
     node("p", `Geometry: ${displayValue(coverage.scope)} · dropped ${displayValue(coverage.dropped)} · deduplicated ${displayValue(coverage.deduplicated)} · unavailable ${displayValue(coverage.unavailable)}`, parent);
-    node("p", "Attack endpoints are local; joint transforms are independent observations, not inferred hitbox world positions or collision outcomes.", parent);
+    node("p", "Only matched joint transforms place local shapes on stage. Radii are illustrative; overlap does not confirm contact.", parent);
   }
 }
 function captureScope(scope) {
@@ -772,6 +811,13 @@ function captureScope(scope) {
 function renderCaptureCoverage(row) {
   const parent = $("capture-coverage");
   parent.replaceChildren();
+  if (row.noFrame && row.scene) {
+    const sources = ["Mode globals", "Selected controller"];
+    if (row.menu) sources.push("Legacy overlay");
+    for (const [bit, source] of sources.entries())
+      node("p", `${source}: ${row.scene.valid & (1 << bit) ? "available" : "unavailable"}`, parent);
+    return;
+  }
   const coverage = row.capture_coverage;
   node("p", `Available queries: ${(row.queries || []).length} · controller observations: ${(row.controllers || []).length}`, parent);
   if (!coverage) {
@@ -794,13 +840,61 @@ function renderLosses(row) {
   if (!(row.losses || []).length)
     node("p", "No retained loss ranges in this sample; this does not establish complete capture.", parent);
 }
+let heldRow = null;
+function fieldName(key) {
+  const label = key.replace(/_us$/, " (µs)").replaceAll("_", " ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+function renderRaw() {
+  const row = heldRow ?? currentRow;
+  const filter = $("raw-search").value.trim().toLowerCase();
+  const lines = [];
+  const exact = $("raw-format").checked;
+  function add(key, value) {
+    if (exact) return lines.push(`${key}: ${JSON.stringify(value)}`);
+    let label = fieldName(key), text;
+    if (key.startsWith("queries[")) {
+      label = `${value.object === 0xffffffff ? "Game" : "#"+value.object} · ${fieldName(value.name ?? key)}`;
+      if (value.button_name) label += ` · ${value.button_name}`;
+      text = displayValue(value.value);
+    } else text = typeof value === "object" && value !== null ? JSON.stringify(value) : displayValue(value);
+    const line = `${label.padEnd(32)}  ${text}`;
+    if (!filter || line.toLowerCase().includes(filter)) lines.push(line);
+    else {
+      const original = `${key}: ${JSON.stringify(value)}`;
+      if (original.toLowerCase().includes(filter)) lines.push(original);
+    }
+  }
+  if (row) for (const [key, value] of Object.entries(row)) {
+    if (Array.isArray(value) && value.length) value.forEach((item,i) => add(`${key}[${i}]`,item));
+    else add(key,value);
+  }
+  const raw = $("raw"), top = raw.scrollTop, left = raw.scrollLeft;
+  raw.textContent = (exact && filter ? lines.filter(line => line.toLowerCase().includes(filter)) : lines).join("\n") || (row ? "No matching fields" : "No sample");
+  raw.scrollTop = top;
+  raw.scrollLeft = left;
+  $("sample-checksum").textContent = row?.captured_state_sha256 ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
+}
+$("raw-format").onchange = renderRaw;
+$("raw-search").oninput = renderRaw;
+$("hold-raw").onclick = () => {
+  heldRow = heldRow ? null : currentRow;
+  $("hold-raw").setAttribute("aria-pressed", String(Boolean(heldRow)));
+  $("hold-raw").textContent = heldRow ? "Resume data" : "Freeze data";
+  renderRaw();
+};
+$("native-reads").ontoggle = () => {
+  if ($("native-reads").open && currentRow) renderQueries(currentRow);
+};
+$("fighter-details").ontoggle = () => {
+  if ($("fighter-details").open && currentRow) renderFighterDetails(currentRow);
+};
 function renderSample(row, deferCanvas = playing) {
   currentRow = row || null;
-  $("sample-stats").replaceChildren();
   if (!row) {
     $("sample-stats").textContent = "No sample";
     clearArena();
-    $("fighters").replaceChildren();
+    renderFighterDetails({fighters:[]});
     $("raw").textContent = "No observations in this recording";
     $("controller").textContent = "No observations in this recording";
     $("queries").textContent = "No observations in this recording";
@@ -825,29 +919,44 @@ function renderSample(row, deferCanvas = playing) {
       if (delta > 0n) gap = String(delta - 1n);
     }
   }
-  for (const [label, value] of [
+  const readings = [
     ["Time", seconds(row.time_us)], ["Sample", `${row.index + 1}/${summary.count}`],
-    ["Stage", row.stage == null ? "unavailable" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
+    ["Stage", row.stage == null ? "—" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
     ["Fighters", row.fighters.length], ["Queries", (row.queries || []).length],
-    ["Controllers", (row.controllers || []).length + (row.input ? 1 : 0)],
-    ["Loss ranges", (row.losses || []).length], ["Missing updates", gap ?? "unavailable"],
-  ]) metric($("sample-stats"), label, value);
+    ["Input reports", (row.controllers || []).length + (row.input ? 1 : 0) + (row.scene?.buttons != null ? 1 : 0)],
+    ["Loss ranges", (row.losses || []).length], ["Update gaps", gap ?? "—"],
+  ];
+  const stats = $("sample-stats");
+  if (!stats.children.length) {
+    stats.replaceChildren();
+    for (const [label] of readings) metric(stats, label, "—");
+  }
+  readings.forEach(([, value], index) => {
+    const cell = stats.children[index].lastElementChild, text = displayValue(value);
+    if (cell.textContent !== text) cell.textContent = cell.title = text;
+  });
+  $("view-title").textContent = tcp?.live ? "Live" : "Replay";
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)} · Sample ${row.index + 1}/${summary.count} · Update ${row.update ?? "—"} · Interval ${interval == null ? "n/a" : (interval / 1000).toFixed(2) + " ms"} · Missing updates ${gap ?? "unknown"}`;
-  $("sample-checksum").textContent = row.captured_state_sha256
-    ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
-  $("raw").textContent = JSON.stringify(row, null, 2);
+    `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.update ?? "—"}`;
+  if (!heldRow) renderRaw();
   renderControllers(row);
   if (row.scene?.buttons != null)
-    node("p", `Last native mapper buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
-  renderQueries(row);
+    node("p", `Last selected controller HID buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
+  if ($("native-reads").open) renderQueries(row);
   renderCaptureCoverage(row);
   renderLosses(row);
-  $("fighters").replaceChildren();
+  for (const item of row.roster ?? []) knownSlots.add(item.slot);
+  for (const f of row.fighters) knownSlots.add(f.slot);
   for (const f of row.fighters) {
-    if (fighterChoices.has(f.id)) continue;
-    fighterChoices.set(f.id, f.name);
+    const caption = ` ${f.name} · ${f.id}`;
+    const existing = fighterChoices.get(f.id);
+    if (existing) {
+      if (existing.data !== caption) existing.data = caption;
+      continue;
+    }
+    const text = document.createTextNode(caption);
+    fighterChoices.set(f.id, text);
     const label = node("label", "", $("fighter-filters"));
     const input = document.createElement("input");
     input.type = "checkbox";
@@ -855,78 +964,104 @@ function renderSample(row, deferCanvas = playing) {
     input.onchange = () => {
       if (input.checked) hiddenFighters.delete(f.id);
       else hiddenFighters.add(f.id);
+      cameraState = null;
       repaintArena();
     };
-    label.append(input, document.createTextNode(` ${f.name} · ${f.id}`));
+    label.append(input, text);
   }
-  const fighters = row.fighters;
-  const objects = row.objects || [];
   const missing = (row.roster || []).filter(
     (item) => !row.fighters.some((f) => f.id === item.id),
   );
-  $("sample-quality").textContent =
-    `${row.fighters.length} fighters observed · ${(row.objects || []).length} attack-observed objects · ${missing.length ? "Unobserved roster IDs: " + missing.map((item) => item.id).join(", ") : "No missing roster fighters in this sample"}${Number(gap) > 0 ? " · Gap before this sample; do not infer intervening actions" : ""}`;
+  $("sample-quality").textContent = [
+    `${(row.objects || []).length} objects`, missing.length ? `Missing IDs: ${missing.map(item => item.id).join(", ")}` : "Roster complete",
+    Number(gap) > 0 ? "Gap before sample" : "",
+  ].filter(Boolean).join(" · ");
   if (row.is_frame === false) $("sample-quality").textContent = row.noFrame
-    ? "Session event · no fighter observations" : "Session event · showing last observed frame, not a new fighter sample";
+    ? [row.scene?.context, row.scene?.phase, "Scene sample"].filter(Boolean).join(" · ") : "Session event · showing last observed frame, not a new fighter sample";
   const counter = globalCounters[row.index] ?? row.global_counter;
   if (counter != null) {
     $("sample-quality").textContent += counter === "-" ? " · Time-based capture" : " · Global counter " + counter;
   }
   $("previous").disabled = $("first").disabled = tcp?.live || selected === 0;
   $("next").disabled = $("last").disabled = tcp?.live || selected >= summary.count - 1;
+  $("back-five").disabled = $("first").disabled;
+  $("ahead-five").disabled = $("last").disabled;
   $("jump-time").max = summary.duration_us / 1e6;
   highlightEvent();
   if (!deferCanvas) renderArena(row);
-  objects.forEach((o) => {
-    const card = node("div", "", $("fighters"));
-    card.className = "fighter";
-    node("strong", `Attack-observed object ${o.id} · kind ${o.kind}`, card);
-    node(
-      "p",
-      `Owner ${o.owner} · status ${o.status} · position ${o.position.join(", ")} · velocity ${o.velocity.join(", ")} · attacks 0x${o.active_attacks.toString(16)}`,
-      card,
-    );
-  });
-  fighters.forEach((f) => {
-    const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
-    const card = node("div", "", $("fighters"));
-    card.className = "fighter";
-    card.style.borderColor = color;
-    node("h3", `${f.name} · slot ${f.slot} · ID ${f.id}`, card);
-    const stats = node("div", "", card);
-    stats.className = "fighter-stats";
-    metric(stats, "Damage", f.situation === -1 || f.combat_state_available === false || !finite(f.damage) ? "unavailable" : f.damage.toFixed(1) + "%");
-    metric(stats, "Stocks", f.stocks);
-    metric(stats, "Status", f.status_name ?? f.status ?? "unknown");
-    metric(stats, "Status frame", scalarText(f.status_frame, 2));
-    if (f.situation !== -1 && f.combat_state_available !== false) {
-      metric(stats, "Shield", f.shield ? f.shield.map((v) => scalarText(v, 1)).join(" / ") : "unavailable");
-      metric(stats, "Position", `${scalarText(f.x, 2)}, ${scalarText(f.y, 2)}`);
-      metric(stats, "Velocity", `${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)}`);
+  if ($("fighter-details").open) renderFighterDetails(row);
+}
+const slotViews = new Map();
+const knownSlots = new Set();
+const combat = f => Boolean(f && f.situation !== -1 && f.combat_state_available !== false);
+function fighterSlots(row) {
+  const roster = new Map((row.roster || []).map(item => [item.slot, item.id]));
+  const fighters = new Map(row.fighters.map(f => [f.slot, f]));
+  const slots = new Set([...knownSlots, ...roster.keys(), ...fighters.keys()]);
+  for (let i = 0; slots.size < 2; i++) slots.add(i);
+  return [...slots].sort((a,b) => a-b).map(slot => ({slot, fighter:fighters.get(slot), id:fighters.get(slot)?.id ?? roster.get(slot)}));
+}
+function resetSlots() {
+  knownSlots.clear();
+  slotViews.clear();
+  $("fighters").replaceChildren();
+  cameraState = null;
+}
+function renderFighterDetails(row) {
+  const slots = fighterSlots(row);
+  for (const [slot, view] of slotViews) if (!slots.some(item => item.slot === slot)) {
+    view.column.remove();
+    slotViews.delete(slot);
+  }
+  for (const {slot, fighter, id} of slots) {
+    if (!slotViews.has(slot)) {
+      const column = node("div", "", $("fighters"));
+      column.className = "fighter";
+      column.style.order = slot;
+      column.style.borderColor = colors[slot % colors.length];
+      const title = node("h3", "", column);
+      const stats = node("div", "", column);
+      stats.className = "fighter-stats";
+      slotViews.set(slot, {column, title, stats, fields:new Map()});
     }
-    for (const surface of f.surfaces || [])
-      node("p", `Surface ${surface.side} · ${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`, card);
-    if (f.situation === -1 || f.combat_state_available === false) {
-      node("p", "Lifecycle packet · combat data unavailable", card);
-      return;
+    const view = slotViews.get(slot);
+    const heading = `Slot ${slot} · ${fighter?.name ?? "—"} · ID ${id ?? "—"}`;
+    if (view.title.textContent !== heading) view.title.textContent = view.title.title = heading;
+    const f = combat(fighter) ? fighter : {};
+    const battle = f.battle ?? {};
+    const inputs = fighter ? (row.queries ?? []).filter(q => q.object === id && q.source === "native" && q.provenance === "game_consumed_input") : [];
+    const values = new Map(inputs.map(q => [q.name, q.value]));
+    const buttons = inputs.filter(q => q.name === "effective_button_on" && q.value != null);
+    const pair = (x,y) => finite(x) && finite(y) ? `${x.toFixed(2)}, ${y.toFixed(2)}` : null;
+    const stick = key => pair(values.get(key+"_x"), values.get(key+"_y"));
+    const fields = [
+      ["Action", fighter?.status_name ?? fighter?.status], ["Damage", finite(f.damage) ? f.damage.toFixed(1)+"%" : null],
+      ["Stocks", fighter?.stocks], ["Shield", f.shield?.map(v => scalarText(v,1)).join(" / ")],
+      ["Position X, Y", pair(f.x,f.y)], ["Velocity X, Y", pair(f.vx,f.vy)],
+      ["Buttons held", buttons.length ? buttons.filter(q => q.value).map(q => q.button_name ?? q.args?.[0] ?? "—").join(", ") || "None observed" : null],
+      ["Main stick", stick("effective_stick")], ["Secondary stick", stick("sub_stick")],
+      ["Situation", situations[f.situation] ?? f.situation], ["Motion", f.motion], ["Motion frame", finite(f.frame) ? f.frame.toFixed(2) : null],
+      ["Playback rate", f.rate], ["Facing", f.facing], ["Hitstop", f.hitstop], ["Reaction", f.reaction],
+      ["Shield stun", f.shield_stun], ["Hit status", f.hit_status], ["Previous action", fighter?.previous_status],
+      ["Team", fighter?.team], ["Jumps used / max", f.jumps?.join(" / ")], ["Stopped", f.stopped], ["Damage stop", f.damage_stop],
+      ["Captured", f.captured], ["Capture links", f.capture_links], ["Ground mask", f.ground_contact], ["Transition mask", f.transitions],
+      ["Entry", battle.entry], ["Depth", battle.z], ["Scale", battle.scale], ["Motion end", battle.motion_end],
+      ["Can cancel", battle.cancel_enabled], ["Passable floor", battle.passable_ground], ["Hit registered", battle.infliction_hit],
+      ["Active attack mask", battle.active_attacks], ["Capture targets", battle.capture_targets], ["Blast zone", battle.dead_area],
+    ];
+    for (const side of ["down", "left", "right", "up"]) {
+      const surface = f.surfaces?.find(s => s.side === side);
+      fields.push([`Surface · ${side}`, surface && `${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`]);
     }
-    for (const [label, value] of [
-      ["Motion / frame", `${f.motion ?? "unknown"} / ${scalarText(f.frame, 2)}`],
-      ["Rate", f.rate], ["Facing", f.facing], ["Hitstop", f.hitstop], ["Reaction", f.reaction],
-      ["Shield stun", f.shield_stun], ["Hit status", f.hit_status], ["Previous status", f.previous_status],
-      ["Situation", f.situation], ["Team", f.team], ["Jumps used / max", f.jumps?.join(" / ")],
-      ["Stopped / damage stop", `${displayValue(f.stopped)} / ${displayValue(f.damage_stop)}`],
-      ["Captured", f.captured], ["Capture links", f.capture_links?.join(", ")],
-      ["Ground mask", f.ground_contact], ["Transition mask", f.transitions],
-    ]) metric(stats, label, value ?? "—");
-    if (f.battle) {
-      for (const [label, value] of Object.entries(f.battle))
-        metric(stats, label.replaceAll("_", " "), displayValue(value));
+    for (const [label, value] of fields) {
+      if (!view.fields.has(label)) view.fields.set(label, metric(view.stats,label,"—").lastElementChild);
+      const cell = view.fields.get(label), text = displayValue(value);
+      if (cell.textContent !== text) cell.textContent = cell.title = text;
     }
-
-  });
-  if (!row.fighters.length)
-    node("p", "No fighters observed in this sample.", $("fighters"));
+  }
+  $("objects").textContent = (row.objects || []).map(o =>
+    `Object ${o.id} · kind ${o.kind} · owner ${o.owner} · status ${o.status} · position ${displayValue(o.position)} · velocity ${displayValue(o.velocity)} · attack mask 0x${o.active_attacks.toString(16)}`
+  ).join(" • ") || "Objects · —";
 }
 let tcp = null;
 let downloadToken = null;
@@ -943,12 +1078,30 @@ async function releaseTCP() {
   $("speed").disabled = false;
   $("speed").dispatchEvent(new Event("choices-state"));
   $("record-download").disabled = true;
+  $("session-coverage").disabled = true;
+  $("record-toggle").disabled = true;
+  $("record-toggle").textContent = "Start recording";
   $("tcp-status").textContent = "Disconnected";
   $("tcp-stop").disabled = true;
   const result = await telemetry({operation: "disconnect", token: source.token});
   if (!tcp && source.live) recordingControls(result, source.token);
 }
+$("session-coverage").onclick = () => action(async () => {
+  if (!tcp?.live) return;
+  const report = await telemetry({operation: "coverage", token: tcp.token});
+  save(new Blob([JSON.stringify(report, null, 2)], {type: "application/json"}), `query-coverage-${report.session}.json`);
+});
+$("record-toggle").onclick = () => action(async () => {
+  const source = tcp;
+  if (!source?.live) return;
+  const operation = source.recording ? "stop_recording" : "start_recording";
+  const result = await telemetry({operation, token: source.token});
+  if (tcp === source) recordingControls(result, source.token);
+});
 function recordingControls(data, token) {
+  if (tcp?.live) tcp.recording = data.recording;
+  $("record-toggle").disabled = !tcp?.live || data.status !== "Live";
+  $("record-toggle").textContent = data.recording ? "Stop recording" : "Start recording";
   downloadToken = !data.recording && data.filename ? token : null;
   $("record-download").disabled = !downloadToken;
   const file = data.filename ? `${data.recording ? "Recording" : "Saved"} · battle-logs/${data.filename}` : "";
@@ -966,6 +1119,7 @@ $("record-download").onclick = () => action(async () => {
 function telemetryRow(sample) {
   const {row, scene, menu, generation, dropped, native_failures, is_frame} = sample;
   return {...(row ?? {noFrame: true, fighters: []}), scene, menu, generation, dropped, native_failures, is_frame,
+    end_generation: sample.end_generation,
     index: sample.index ?? (sample.samples != null ? sample.samples - 1 : row.index),
     time_us: sample.sample_us ?? sample.elapsed_us};
 }
@@ -995,22 +1149,30 @@ function drawLive(now) {
 function showTCP(data, cached = false) {
   const live = tcp.live;
   $("event-type").nextElementSibling.hidden = true;
-  if (live) recordingControls(data, tcp.token);
+  if (live) {
+    recordingControls(data, tcp.token);
+    $("session-coverage").disabled = data.session == null;
+  }
   const label = live ? data.status : "KBTM playback";
   $("tcp-status").textContent = data.error || `${label} · ${data.frames} frames${data.fps == null ? "" : ` · ${data.fps} fps · ${data.bytes} bytes`}`;
+  if (live && data.queries_registered)
+    $("tcp-status").textContent += ` · ${data.samples} samples · ${data.queries_seen} of ${data.queries_registered} battle query types seen this session`;
   status(data.error || label, Boolean(data.error));
   if (data.session == null) return;
-  $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Dropped ${data.dropped} · Native failures ${data.native_failures} · Skipped ticks ${data.skipped_ticks ?? 0}`;
+  $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Session drops ${data.session_drops} · Session read failures ${data.session_failures} · Lifetime drops ${data.dropped} · Lifetime read failures ${data.native_failures} · Skipped ticks ${data.skipped_ticks ?? 0}`;
+  if (data.gap_events) $("summary").textContent += ` · ${data.gap_events} counter gaps (largest ${data.longest_gap})`;
+  if (live && data.unavailable_queries) $("summary").textContent += ` · ${data.unavailable_queries} unavailable queries over ${data.frames_with_unavailable} samples`;
   const entries = Array.from({length: 8}, (_, i) => i).filter(i => data.winner & (1 << i));
   $("match-result").textContent = data.end_generation != null
     ? `Match ${data.end_generation} ended · ${entries.length ? "Top-ranked entries (0-based): " + entries.join(", ") : "Winner unavailable"}`
     : "Waiting for match outcome";
-  const scene = data.scene, menu = data.menu;
+  const menu = data.menu;
+  const observed = live && data.row === undefined && data.generation != null ? currentRow : data.row;
+  const scene = observedScene(data.scene, observed, data.end_generation);
   $("scene-status").textContent = [
-    `Scene: ${scene?.phase ?? "Unknown"}`, `Training: ${scene?.training ?? "unknown"}`,
-    `Initialized: ${scene?.initialized ?? "unknown"}`, `Raw mode: ${scene?.mode ?? "unknown"}`,
-    `Melee: ${scene?.melee ?? "unknown"}`, `Kirby Assist overlay: ${!menu ? "unknown" :
-      menu.visible ? `visible · ${menu.page ?? "unknown page"} · fighter ${menu.fighter_kind ?? "unknown"}` : "hidden"}`,
+    `Mode: ${scene.context ?? "—"}`, `Phase: ${scene.phase}`, `Training: ${displayValue(scene.training)}`,
+    `Initialized: ${displayValue(scene.initialized)}`, `Mode code: ${scene.mode ?? "—"}`, `Melee: ${scene.melee ?? "—"}`,
+    ...(menu ? [menu.visible ? `Legacy overlay: ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Legacy overlay hidden"] : []),
   ].join(" · ");
   if (live && data.events && data.events.at(-1)?.index !== tcp.lastEvent) {
     tcp.lastEvent = data.events.at(-1)?.index;
@@ -1033,6 +1195,7 @@ function showTCP(data, cached = false) {
   }
   const index = row.index;
   tcp.samples = data.samples;
+  if (tcp.generation !== data.generation) resetSlots();
   if (tcp.generation !== data.generation || fighterChoices.size > 64) {
     hiddenFighters.clear();
     fighterChoices.clear();
@@ -1126,6 +1289,7 @@ async function seek(time = null, start = 0, resume = false) {
   loading = true;
   const request = ++seekGeneration;
   const current = generation;
+  cameraState = null;
   try {
     if (tcp) {
       const data = await telemetry({operation: "seek", token: tcp.token, window: true,
@@ -1173,6 +1337,7 @@ async function openLog(id) {
   summary = null;
   globalCounters = [];
   currentRow = null;
+  if (heldRow) $("hold-raw").click();
   hiddenFighters.clear();
   fighterChoices.clear();
   $("stage-art").value = "";
@@ -1181,6 +1346,8 @@ async function openLog(id) {
   $("jump-time").value = "";
   for (const control of [
     "play",
+    "back-five",
+    "ahead-five",
     "next",
     "previous",
     "seek",
@@ -1202,7 +1369,8 @@ async function openLog(id) {
   clearArena();
   $("summary").textContent = "No recording loaded";
   $("events").replaceChildren();
-  $("fighters").replaceChildren();
+  resetSlots();
+  renderFighterDetails({fighters:[]});
   $("arena").replaceChildren();
   $("warnings").replaceChildren();
   $("raw").textContent = "No sample";
@@ -1213,6 +1381,7 @@ async function openLog(id) {
   $("losses").textContent = "No sample";
   $("event-page").textContent = "0 events";
   $("events-current").disabled = $("events-back").disabled = $("events-next").disabled = true;
+  $("view-title").textContent = "Playback";
   $("clock").textContent = "0.000s";
   if (!id) {
     status("Choose a recording.");
@@ -1406,6 +1575,25 @@ $("library").onchange = () => {
   describeLog($("archive-detail"), archiveRows.find(row => row.id === $("library").value));
   openLog($("library").value);
 };
+$("sources-toggle").onclick = () => {
+  const sources = $("sources");
+  sources.hidden = !sources.hidden;
+  $("sources-toggle").setAttribute("aria-expanded", String(!sources.hidden));
+};
+for (const link of document.querySelectorAll("nav a")) link.onclick = () => {
+  const target = $(link.hash.slice(1));
+  if (target.tagName === "DETAILS") target.open = true;
+};
+for (const [id, delta] of [["back-five", -5000000], ["ahead-five", 5000000]]) {
+  $(id).onclick = () => {
+    const time = Math.max(0, Math.min(summary.duration_us, currentRow.time_us + delta));
+    seek(time, 0, playing);
+  };
+}
+$("seek").oninput = () => {
+  if (playing) pause();
+  $("clock").textContent = `${seconds(Number($("seek").value))} / ${seconds(summary.duration_us)}`;
+};
 $("seek").onchange = () => {
   pause();
   seek(Number($("seek").value));
@@ -1472,12 +1660,15 @@ for (const id of [
   "show-portraits",
   "stage-art",
   "show-effects",
+  "show-geometry",
+  "show-joints",
   "show-trails",
   "smooth-playback",
   "show-overlay",
   "show-backdrop",
 ])
   if ($(id)) $(id).onchange = () => {
+    cameraState = null;
     repaintArena();
   };
 document.addEventListener("keydown", (event) => {
@@ -1494,8 +1685,8 @@ document.addEventListener("keydown", (event) => {
     return;
   const actions = {
     " ": "play",
-    ArrowLeft: "previous",
-    ArrowRight: "next",
+    ArrowLeft: event.shiftKey ? "back-five" : "previous",
+    ArrowRight: event.shiftKey ? "ahead-five" : "next",
     Home: "first",
     End: "last",
   };
@@ -1630,6 +1821,7 @@ $("export-json").onclick = () =>
     save(new Blob(parts, { type: "application/json" }), exportName(log, "json"));
     status("Complete analysis JSON exported.");
   });
+renderFighterDetails({fighters:[]});
 loadAssets();
 library().catch((error) => status(error.message, true));
 setInterval(() => {

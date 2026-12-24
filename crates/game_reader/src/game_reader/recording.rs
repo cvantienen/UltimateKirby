@@ -69,7 +69,7 @@ pub struct QueryObservation {
     pub value: u64,
 }
 
-pub(crate) use kirby_assist_core::recording_schema::{self as wire, Query, query_value_type};
+pub(crate) use game_reader_api::recording_schema::{self as wire, Query, query_value_type};
 
 /// TLV 5: 112-byte copied detail, never a native pointer.
 /// Kinds: local attack prefix=1, joint transform=2, world cliff anchor=3,

@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn sdi_damage_cutoff_releases_stick_and_rearms_after_damage_drops() {
+fn sdi_accepts_high_damage_but_releases_on_invalid_damage() {
     let ctx = SdiContext {
         object: 1,
         damage_stop: true,
@@ -11,7 +11,13 @@ fn sdi_damage_cutoff_releases_stick_and_rearms_after_damage_drops() {
         outward: -1.0,
         input_delay: 0.0,
     };
-    for damage_percent in [60.01, 100.0, f32::NAN, f32::INFINITY, -1.0] {
+    for damage_percent in [60.01, 100., 999.] {
+        let high = SdiContext { damage_percent, ..ctx };
+        let mut sdi = SdiState::default();
+        assert_eq!(sdi.sample_exclusive(true, high), Some([-1., 0.]));
+        assert_eq!(sdi.sample_exclusive(true, SdiContext { remaining: 3, ..high }), None);
+    }
+    for damage_percent in [f32::NAN, f32::INFINITY, -1.0] {
         let mut sdi = SdiState::default();
         assert_eq!(sdi.sample(true, ctx, [0.; 2]), Some([-1., 0.]));
         let blocked = SdiContext {

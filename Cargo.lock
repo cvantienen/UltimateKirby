@@ -69,6 +69,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "game_reader_api"
+version = "1.0.0"
+dependencies = [
+ "bincode",
+ "serde",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -133,7 +141,7 @@ dependencies = [
 name = "kirby_assist_core"
 version = "0.1.0"
 dependencies = [
- "bincode",
+ "game_reader_api",
  "serde",
  "serde-big-array",
  "serde_json",

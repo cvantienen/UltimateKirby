@@ -47,12 +47,12 @@ assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
         run_harness(harness)
 
     def test_shared_spatial_context_preserves_raw_facts_without_geometry_queries(self):
-        body = section('crates/game_reader/src/game_reader/acquisition/mod.rs',
+        body = section('src/reader_client/acquisition/mod.rs',
                        "impl CaptureContext<'_> {", 'pub(super) unsafe fn collect(')
         harness = r'''
 use std::cell::Cell;
 #[derive(Clone, Copy, Default)]
-struct GameplayContext { position: [f32; 2], velocity: [f32; 2], facing: f32,
+struct GameplayContext { position: [f32; 2], velocity: [f32; 2], facing: f32, grab_scale: Option<f32>,
  status: i32, situation: i32, stopped: bool, input_delay: f32, safe_ground: [bool; 2],
  can_act: bool, shield_threat: bool }
 struct Own;
@@ -68,6 +68,7 @@ impl Reads {
  fn position(&self, object: ()) -> [f32;2] { [self.pos_x(object),self.pos_y(object)] }
  fn speed_x(&self, _: ()) -> f32 { self.read(-2.) }
  fn speed_y(&self, _: ()) -> f32 { self.read(0.) }
+ fn scale(&self, _: ()) -> f32 { self.read(1.25) }
  fn facing(&self, _: ()) -> f32 { self.read(-1.) }
 }
 struct CaptureContext<'a> { spatial: Cell<Option<GameplayContext>>, reads: &'a Reads, object: (), own: Own }
@@ -77,11 +78,12 @@ BODY
  let pass = CaptureContext { spatial: Cell::new(None), reads: &reads, object: (), own: Own };
  assert_eq!(reads.spatial_reads.get(), 0, "constructing a pass must stay lazy");
  let spatial = unsafe { pass.spatial_context() };
- assert_eq!(reads.spatial_reads.get(), 5);
+ assert_eq!(reads.spatial_reads.get(), 6);
  assert!(spatial.position[0].is_nan());
  assert_eq!(spatial.position[1], 7.);
  assert_eq!(spatial.velocity, [-2., 0.]);
  assert_eq!(spatial.facing, -1.);
+ assert_eq!(spatial.grab_scale, Some(1.25));
  assert_eq!((spatial.status, spatial.situation, spatial.stopped), (30, 1, true));
  assert_eq!(spatial.input_delay, 3.);
  let rule = GameplayContext { can_act: true, ..spatial };
@@ -91,13 +93,13 @@ BODY
  let later = unsafe { pass.spatial_context() };
  assert!(!later.can_act && !later.shield_threat);
  assert!(later.position[0].is_nan());
- assert_eq!(reads.spatial_reads.get(), 5, "feature contexts share one copied spatial sample");
+ assert_eq!(reads.spatial_reads.get(), 6, "feature contexts share one copied spatial sample");
 }
 '''.replace('BODY', body)
         run_harness(harness)
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
-        reader = 'crates/game_reader/src/game_reader/acquisition/collection.rs'
+        reader = 'src/reader_client/acquisition/collection.rs'
         policy = 'crates/kirby_assist_core/src/assistance/out_of_shield.rs'
         harness = r'''
 mod fighters { pub mod native_states {
@@ -330,7 +332,7 @@ BODY
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_collection_requires_matching_sample_and_revalidated_route(self):
-        source = 'crates/game_reader/src/game_reader/acquisition/mod.rs'
+        source = 'src/reader_client/acquisition/mod.rs'
         admission = section(source, '    let (baseline,local_status,fighter_kind)', '    let reads = frame::FrameReads')
         validation = section(source, '    if current != baseline', '    Some(Response')
         harness = r'''
@@ -377,7 +379,7 @@ fn collect(generation:u64,update:u64,object_id:u32,index:i32,current:u64,route:u
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
         block = section('src/live/evaluate.rs', '    let Some(response) = result.filter(',
                         '    policy.floor_history = response.floor_history;')
-        capture = section('crates/game_reader/src/game_reader/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
+        capture = section('src/reader_client/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
                           '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
@@ -413,10 +415,9 @@ fn observe(sequence:u64, result:Option<()>) { let publication=Publication; BLOCK
 
     def test_attack_hook_resolves_lua_object_once_and_skips_disabled_sources(self):
         body = section('crates/game_reader/src/game_reader/adapters/attack_sources.rs', '    let record =', '    if !game::object_pointer_aligned(object)')
-        body = body.replace('super::observations', 'observations').replace('super::feature_activity_allowed', 'feature_activity_allowed')
+        body = body.replace('super::observations', 'observations').replace('super::subscriber_active', 'feature_activity_allowed')
         harness = r'''
 use std::sync::atomic::{AtomicBool,Ordering};
-static ASSIST_TRACKING_ALLOWED:AtomicBool=AtomicBool::new(true);
 static TRACKING:AtomicBool=AtomicBool::new(false);
 thread_local!{static RECORD:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
 static READS:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
@@ -469,7 +470,7 @@ fn compose_overlay(_: &mut State, frame: &u32, prep: &mut u32) { *prep = *frame;
         traversal = section('crates/game_reader/src/game_reader/queries/battle_details.rs',
                             'unsafe fn capture_attack_details(', 'unsafe fn capture_attack_slot(')
         harness = r'''
-extern crate self as kirby_assist_core;
+extern crate self as game_reader_api;
 mod fighters {pub mod native_states {pub mod status {
  pub const ATTACK:i32=1;pub const ATTACK_AIR:i32=10;
 }}}
@@ -511,7 +512,7 @@ TRAVERSAL
 
     def test_native_reads_do_not_stop_at_per_callback_quotas(self):
         for name in ('queries.rs', 'queries/geometry.rs', 'adapters/hitboxes.rs'):
-            source = (ROOT / 'crates/game_reader/src/game_reader' / name).read_text()
+            source = (ROOT / ('src/reader_client' if name.startswith('adapters/') else 'crates/game_reader/src/game_reader') / name).read_text()
             for retired in ('CaptureBudget', 'OptionalProbeLease', 'geometry_budget', 'acquire_read('):
                 self.assertNotIn(retired, source)
 
@@ -571,7 +572,7 @@ BODY
             section('crates/game_reader/src/live.rs', 'unsafe fn observe_commands(', 'use game::game_command_flags;'),
             section('src/live.rs', 'unsafe extern "C" fn map_controls(', 'fn assist_report('),
             (ROOT / 'src/live/evaluate.rs').read_text(),
-            section('crates/game_reader/src/game_reader/acquisition/mod.rs', 'pub(super) unsafe fn collect(', 'unsafe fn observe_native_basics('),
+            section('src/reader_client/acquisition/mod.rs', 'pub(super) unsafe fn collect(', 'unsafe fn observe_native_basics('),
             section('crates/game_reader/src/game_reader/reader.rs', 'pub(crate) unsafe fn sample_mapper(', '/// Re-establishes'),
             section('src/live/settings_menu/menu.rs', 'unsafe extern "C" fn draw()', '#[path = "presentation.rs"]'),
         ]
@@ -588,7 +589,7 @@ BODY
 extern crate self as kirby_assist_core;
 use std::{cell::Cell, ffi::c_void, sync::{Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}},
           time::{Duration, Instant}};
-pub mod api { use super::*; ABI_TYPES }
+pub mod api { use super::*; pub const SNAPSHOT_LIFETIME:Duration=Duration::from_secs(1); ABI_TYPES }
 mod bridge { pub use crate::api; }
 mod shared {
  pub mod observations { pub mod observation {
@@ -621,31 +622,26 @@ fn case()->String { std::env::args().nth(1).unwrap() }
 static EVENTS:Mutex<Vec<&str>>=Mutex::new(Vec::new());
 fn event(name:&'static str){EVENTS.lock().unwrap().push(name);}
 fn events()->Vec<&'static str>{std::mem::take(&mut *EVENTS.lock().unwrap())}
-mod fighters {pub mod fighter_data {
- PROVIDER_TYPE
- pub unsafe extern "C" fn provide(_:u32,_:i32,_:u32,_:*mut u8,_:usize)->usize{0}
- pub fn install_provider(provider:Provider)->bool{
-    assert!(std::ptr::fn_addr_eq(provider,provide as Provider));
-    crate::event("provider"); crate::case()!="provider_failed"
- }
-}}
+extern crate self as game_reader_api;
+pub mod input { pub use crate::shared::native_input::*; }
+pub use api::Report;
 mod skyline {
  pub mod nro {
     pub struct NroInfo<'a>{pub name:&'a str}
-    pub static CALLBACK:std::sync::OnceLock<fn(&NroInfo)>=std::sync::OnceLock::new();
+    pub static CALLBACKS:std::sync::Mutex<Vec<fn(&NroInfo)>>=std::sync::Mutex::new(Vec::new());
     pub fn add_hook(cb:fn(&NroInfo))->Result<(),String>{
         crate::event("register");
         if crate::case()=="registration" {return Err("registration".into())}
-        CALLBACK.set(cb).unwrap(); Ok(())
+        CALLBACKS.lock().unwrap().push(cb); Ok(())
     }
  }
  pub mod nn {pub mod ro {
     pub unsafe fn LookupSymbol(ptr:&mut usize,name:*const i8)->i32 {
-        assert_eq!(std::ffi::CStr::from_ptr(name),c"kirby_assist_attach_v2");
+        assert_eq!(std::ffi::CStr::from_ptr(name),c"game_reader_subscribe_v6");
         crate::event("lookup");
         *ptr=match crate::case().as_str(){
             "missing"|"twice"|"omitted"=>0, "misaligned"=>1,
-            _=>crate::assist::kirby_assist_attach_v2 as *const () as usize,
+            _=>crate::game_reader_subscribe_v6 as *const () as usize,
         };
         i32::from(crate::case()=="lookup_error")
     }
@@ -682,7 +678,7 @@ mod assist {
  pub mod game {
     use super::*;
     pub static SERVICE:OnceLock<api::Exchange>=OnceLock::new();
-    thread_local! {static FRAME:Cell<Option<(api::Baseline,Instant)>>=Cell::new(None);
+    thread_local! {static FRAME:std::cell::RefCell<Option<(api::Baseline,Instant)>>=std::cell::RefCell::new(None);
                    static VALID:Cell<bool>=Cell::new(false);}
     CLIENT_LEASE
  }
@@ -700,9 +696,6 @@ mod assist {
         Poll(controller::consume_menu_input(wrapper.cast(),2))
     }
     impl Poll {
-        pub fn record_decision(&self,d:&mut api::Decision,local:Option<u32>){
-            d.valid=1; d.flags=u64::from(local.is_some());
-        }
         pub unsafe fn finish(self,output:*mut c_void,_:i32){
             let mapped=&mut *output.cast::<api::MappedInputs>();
             assert_eq!(mapped.buttons,if self.0.is_some(){1}else{3});
@@ -713,18 +706,19 @@ mod assist {
     }
  }
  ASSIST_CODE
- pub fn check_rejected(version:u32){
-    let mut provider=None;
-    assert!(unsafe{kirby_assist_attach_v2(version,exchange,&mut provider)}.is_none());
-    assert!(provider.is_none());
- }
 }
+mod config {pub fn tcp_enabled()->bool{crate::case()=="missing"}}
 mod queries {pub fn clear(){}}
 mod game {
  use super::*;
  pub fn is_training_mode()->bool{false}
  pub mod screens {pub fn observe(phase:u8,training:bool){assert_eq!((phase,training),(2,false));}}
  pub fn init_counter(){event("counter");}
+ pub mod transport {
+    pub struct Status {pub enabled:bool}
+    pub fn status()->Status {Status{enabled:crate::config::tcp_enabled()}}
+    pub fn set_enabled(on:bool){crate::event(if on{"tcp"}else{"off"});}
+ }
  pub mod scene {pub fn init(){crate::event("scene");}}
  pub fn init_collision_readers(){event("collision");}
  pub struct Reader;
@@ -734,10 +728,6 @@ mod game {
  pub mod controller_capture {
     pub struct Capture;
     pub fn begin(_: *mut super::c_void,_:i32,_:*mut super::c_void)->Capture{crate::event("capture");Capture}
-    impl Capture {pub fn decision(self,local:Option<u32>,flags:u64,_:u16){
-        assert_eq!(local,super::SAMPLE.with_borrow(|sample|sample.map(|s|s.local)));
-        crate::event(if flags==1 {"active"} else {"inactive"});
-    }}
  }
  #[derive(Clone,Copy)] pub struct MatchSample{pub local:u32}
  pub fn sample_mapper(_:*mut c_void,_:i32,_:&mut Reader)->Option<MatchSample>{
@@ -747,7 +737,7 @@ mod game {
                 static MISSING:Cell<bool>=Cell::new(false);}
  READER_LEASE
 }
-mod attack_sources {pub fn install(paired:bool){crate::event(if paired{"paired"}else{"reader"});}}
+mod attack_sources {pub unsafe fn install(){crate::event("tracking");}}
 unsafe fn resolve_battle_startup()->Result<(),&'static str>{
  event("resolve"); if case()=="resolution" {Err("resolution")} else {Ok(())}
 }
@@ -760,7 +750,7 @@ unsafe extern "C" fn native(m:*mut c_void,i:i32,out:*mut c_void,w:*mut c_void,ar
  assert_eq!((m,i,arg),(w,3,true));
  let pad=&*controller::controller_from_wrapper(w);
  assert_eq!(pad.just_down,if pad.current_buttons==1 {0}else{2});
- if case()=="twice" && ASSIST.get().is_some() {assert_eq!(pad.left_stick_x,0.5);}
+ if case()=="twice" && SUBSCRIBER.get().is_some() {assert_eq!(pad.left_stick_x,0.5);}
  *out.cast::<controller::MappedInputs>()=controller::MappedInputs{
     buttons:pad.current_buttons,left_x:-1,left_y:2,right_x:-3,right_y:4};
  event("native");
@@ -782,7 +772,7 @@ fn poll(expected:&[&str],mapped:u32){unsafe{
  assert!(!assist::game::complete());
 }}
 unsafe extern "C" fn faulty(_:i32,report:*mut c_void,output:*mut c_void,_:*const api::Baseline,
-                            _:*mut api::Decision,original:api::Original,ctx:*mut c_void){
+                            original:api::Original,ctx:*mut c_void){
  event("faulty");
  let pad=(*ctx.cast::<Mapping>()).pad;
  assert_ne!(report,pad.cast());
@@ -801,79 +791,72 @@ unsafe extern "C" fn faulty(_:i32,report:*mut c_void,output:*mut c_void,_:*const
 }
 fn main(){
  let scenario=case(); let mode=scenario.as_str();
- assist::check_rejected(api::VERSION);
- assist::install();
- if mode=="config" {assert_eq!(events(),["config"])} else {
-    assert_eq!(events(),["config","menu","master"]);
-    assist::check_rejected(1);
-    assist::check_rejected(api::VERSION+1);
-    assert!(unsafe{assist::kirby_assist_attach_v2(api::VERSION,exchange,std::ptr::null_mut())}.is_none());
-    assert!(assist::game::SERVICE.get().is_none());
- }
+ let rejected=|v| unsafe{game_reader_subscribe_v6(v,faulty)}.is_none();
+ assert!(rejected(api::VERSION));
+ if mode!="missing" {assist::install();}
+ if mode=="registration" {assert_eq!(events(),["config","register"]);}
+ else if mode=="config" {assert_eq!(events(),["config"])}
+ else if mode!="missing" {assert_eq!(events(),["config","register","menu","master"]);}
  install();
- let cb=skyline::nro::CALLBACK.get();
- match mode {
-    "resolution"=>assert_eq!(events(),["resolve"]),
-    _=>assert_eq!(events(),["resolve","register"]),
- }
- if matches!(mode,"resolution"|"registration"){assert!(cb.is_none());return}
- let cb=cb.unwrap();
- cb(&skyline::nro::NroInfo{name:"item"}); assert!(events().is_empty());
- for _ in 0..2 {cb(&skyline::nro::NroInfo{name:"common"});}
- let attached=!matches!(mode,"config"|"missing"|"misaligned"|"lookup_error"|"twice"|"omitted");
- let mut expected=vec!["counter","scene","collision","lookup"];
- if attached {expected.push("provider");}
- let paired=attached && mode!="provider_failed";
- expected.extend([if paired{"paired"}else{"reader"},"hooks"]);
- assert_eq!(events(),expected);
- assert_eq!(ASSIST.get().is_some(),paired);
- assert_eq!(assist::game::SERVICE.get().is_some(),attached);
- if attached {assist::check_rejected(api::VERSION);}
+ if mode=="resolution" {assert_eq!(events(),["resolve"]);}
+ else {assert_eq!(events(),["resolve","register"]);}
+ assert!(rejected(1) && rejected(api::VERSION+1));
+ let mut callbacks=skyline::nro::CALLBACKS.lock().unwrap().clone();
+ if mode=="reverse" { callbacks.reverse(); }
+ for cb in &callbacks {cb(&skyline::nro::NroInfo{name:"item"});} assert!(events().is_empty());
+ for cb in &callbacks {cb(&skyline::nro::NroInfo{name:"common"});}
+ if matches!(mode,"resolution"|"registration") {assert!(SUBSCRIBER.get().is_none());assert!(assist::game::SERVICE.get().is_none());return;}
+ let paired=!matches!(mode,"config"|"missing"|"misaligned"|"lookup_error"|"twice"|"omitted");
+ let trace=events();
+ assert_eq!(trace.iter().filter(|&&v|v=="hooks").count(),1);
+ assert!(trace.contains(&if mode=="missing"{"tcp"}else{"off"}));
+ if mode=="missing" {assert!(!trace.contains(&"lookup"));}
+ assert_eq!(SUBSCRIBER.get().is_some(),paired);
+ assert_eq!(assist::game::SERVICE.get().is_some(),paired);
+ if paired {assert!(rejected(api::VERSION));events();}
  for guard in [&MAPPING_CALLBACK,&COMMAND_CALLBACK]{
     let _guard=controller::CallbackGuard::acquire(guard).unwrap();poll(&["native"],3);
  }
  match mode {
     "twice"|"omitted"=>{
-        ASSIST.set(faulty).unwrap();poll(&["pulse","capture","sample","faulty","native"],3);
+        SUBSCRIBER.set(faulty).unwrap();poll(&["pulse","capture","sample","faulty","native"],3);
     }
     _ if !paired=>poll(&["pulse","capture","native"],3),
-    "passive"|"unsampled"|"expired"=>poll(&["pulse","capture","sample","pass","native","finish","inactive"],3),
-    _=>poll(&["pulse","capture","sample","overlay","native","finish","active"],1),
+    "passive"|"unsampled"|"expired"=>poll(&["pulse","capture","sample","pass","native","finish"],3),
+    _=>poll(&["pulse","capture","sample","overlay","native","finish"],1),
  }
 }
 """
-        api = 'crates/kirby_assist_core/src/bridge/api.rs'
-        types = section(api, 'pub const VERSION:', '#[derive(Default, serde::Serialize')
+        api = 'crates/game_reader_api/src/lib.rs'
+        types = section(api, 'pub const VERSION:', '/// Only the physical controls')
         types += section(api, '/// Only the physical controls', 'impl Baseline')
         harness = harness.replace('ABI_TYPES', types)
-        harness = harness.replace('PROVIDER_TYPE', section(
-            'crates/kirby_assist_core/src/fighters/fighter_data/provider.rs', 'pub type Provider', 'const VERSION:'))
-        harness = harness.replace('TRACE_TYPE', section('crates/kirby_assist_core/src/shared/input/native_input.rs',
-                                  'pub struct ButtonTrace', '/// Changes only assist-owned'))
+        harness = harness.replace('TRACE_TYPE', section('crates/game_reader_api/src/input.rs',
+                                  'pub struct ButtonTrace', 'pub mod controller_route') )
         harness = harness.replace('CLIENT_LEASE', section('src/reader_client.rs',
                                   'pub(crate) fn is_training_mode()'))
         harness = harness.replace('READER_LEASE', section('crates/game_reader/src/game_reader/reader.rs',
                                   'pub struct SampleLease', '// A baseline field'))
         assist = section(live, 'macro_rules! skyline_log', 'mod config;')
         assist += section(live, 'static LIVE_EXECUTION:', 'fn assist_report(')
-        assist += section(live, 'const _: crate::api::Attach')
+        assist += section(live, 'fn connect_reader(')
         harness = harness.replace('ASSIST_CODE', assist)
-        runtime = section(reader, 'static MAPPING_CALLBACK:', 'fn feature_activity_allowed()')
+        runtime = section(reader, 'static MAPPING_CALLBACK:', 'fn subscriber_active()')
         runtime += section(reader, 'struct Mapping {', '#[skyline::hook') + reader_mapper()
-        runtime += section(reader, 'pub fn install() {')
+        runtime += section(reader, 'static REGISTERED:')
         harness = harness.replace('READER_CODE', runtime)
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-paired-') as directory:
             source = Path(directory) / 'paired.rs'
             binary = Path(directory) / 'paired'
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', source, '-o', binary], check=True)
-            for scenario in ('provider_failed', 'resolution', 'registration', 'config', 'missing', 'misaligned',
-                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired'):
+            for scenario in ('resolution', 'registration', 'config', 'missing', 'misaligned',
+                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired', 'reverse'):
                 with self.subTest(scenario=scenario):
                     subprocess.run([binary, scenario], check=True)
 
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
-        threat = section('crates/game_reader/src/game_reader/acquisition/collection.rs',
+        threat = section('src/reader_client/acquisition/collection.rs',
                          'shield_threat: !airborne', ',\n').split(': ', 1)[1]
         selection = section('src/live/evaluate/decisions.rs',
                             '    let threat = state.survival.guard.sample_guard(', '\n}')
@@ -948,9 +931,9 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool, defense_
         run_harness(harness)
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
-        armed = section('crates/game_reader/src/game_reader/acquisition/collection.rs',
+        armed = section('src/reader_client/acquisition/collection.rs',
                         '        let guard_armed =', '        if guard_armed {')
-        ready = section('crates/game_reader/src/game_reader/acquisition/collection.rs',
+        ready = section('src/reader_client/acquisition/collection.rs',
                         '            guard_ready =', '            guard_assessment =')
         for original, local in [('needs.', ''), ('capture.tech_obs.clatter', 'clatter'),
                                 ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
@@ -996,10 +979,10 @@ fn collect(observe_spacing: bool, observe_guard: bool, shield_available: bool, c
         run_harness(harness)
 
     def test_retired_defense_never_scans_and_inactive_di_skips_geometry_reads(self):
-        collection = (ROOT / 'crates/game_reader/src/game_reader/acquisition/collection.rs').read_text()
+        collection = (ROOT / 'src/reader_client/acquisition/collection.rs').read_text()
         self.assertNotIn('collect_counter', collection)
         self.assertNotIn('collect_reflect', collection)
-        damage = section('crates/game_reader/src/game_reader/acquisition/collection.rs',
+        damage = section('src/reader_client/acquisition/collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
         harness = r'''
 use std::cell::Cell;
@@ -1089,7 +1072,7 @@ BODY
         for path in ['reader.rs', 'objects.rs']:
             source = (ROOT / 'crates/game_reader/src/game_reader' / path).read_text()
             self.assertIn('0..super::sampling::ATTACK_CAPACITY', source)
-        hitboxes = (ROOT / 'crates/game_reader/src/game_reader/adapters/hitboxes.rs').read_text()
+        hitboxes = (ROOT / 'src/reader_client/adapters/hitboxes.rs').read_text()
         self.assertIn('while self.slot < 8', hitboxes)
         self.assertIn('game::copied_attack_geometry(', hitboxes)
         capture = section('crates/game_reader/src/game_reader/controller_capture.rs', 'pub(crate) unsafe fn begin(', 'pub(crate) fn mapped_state(')
@@ -1100,7 +1083,7 @@ BODY
 
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
-        reader = ROOT / 'crates/game_reader/src/game_reader'
+        reader = ROOT / 'src/reader_client'
         snapshot = ROOT / 'src/live/evaluate/snapshot.rs'
         for path in (reader / 'acquisition/mod.rs', snapshot, reader / 'acquisition/collection.rs',
                      reader / 'reads/opponents.rs'):
@@ -1109,7 +1092,7 @@ BODY
         self.assertNotIn('read_roster()', admission)
         self.assertNotIn('ledge_roster', admission)
         self.assertIn('if !self.accepts_at(&state, self.setup_sequence)', admission)
-        frame = (ROOT / 'crates/game_reader/src/game_reader/reads/frame.rs').read_text()
+        frame = (ROOT / 'src/reader_client/reads/frame.rs').read_text()
         self.assertIn('sample.combat_roster(now)', frame)
         details = (ROOT / 'crates/game_reader/src/game_reader/queries/battle_details.rs').read_text()
         self.assertNotIn('observations::read_roster()', details)
@@ -1185,8 +1168,7 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         selectors = section('crates/game_reader/src/game_reader/queries/volumes.rs', '#[derive(Clone, Copy)]',
                             'fn record_query(').replace('#[cfg(not(test))]', '')
         run_harness(r'''
-extern crate self as kirby_assist_core;
-pub mod shared {pub mod observations {pub mod projectile_geometry {pub type GuardBubble = i32;}}}
+extern crate self as game_reader_api;
 mod native {
     pub struct Object {pub active: [Option<(i32,i32)>;3], pub parts:u64, pub valid:bool, pub count:u64}
     macro_rules! module {
@@ -1215,6 +1197,7 @@ mod game_reader {pub mod native_volumes {
     }
 }}
 mod geometry {
+    pub type GuardBubble = i32;
     pub unsafe fn collision_sample<T>(p:*mut super::native::Object,read:impl FnOnce(u32)->T)->Option<T>{
         let result=read(1);
         (*p).valid.then_some(result)
@@ -1398,7 +1381,7 @@ fn read(m:&[u8],a:usize,o:&mut[u8])->bool{if let Some(s)=m.get(a..a+o.len()){o.c
         run_harness(harness)
 
     def test_guarded_hurtbox_reader_checks_capsules_bounds_and_readability(self):
-        source_code = self.capsule_reader('hurtboxes.rs', 'use kirby_assist_core::')
+        source_code = self.capsule_reader('hurtboxes.rs', 'use game_reader_api::')
         harness = source_code + r'''
 fn fixture()->Vec<u8>{
  let mut m=vec![0;0x60000];

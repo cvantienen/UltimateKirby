@@ -3,7 +3,7 @@
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 include!("support/native_observation_fixture.rs");
 use kirby_assist_core::bridge::tech_types;
-#[path = "../../../crates/game_reader/src/game_reader/adapters/tech.rs"]
+#[path = "../../../src/reader_client/adapters/tech.rs"]
 mod tech;
 use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
@@ -80,7 +80,7 @@ fn spacing_ranks_by_position_independently_of_opponent_scale() {
 }
 
 #[test]
-fn ordinary_grab_collector_retains_stopped_identity_and_measured_contact() {
+fn grab_collector_retains_stopped_identity_and_requires_overlap_for_specials() {
     let _fixture = observation_test();
     use kirby_assist_core::assistance::spot_dodge::{contact, Context, SpotDodge};
     let mut own = Actor::new(1);
@@ -125,7 +125,15 @@ fn ordinary_grab_collector_retains_stopped_identity_and_measured_contact() {
         sources[0].status = status::SPECIAL_LW;
     });
     let reads = source_reads();
-    assert!(grab_targets(&reads, &mut own).iter().all(Option::is_none));
+    let special = grab_targets(&reads, &mut own);
+    assert_eq!(contact(context, special[0].unwrap()), Some(0.));
+    assert_ne!(SpotDodge::default().sample(true, context, special).requested, 0);
+    SOURCES.with_borrow_mut(|sources| {
+        let enemy = &mut sources[0];
+        enemy.grab.as_mut().unwrap().as_mut().unwrap().geometry = Some(([6., 3., 0.], [6., 3., 0.], 1.));
+        enemy.velocity = [-3., 0.];
+    });
+    assert!(grab_targets(&source_reads(), &mut own).iter().all(Option::is_none));
 }
 
 #[test]
@@ -614,6 +622,22 @@ fn native_tech_requires_enabled_floor_contact_not_a_predicted_platform_crossing(
 }
 
 #[test]
+fn tech_accepts_incoming_native_touch_before_situation_change() {
+    let _fixture = observation_test();
+    let mut own = falling_fighter(0.);
+    own.contacts[0] = true;
+    assert_eq!(assess_native_tech(&mut own).contact_in, Some(0.));
+    own.velocity[1] = 2.;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    own.velocity[1] = -2.;
+    own.air_escape = true;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+    own.air_escape = false;
+    own.floor_enabled = false;
+    assert_eq!(assess_native_tech(&mut own).contact_in, None);
+}
+
+#[test]
 fn measured_hurtboxes_and_scale_do_not_authorize_airborne_tech() {
     let _fixture = observation_test();
     let mut own = falling_fighter(2.);
@@ -762,7 +786,7 @@ fn stopped_ledge_opponent_freezes_copied_clock_and_air_projection() {
     let native_motion = enemy.motion;
     set_sources([enemy]);
     let stopped = unsafe {
-        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default())
+        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default(), None, false)
     }.unwrap();
     assert_eq!(stopped.velocity, [0.; 2]);
     let motion = stopped.motion.unwrap();
@@ -777,7 +801,7 @@ fn stopped_ledge_opponent_freezes_copied_clock_and_air_projection() {
         native.stopped = false;
     });
     let resumed = unsafe {
-        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default())
+        observations::nearest_ledge_opponent(&source_reads(), own.object(), 1, Default::default(), None, false)
     }.unwrap();
     assert_eq!(resumed.velocity, [2., -1.]);
     assert_eq!(resumed.motion.unwrap().rate, 1.);

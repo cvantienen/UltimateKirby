@@ -168,16 +168,6 @@ unsafe fn capture_battle_context(
             }
         }
         record(Query::RemainingMatchFrames, u64::from(context.remaining_frames));
-        let dropped = crate::game_reader::controller_capture::drain_decisions(sample.generation, |decision| {
-            observe_query(Key { id: recording::NO_LOCAL_FIGHTER, query: Query::MapperDecision, args: decision.args },
-                          decision.flags, sample.update);
-        });
-        if dropped != 0 {
-            OBSERVATIONS.with(|slot| {
-                let mut observations = slot.borrow_mut();
-                observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(dropped);
-            });
-        }
         if let Some((active, actor, enabled)) = observations::final_state() {
             record(Query::FinalActive, u64::from(active));
             record(Query::DiscretionFinalEnabled, u64::from(enabled));
@@ -267,7 +257,7 @@ unsafe fn capture_battle_context(
 
 unsafe fn capture_movement_details(object: *mut native::Object, fighter: &FighterSample) {
     use crate::live::native_params::{PARAM_AIR_ACCEL_Y, PARAM_AIR_SPEED_Y_STABLE, PARAM_GROUND_BRAKE};
-    use kirby_assist_core::fighters::native_states::situation;
+    use game_reader_api::fighters::native_states::situation;
 
     kinetic_type(object);
     if fighter.additional.battle.is_none() {
@@ -453,7 +443,7 @@ unsafe fn capture_extended(object: *mut native::Object, fighter: &FighterSample,
     float(Query::PreviousMotionFrame, native::previous_motion_frame(object));
     record(Query::MotionLooped, native::motion_looped(object) as u64);
     record(Query::TouchMomentFlags, native::touch_moment_flags(object));
-    if fighter.situation == kirby_assist_core::fighters::native_states::situation::CLIFF {
+    if fighter.situation == game_reader_api::fighters::native_states::situation::CLIFF {
         record(Query::CliffId, u64::from(native::cliff_id(object)));
     }
     if fighter.additional.ground_contact[0] {
@@ -496,7 +486,7 @@ unsafe fn capture_work(object: *mut native::Object, id: u32, update: u64, keys: 
 }
 
 unsafe fn capture_status_details(object: *mut native::Object, fighter: &FighterSample, update: u64) {
-    use kirby_assist_core::fighters::{
+    use game_reader_api::fighters::{
         fighter_kinds as kinds,
         native_states::{status, work_ids as w},
     };
@@ -598,7 +588,7 @@ unsafe fn capture_attack_details(
     object: *mut native::Object,
     fighter: &FighterSample,
 ) {
-    use kirby_assist_core::fighters::native_states::status;
+    use game_reader_api::fighters::native_states::status;
     let active = fighter.additional.battle.map(|battle| battle.active_attacks);
     let attacking = (status::ATTACK..=status::ATTACK_AIR).contains(&fighter.status);
     // Contact flags can remain latched after the last hitbox disappears.
@@ -719,7 +709,7 @@ unsafe fn weapon_state(object: *mut native::Object, id: u32, kind: i32, status: 
         0x1ca => fields::TRAINER,
         _ => &[][..],
     };
-    use kirby_assist_core::recording_schema::weapon_work_ids;
+    use game_reader_api::recording_schema::weapon_work_ids;
     let record = |key: i32, scope: Option<i32>| {
         let bits = reader::work_bits(object, key);
         let queries = if scope.is_some() {

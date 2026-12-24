@@ -19,7 +19,9 @@ Each build creates a fresh `deployment/Standard/` with these paths relative to t
 
 Backups go directly in the checkout’s parent directory (`ROOT.parent`, here `/Users/bidoof/Documents/Development/AutoSmashMod/`). Run `python3 tools/release/build.py --no-backup` to skip the source backup ZIP. Back up private configuration separately.
 
-The pair uses compiled gameplay defaults. Only `fighters/*.toml` and optional `templates.toml` are deployed as configuration. The reader starts on; [TCP telemetry](TELEMETRY.md) is off by default. Use **TCP** to change either for the session.
+The pair uses compiled gameplay defaults. Only `fighters/*.toml` and optional `templates.toml` are deployed as configuration. The reader starts on; [TCP telemetry](TELEMETRY.md) is off by default. A standalone reader build needs only `libgame_reader.nro` at runtime, plus the optional manually managed `/ultimate/game_reader/telemetry.conf` for TCP startup. Packaging does not overwrite it.
+
+Build the reader alone with `(cd crates/game_reader && cargo skyline build --release)`. The process-local ABI is version 6: Assist looks up `game_reader_subscribe_v6` when `common` loads. Use matched builds; a missing or incompatible reader leaves Assist input disabled. KBTM v1 recordings remain compatible. The neutral `crates/game_reader_api` crate owns the callback layout, snapshot identity and recording schema. Game Reader has no Cargo dependency on Assist and does not request a fighter-data provider. TCP capture works without a subscriber.
 
 ## Install or transfer
 

@@ -34,7 +34,6 @@ pub(super) struct MapperPreparation {
     feedback: MapperDeliveryFeedback,
     snapshot: Option<kirby_assist_core::shared::observations::observation::SnapshotId>,
     decision: Option<DecisionRecord>,
-    trace_flags: u64,
 }
 
 impl MapperPreparation {
@@ -53,21 +52,6 @@ pub(super) enum Poll {
 }
 
 impl Poll {
-    /// Stable flags for the recording. Owner bits use the decision trace IDs.
-    pub(super) fn record_decision(&self, capture: &mut crate::api::Decision, local: Option<u32>) {
-        let mut flags = u64::from(RUNTIME_ENABLED.load(Ordering::Acquire))
-            | u64::from(local.is_some()) << 1
-            | u64::from(LOCAL_PARTICIPANT.load(Ordering::Acquire)) << 2
-            | u64::from(TRAINING_PASSTHROUGH.load(Ordering::Acquire)) << 3
-            | u64::from(game::complete()) << 4;
-        let mut owner = 0;
-        if let Self::Assist(_, prep, _) = self {
-            flags |= 1 << 5 | prep.trace_flags;
-            owner = prep.decision.as_ref().and_then(|d| d.owner).map_or(0, |o| 1u16 << o as u8);
-        }
-        *capture=crate::api::Decision { flags,owner,valid:1 };
-    }
-
     pub(super) unsafe fn finish(self, output: *const c_void, index: i32) {
         match self {
             Self::Pass => {}
@@ -237,7 +221,6 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
     let manual_tilt = samples.posture.manual_tilt;
     let tilt_blocked = manual_tilt && arbitration.winner != Some(Owner::Posture);
     if tracing {
-        prep.trace_flags = u64::from(state.combat.posture_target.is_some()) << 6 | u64::from(manual_tilt) << 7;
         let output = samples.posture.output;
         if manual_tilt && output.owned != 0 && output.stick.is_some() {
             state.delivery.trace.training.turn = Some(if tilt_blocked {

@@ -1,0 +1,28 @@
+[package]
+name = "game_reader_api"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+bincode = "1.3"
+
+[[test]]
+name = "battle_capture"
+path = "../game_reader/tests/battle_capture.rs"
+
+[[test]]
+name = "battle_recorder"
+path = "../game_reader/tests/battle_recorder.rs"
+
+[[test]]
+name = "battle_recording"
+path = "../game_reader/tests/battle_recording.rs"
+
+[[test]]
+name = "standalone"
+path = "../game_reader/tests/standalone.rs"

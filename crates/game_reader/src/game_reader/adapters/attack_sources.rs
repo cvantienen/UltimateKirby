@@ -1,15 +1,14 @@
 //! Skyline hook layer over the portable projectile source tracker.
 //! Records copied weapon/item IDs from native attack callbacks into
-//! `kirby_assist_core::shared::observations::projectiles::Sources` for later read-only
+//! `game_reader_api::objects::Sources` for later read-only
 //! projectile validation.
 use crate::game_reader as game;
-use kirby_assist_core::shared::observations::projectiles::{ProjectileKey, Sources};
+use game_reader_api::objects::{ProjectileKey, Sources};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Projectile identities observed since the last clear.
 static SOURCES: Sources = Sources::new();
 /// Gate indicating whether attack callbacks should record projectile sources.
-static ASSIST_TRACKING_ALLOWED: AtomicBool = AtomicBool::new(false);
 static TRACKING: AtomicBool = AtomicBool::new(false);
 
 /// Publishes whether the attack callback should record projectile IDs.
@@ -20,7 +19,7 @@ pub(super) fn tracking(enabled: bool) {
 /// Returns copied IDs with software ATTACK observation generations. This is
 /// not an allocation token: unobserved reuse and ownership transfer remain unknown.
 pub(super) fn projectiles(sources: &mut Vec<ProjectileKey>) {
-    if TRACKING.load(Ordering::Relaxed) && ASSIST_TRACKING_ALLOWED.load(Ordering::Acquire) {
+    if TRACKING.load(Ordering::Relaxed) {
         for key in SOURCES.iter() {
             if unsafe { game::is_active(key.id) } {
                 sources.push(key);
@@ -32,19 +31,14 @@ pub(super) fn projectiles(sources: &mut Vec<ProjectileKey>) {
     }
 }
 
-/// Removes the matching projectile identity from the tracker.
-pub(super) fn forget(id: u32) {
-    SOURCES.forget(id);
-}
-
 #[skyline::hook(replace = game::attack_command)]
 /// Chains the native attack command, then records eligible active weapon/item IDs.
 unsafe fn remember_attack(lua_state: u64) {
     original!()(lua_state);
     let record = game::queries::recording_enabled()
         && super::observations::recording_active() == Some(true);
-    let track = TRACKING.load(Ordering::Relaxed) && ASSIST_TRACKING_ALLOWED.load(Ordering::Acquire)
-        && super::feature_activity_allowed();
+    let track = TRACKING.load(Ordering::Relaxed)
+        && super::subscriber_active();
     if !record && !track {
         return;
     }
@@ -65,8 +59,7 @@ unsafe fn remember_attack(lua_state: u64) {
 }
 
 /// Installs the hook that observes native attack-command callbacks.
-pub(super) unsafe fn install(assist: bool) {
-    ASSIST_TRACKING_ALLOWED.store(assist, Ordering::Release);
+pub(super) unsafe fn install() {
     skyline::install_hook!(remember_attack);
 }
 

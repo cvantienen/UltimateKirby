@@ -1,5 +1,9 @@
 import base64
 import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
 import struct
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -1471,15 +1475,40 @@ def test_reject_status_work_after_weapon_changes_state():
         decode(recording_v4(extension + coverage_tlv(), objects=[(0x10000001, 488, 0, 2)]))
 
 
-def test_invincible_hurtbox_world_endpoints_use_exact_joint_and_local_offset():
+def hurtbox_transforms():
     capsule = tlv(5, struct.pack('<IQQ4B3Q11f4iI', 42, 10, 100, 6, 1, 1, 0,
                                 0, 2, 123, 1, 2, 3, 0, 0, 0, 3, 0, 0, 0, 0, 1, 1, 0, 0, 0))
     start = collision_tlv(42, 2, (123, 1), [1, 2, 3, 5, 6, 7])
     end = collision_tlv(42, 2, (123, 1), [0, 0, 0, 4, 4, 4])
+    return capsule, start, end
+
+
+def test_invincible_hurtbox_world_endpoints_use_exact_joint_and_local_offset():
+    capsule, start, end = hurtbox_transforms()
     partial = decode(recording_v4(capsule + start + coverage_tlv()))
     assert 'world_endpoints' not in partial['records'][0]['geometry'][0]
     complete = decode(recording_v4(capsule + start + end + coverage_tlv()))
     assert complete['records'][0]['geometry'][0]['world_endpoints'] == {'start': [5, 6, 7], 'end': [4, 4, 4]}
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='Node required for replay rendering')
+def test_replay_uses_only_matched_world_capsules_and_resets_camera_after_gaps():
+    capsule, start, end = hurtbox_transforms()
+    shapes = [decode(recording_v4(payload + coverage_tlv()))['records'][0]['geometry'][0]
+              for payload in (capsule + start, capsule + start + end)]
+    subprocess.run(['node', '-e', """
+        const assert = require('node:assert/strict');
+        const canvas = require('./battle_canvas.js');
+        const [partial, complete] = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+        assert.equal(canvas.worldShape(partial), null);
+        assert.deepEqual(canvas.worldShape(complete), {start:[5,6,7], end:[4,4,4], radius:3});
+        const stage = canvas.stageInfo(0);
+        const before = canvas.camera([{x:0,y:0}], stage);
+        const after = canvas.camera([{x:60,y:0}], stage);
+        const eased = canvas.follow(before, after, 16667);
+        assert(eased.centerX > before.centerX && eased.centerX < after.centerX);
+        assert.equal(canvas.follow(before, after, 500000), after);
+    """], cwd=Path(__file__).resolve().parents[2] / 'workbench_ui', input=json.dumps(shapes), text=True, check=True)
 
 
 def volume_tlv(kind, group=0, part=0, radius=3.0, object_id=42, node=0):
@@ -1739,12 +1768,34 @@ def test_tcp_archive_and_replay(capsys):
     assert receive(archive, extract=2) == live_frame()
 
 
+def test_named_stream_preserves_samples_raw_values_and_field_map(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    from receive_telemetry import main
+    scene = struct.pack('<BBBBIII', 0, 255, 1, 32, 0x01000000, 7, 1)
+    raw = (envelope(1) + envelope(5, 1, scene) + envelope(5, 2, scene)
+           + envelope(6, 3, struct.pack('<BBHi', 1, 5, 0, -1))
+           + envelope(2, 4, live_frame(), 7) + envelope(3, 5, gen=7) + envelope(4, 6))
+    path = tmp_path / 'session.kbtm'
+    path.write_bytes(raw)
+    monkeypatch.setattr(sys, 'argv', ['receiver', '--replay', str(path), '--jsonl'])
+    main()
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [e['sequence'] for e in events] == list(map(str, range(7)))
+    assert any(q['name'] == 'training_mode' for q in events[0]['fields']['queries'].values())
+    assert events[1]['scene'] == events[2]['scene']
+    assert events[2]['scene']['raw_hex'] == scene.hex()
+    assert events[3]['overlay']['page'] == 'TCP'
+    assert events[4]['frame']['fighters'] and events[4]['generation'] == '7'
+    assert events[5]['winner_mask'] is None and 'frame' not in events[6]
+
+
 def test_tcp_rejects_invalid_envelopes_before_archiving():
     import io
     from receive_telemetry import receive
     frame = live_frame()
     for invalid in (envelope(1, 1), envelope(4, 2), envelope(4, 1, session=20),
-                    envelope(4, 1, gen=1), envelope(3, 1, b'xx'), envelope(5, 1),
+                    envelope(4, 1, gen=1), envelope(3, 1, b'xx'), envelope(3, 1, gen=0), envelope(5, 1),
                     envelope(2, 1, frame, 8), envelope(2, 1, frame, 7)[:-1],
                     envelope(4, 1)[:20], envelope(2, 1, recording(), 7),
                     envelope(2, 1, with_ticks(frame, [None]), 7),
@@ -1836,12 +1887,56 @@ def test_viewer_live_latest_only_and_disconnect_interrupts_partial_read(tmp_path
             assert 'row' not in viewer.perform(dict(operation='poll', after=2, **session))
             saved = viewer.perform(dict(operation='disconnect', **session))
             assert not saved['error']
-            assert (tmp_path / saved['filename']).read_bytes() == (
-                envelope(1) + envelope(2, 1, live_frame(), 7) + envelope(2, 2, live_frame(), 7)
-                + envelope(3, 3, b'\x02', 7))
+            assert saved['filename'] is None and not list(tmp_path.glob('*.kbtm'))
             assert not worker.is_alive() and peer.recv(1) == b''
         finally:
             viewer.close()
+
+
+def test_numbered_stage_images_use_select_order_and_encoded_urls(tmp_path):
+    from workbench_gui import battle_asset_catalog, battle_asset_file
+    folder = tmp_path / 'workbench_ui/smash-ultimate-assets/stages'
+    folder.mkdir(parents=True)
+    image = folder / '17 - AbC1.jpg'
+    image.write_bytes(b'\xff\xd8\xff')
+    (folder / '104 - unknown.jpg').touch()
+    stages = battle_asset_catalog(tmp_path, tmp_path)['stages']
+    assert [stage['id'] for stage in stages] == [62]
+    assert battle_asset_file(tmp_path, '/ui/smash-ultimate-assets/stages/17%20-%20AbC1.jpg') == image
+    with pytest.raises(ValueError):
+        battle_asset_file(tmp_path, '/ui/smash-ultimate-assets/stages/%2e%2e%2f17%20-%20AbC1.jpg')
+
+
+def test_mirror_match_activity_distinguishes_object_zero():
+    from workbench_telemetry import activity
+    fighters = [dict(name='Mario', id=i, status_name='Wait') for i in (0, 65536)]
+    text = activity(dict(fighters=fighters))
+    assert 'Mario #0' in text and 'Mario #65536' in text
+
+
+def test_scene_context_requires_consistent_native_evidence():
+    from receive_telemetry import decode_scene
+
+    def scene(word, phase=0, training=255, initialized=1, valid=1):
+        return decode_scene(struct.pack('<BBBBIII', phase, training, initialized, 32, word, valid, 0))
+
+    hub = scene(0x01000000)
+    assert hub['context'] == 'Menu hub' and hub['training'] is None
+    assert scene(0x02010000)['context'] == 'Smash'
+    for word in (0x07010100, 0x07010101):
+        assert scene(word)['context'] == 'Quickplay'
+        assert scene(word, initialized=0)['context'] is None
+        assert scene(word, 2, 0)['context'] is None
+    assert scene(0x07010102)['context'] is None
+    assert scene(0x07010200)['context'] == scene(0x07010200, 2, 0)['context'] == 'Battle Arena'
+    assert scene(0x07010200, 2, 1)['context'] is None
+    assert scene(0x07010200, valid=0)['context'] is None
+    assert scene(0x04040000)['context'] == scene(0x04040000, 2, 1)['context'] == 'Training'
+    assert scene(0x04040000, 2, 0)['context'] is None
+    assert scene(0x01000000, 2, 1)['context'] is None
+    assert scene(0x04040000, initialized=0)['context'] is None
+    assert scene(0x04040000, valid=0)['context'] is None
+    assert scene(0x04040001)['context'] is None
 
 
 def test_game_logger_partial_events_seek_and_validate(tmp_path):
@@ -1864,14 +1959,16 @@ def test_game_logger_partial_events_seek_and_validate(tmp_path):
         assert viewer.perform(dict(operation='seek', token=token, index=2))['menu'] is None
         middle = viewer.perform(dict(operation='seek', token=token, time_us=33334))
         assert middle['menu'] == first['menu'] and middle['row'] is None
-        assert middle['scene'] == dict(phase='Idle (nonbattle)', training=None, initialized=None,
+        assert middle['scene'] == dict(phase='Idle (not Ready-Go)', context=None, training=None, initialized=None,
                                        mode=None, melee=None, valid=6, buttons=0x80000000)
         events = viewer.perform(dict(operation='events', token=token))['events']
         assert 'Kirby Assist' in events[0]['text'] and 'Idle' in events[1]['text']
+        assert 'HID 0x80000000' in events[1]['text'] and 'HID' not in events[2]['text']
     finally:
         viewer.close()
     for kind, payload in ((5, scene[:-1]), (5, scene + b'x'), (5, b'\x04' + scene[1:]),
                           (5, b'\x01\x02' + scene[2:]), (6, menu[:-1]), (6, menu + b'x'),
+                          (5, scene[:8] + struct.pack('<I', 8) + scene[12:]),
                           (6, b'\x02' + menu[1:]), (6, b'\x01\x07' + menu[2:]),
                           (6, menu[:2] + b'\x01' + menu[3:])):
         with pytest.raises(ValueError):
@@ -1906,24 +2003,45 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
 
             peer.sendall(envelope(1) + envelope(4, 1) + envelope(6, 2, struct.pack('<BBHi', 1, 0, 0, 6)))
             assert poll(2)['menu']['page'] == 'Ledge'
-            assert poll(2)['recording']
+            assert not poll(2)['recording'] and not list(tmp_path.glob('*.kbtm'))
+            assert viewer.perform(dict(operation='start_recording', **session))['recording']
             peer.sendall(envelope(5, 3, struct.pack('<BBBBIII', 2, 0, 1, 9, 123, 5, 4))
                          + envelope(2, 4, live_frame(), 7) + envelope(4, 5))
             live = poll(5)
             assert live['row']['fighters'] and live['scene']['mode'] == 123
-            peer.sendall(envelope(3, 6, b'\x02', 7) + envelope(5, 7, bytes([3]) + bytes(15)))
+            assert live['session_failures'] == live['session_drops'] == '0'
+            report = viewer.perform(dict(operation='coverage', **session))
+            assert set(report['observed']) == {q['name'] for q in live['row']['queries']}
+            assert not set(report['observed']).intersection(report['not_observed'])
+            assert len(report['not_observed']) + live['queries_seen'] == live['queries_registered']
+            peer.sendall(envelope(3, 6, b'\x02', 7))
+            ended = poll(6)
+            assert ended['row'] is None and ended['generation'] is None and ended['winner'] == 2
+            peer.sendall(envelope(5, 7, bytes([3]) + bytes(15)))
             results = poll(7, after=1)
             assert results['row'] is None and results['menu'] is None
             assert results['events'][-1]['text'].startswith('Scene: Results')
-            saved = viewer.perform(dict(operation='disconnect', **session))
-            assert not saved['recording'] and not saved['error']
+            saved = viewer.perform(dict(operation='stop_recording', **session))
+            assert not saved['recording'] and not saved['record_error']
+            peer.sendall(envelope(4, 8))
+            assert poll(8)['status'] == 'Live'
             with viewer.perform(dict(operation='download', **session)) as file:
                 clip = file.read()
             assert clip == (tmp_path / saved['filename']).read_bytes()
-            assert [p.kind for p in envelopes(io.BytesIO(clip), full=True)] == [1, 4, 6, 5, 2, 4, 3, 5]
+            packets = list(envelopes(io.BytesIO(clip), full=True))
+            assert [p.kind for p in packets] == [1, 6, 5, 2, 4, 3, 5]
+            assert [p.elapsed_us for p in packets[:3]] == [0, 0, 16667]
+            second = viewer.perform(dict(operation='start_recording', **session))
+            assert second['filename'] != saved['filename']
+            viewer.perform(dict(operation='disconnect', **session))
+            assert (tmp_path / saved['filename']).read_bytes() == clip
+            assert [p.kind for p in envelopes(io.BytesIO((tmp_path / second['filename']).read_bytes()))] == [1, 5]
             first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(clip).decode()))
             frame = viewer.perform(dict(operation='seek', index=2, token=first['token']))
             assert frame['row']['fighters'] and frame['menu']['page'] == 'Ledge'
+            ended = viewer.perform(dict(operation='seek', index=3, token=first['token']))
+            assert ended['row'] is None and ended['end_generation'] == '7'
+            assert ended['session_failures'] == ended['session_drops'] == '0'
             result = viewer.perform(dict(operation='seek', index=4, token=first['token']))
             assert result['winner'] == 2 and result['row'] is None
         finally:
@@ -1944,12 +2062,22 @@ def test_peer_close_saves_original_packets_and_counts_only_same_match_gaps(tmp_p
             patch.object(socket, 'create_connection', return_value=receiver):
         try:
             session = viewer.perform(dict(operation='connect', host='192.168.1.10'))
-            peer.sendall(wire)
+            import time
+            peer.sendall(envelope(1))
+            for _ in range(100):
+                if viewer.perform(dict(operation='poll', **session))['status'] == 'Live':
+                    break
+                time.sleep(.01)
+            viewer.perform(dict(operation='start_recording', **session))
+            peer.sendall(wire[len(envelope(1)):])
             peer.shutdown(socket.SHUT_WR)
             viewer.worker.join(2)
             state = viewer.perform(dict(operation='poll', **session))
             assert state['status'] == 'Closed' and not state['recording']
             assert state['skipped_ticks'] == 4
+            report = viewer.perform(dict(operation='coverage', **session))
+            assert report['gap_events'] == 1 and report['longest_gap'] == 4
+            assert report['gaps_with_drop_increase'] == 0
             recent = viewer.perform(dict(operation='poll', since=1, **session))['recent']
             assert [item['row']['global_counter'] for item in recent] == [0, 5]
             assert not viewer.perform(dict(operation='poll', since=3, **session))['recent']

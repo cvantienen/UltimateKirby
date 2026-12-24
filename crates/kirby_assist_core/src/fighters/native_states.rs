@@ -1,54 +1,12 @@
 //! Shared read-only native state vocabulary (skyline-smash d2ca90d lua_const).
 //! Own incapacitation and opponent punishability are deliberately distinct.
-pub mod fighter_status {
-    //! Fighter-specific status IDs verified against the pinned native constant table.
-    //! The fighter prefix matters because the same number can mean different states.
-
-    include!(concat!(env!("OUT_DIR"), "/fighter_status.rs"));
-}
+pub use game_reader_api::fighters::native_states::*;
 
 // The native status number alone is ambiguous. Always check the owning fighter.
 mod kind_statuses {
     use super::fighter_status as fs;
     use crate::fighters::fighter_kinds as kind;
     include!(concat!(env!("OUT_DIR"), "/kind_statuses.rs"));
-
-    pub fn up_special_status(fighter: i32, status: i32) -> bool {
-        status == super::status::SPECIAL_HI || recovery_status(fighter, status)
-    }
-}
-pub use kind_statuses::up_special_status;
-
-pub mod status {
-    include!(concat!(env!("OUT_DIR"), "/shared_status.rs"));
-}
-
-/// Ground-touch masks from the pinned `skyline-smash` lua_const table.
-pub mod ground_touch {
-    include!(concat!(env!("OUT_DIR"), "/ground_touch.rs"));
-}
-
-/// `SITUATION_KIND_*` values from the pinned `skyline-smash` lua_const table.
-pub mod situation {
-    /// Fighter is standing on the stage or another solid surface.
-    pub const GROUND: i32 = 0;
-    /// Fighter is attached to a ledge.
-    pub const CLIFF: i32 = 1;
-    /// Fighter is airborne.
-    pub const AIR: i32 = 2;
-    pub const WATER: i32 = 3;
-    pub const RESTRAINT: i32 = 4;
-    pub const OUTFIELD: i32 = 5;
-    pub const LADDER: i32 = 6;
-    pub const ODD: i32 = 7;
-    /// Adapter could not read a valid native situation for the fighter.
-    pub const UNAVAILABLE: i32 = -1;
-
-    // AttackData.situation is a bitmask, not a SITUATION_KIND value.
-    /// Attack hitbox can connect with grounded targets.
-    pub const ATTACK_GROUND_MASK: u16 = 1;
-    /// Attack hitbox can connect with airborne targets.
-    pub const ATTACK_AIR_MASK: u16 = 2;
 }
 
 /// Ordinary grounded movement can start down-special from controller input
@@ -64,16 +22,6 @@ pub fn moving_down_special_input(status: i32, situation: i32) -> bool {
 #[cfg(test)]
 #[path = "../../tests/unit/fighter_native_states_moving_special.rs"]
 mod moving_special_tests;
-
-/// Native transition-term IDs from the pinned `skyline-smash` constant table.
-pub mod transition_terms {
-    include!(concat!(env!("OUT_DIR"), "/transition_terms.rs"));
-}
-
-/// Native work IDs used by the read-only Switch adapter.
-pub mod work_ids {
-    include!(concat!(env!("OUT_DIR"), "/work_ids.rs"));
-}
 
 pub use status::{
     CAPTURE_PULLED, CATCH, CATCH_DASH, CATCH_DASH_PULL, CATCH_PULL, CATCH_TURN, ESCAPE, ESCAPE_AIR,
@@ -111,12 +59,6 @@ pub fn captured_or_scripted(status: i32) -> bool {
 }
 
 pub const DAMAGE_INPUT_BUFFER_FRAMES: f32 = 9.;
-
-/// The last damage update can report an expired countdown down to -1.
-/// Preserve that observation for recovery and reject invalid work values.
-pub fn valid_damage_reaction(frames: f32) -> bool {
-    frames.is_finite() && frames >= -1.
-}
 
 pub fn airborne_damage(status: i32, situation: i32) -> bool {
     situation == self::situation::AIR && (status::DAMAGE_AIR..=status::DAMAGE_FALL).contains(&status)

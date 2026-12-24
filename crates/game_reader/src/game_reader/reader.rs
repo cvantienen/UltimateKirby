@@ -3,7 +3,7 @@ use super::{
     native as game, objects,
     sampling::{is_lifecycle_status, AdditionalFighterFacts, BattleContext, FighterSample, JumpCounts, ShieldHealth, MatchSample, CAPACITY, OBSERVED_TRANSITIONS},
 };
-use kirby_assist_core::fighters::native_states::{self, status, work_ids};
+use game_reader_api::fighters::native_states::{self, status, work_ids};
 
 use crate::live::observations;
 use std::{cell::{Cell, RefCell}, time::Instant};
@@ -298,7 +298,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         active_attacks,
         // This instance field is also used for trip attribution outside damage states.
         attacker_entry: Some(read!(work_int, object, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_SUCCEED_ATTACKER_ENTRY_ID)),
-        bucket_gauge: (kind == kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH)
+        bucket_gauge: (kind == game_reader_api::fighters::fighter_kinds::MR_GAME_AND_WATCH)
             .then(|| read!(work_float, object, work_ids::FIGHTER_GAMEWATCH_INSTANCE_WORK_ID_FLOAT_SPECIAL_LW_GAUGE))
             .filter(|value| value.is_finite()),
         readiness: super::sampling::NativeReadiness {
@@ -374,7 +374,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
         }),
         additional,
         stocks: identity.stocks,
-        shield_stun: (status == native_states::GUARD_DAMAGE && !status_changing
+        shield_stun: (status == status::GUARD_DAMAGE && !status_changing
             && stable() && !read!(status_changing, object)).then(|| {
             read!(
                 work_int,
@@ -425,6 +425,8 @@ unsafe fn can_reuse_pose(f: &FighterSample) -> bool {
     let Some(object) = objects::accessor(f.id) else { return false };
     let Some(input) = f.additional.inputs else { return false };
     game::facing(object) == f.facing
+        && CONTACT_MASKS.into_iter().zip(f.additional.ground_contact)
+            .all(|(mask, touched)| game::ground_touch(object, mask) == touched)
         && game::input_triggers(object) == input.triggers
         && game::input_releases(object) == input.releases
         && game::sub_stick_x(object).to_bits() == input.sub_stick[0].to_bits()
@@ -831,8 +833,8 @@ pub fn latest() -> Option<MatchSample> {
     if REVISION.with(Cell::get) != revision { return None; }
     let sample = SAMPLER.with(|sampler| sampler.borrow().latest)?;
     let fighter = sample.fighter(sample.local, Instant::now())?;
-    if matches!(fighter.status, kirby_assist_core::fighters::native_states::status::DEAD
-        | kirby_assist_core::fighters::native_states::status::REBIRTH) {
+    if matches!(fighter.status, game_reader_api::fighters::native_states::status::DEAD
+        | game_reader_api::fighters::native_states::status::REBIRTH) {
         return None;
     }
     (REVISION.with(Cell::get) == revision).then_some(sample)

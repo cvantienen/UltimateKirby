@@ -18,6 +18,7 @@ fn read() {
     READS.with(|v| v.set(v.get() + 1));
 }
 mod game_reader {
+    pub type Handle = *mut Object;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
         !object.is_null() && object.is_aligned()
     }
@@ -184,7 +185,7 @@ mod frame {
         }
     }
 }
-#[path = "../../../crates/game_reader/src/game_reader/adapters/hitboxes.rs"]
+#[path = "../../../src/reader_client/adapters/hitboxes.rs"]
 mod hitboxes;
 
 use kirby_assist_core::fighters::native_states::{situation, status};
@@ -244,6 +245,7 @@ fn shared_conversion_uses_native_transformed_endpoints_and_rejects_missing_facts
     own.scale = 2.;
     own.facing = -1.;
     own.geometry.x = 4.;
+    own.geometry.shape = 2;
     own.geometry.x2 = 8.;
     own.geometry.y2 = 2.;
     let data = own.geometry;
@@ -310,6 +312,7 @@ fn damage_slots_respect_target_masks_shield_flag_and_fixed_radius() {
 fn shared_conversion_refreshes_current_pose_and_rejects_oversized_radius() {
     let mut own = reset();
     own.geometry.x = 4.;
+    own.geometry.shape = 2;
     own.geometry.x2 = 8.;
     let first = unsafe { hitboxes::world_geometry(&mut *own, own.geometry, 1., [0.; 2]) }.unwrap();
     own.scale = 0.5;
@@ -322,4 +325,21 @@ fn shared_conversion_refreshes_current_pose_and_rejects_oversized_radius() {
     assert_eq!(changed.radius, 0.5);
     own.geometry.size = 101.;
     assert!(unsafe { hitboxes::world_geometry(&mut *own, own.geometry, 1., [0.; 2]) }.is_none());
+}
+
+#[test]
+fn native_shape_distinguishes_origin_capsules_from_spheres_and_boxes() {
+    let mut own = reset();
+    own.geometry.x = 5.;
+    let mut data = own.geometry;
+    let mut project = |data| unsafe { hitboxes::world_geometry(&mut *own, data, 1., [0.; 2]) };
+    data.shape = 2;
+    assert_eq!(project(data).unwrap().end, [0.; 3]);
+    data.shape = 0;
+    data.x2 = f32::NAN;
+    let sphere = project(data).unwrap();
+    assert_eq!(sphere.start, sphere.end);
+    data.x2 = 1.;
+    data.shape = 1;
+    assert!(project(data).is_none());
 }

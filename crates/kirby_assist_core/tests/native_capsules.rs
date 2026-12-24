@@ -7,6 +7,9 @@ mod memory;
 mod hurtboxes;
 #[path = "../../../crates/game_reader/src/game_reader/grabs.rs"]
 mod grabs;
+#[path = "../../../src/reader_client/grab_forecast.rs"]
+mod grab_forecast;
+use grab_forecast::Forecast;
 
 use hurtboxes::{Hurtbox, HurtboxSnapshot};
 use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;

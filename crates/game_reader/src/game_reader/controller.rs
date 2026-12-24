@@ -5,13 +5,13 @@
 //! structs: moving this code does not permit changing that layout.
 //! The mapper hook saves these fields, temporarily overlays them, and restores
 //! them after native mapping. This file does not decide which tool wins.
-use kirby_assist_core::shared::native_input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
+use game_reader_api::input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-/// Prevents nested native callbacks from entering shared policy state.
+/// Prevents nested native callbacks from entering shared callback state.
 pub(crate) struct CallbackGuard<'a>(&'a AtomicBool);
 
 impl<'a> CallbackGuard<'a> {
@@ -175,7 +175,7 @@ pub(crate) unsafe fn local_controller(wrapper: *mut c_void, index: i32) -> Optio
         return None;
     }
     let npad = (*controller).npad;
-    ((0..8).contains(&npad) || npad == kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID)
+    ((0..8).contains(&npad) || npad == game_reader_api::input::HANDHELD_NPAD_ID)
         .then_some(controller)
 }
 
@@ -226,7 +226,7 @@ pub(crate) unsafe fn mapped_inputs(output: *const c_void) -> MappedInputs {
     *output.cast::<MappedInputs>()
 }
 
-use kirby_assist_core::bridge::api::Report;
+use game_reader_api::Report;
 
 pub(crate) fn overlay_changed(physical: &Report, proposed: &Report) -> bool {
     let axes = |r: &Report| [r.left_stick_x, r.left_stick_y, r.right_stick_x,

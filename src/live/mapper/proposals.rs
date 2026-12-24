@@ -61,7 +61,7 @@ fn dodge_owner(state: &State, context: Option<ManualContext>) -> Option<Owner> {
         .then_some(Owner::GrabDodge)
 }
 
-fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 13] {
+fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSamples) -> [Intent; 14] {
     let dodge = dodge_owner(state, samples.manual_context);
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
@@ -70,6 +70,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         || state.delivery.action_owner.physical_inputs().movement_override(gate.policy_buttons);
     let turbo_active = samples.turbo_stick.is_some() && !manual_action;
     let spacing_active = state.held_modes().spacing_active;
+    let counter = state.held_modes().counter_watch;
+    state.delivery.action_owner.set_counter_watch(counter);
     let [ledge_intent, spacing_intent] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
@@ -100,6 +102,8 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         committed_intent(Owner::Trip, state.combat.kirby.trip_output.owned != 0),
         committed_intent(Owner::Fair, state.combat.kirby.fair_output.owned != 0),
         committed_intent(Owner::Trump, state.combat.trump.output().owned != 0),
+        passive_intent(Owner::Counter, counter && !manual_action && state.survival.counter_press
+            && !state.survival.counter_delivered),
         spacing_intent,
         ledge_intent,
         committed_intent(Owner::AutoReact, state.combat.reactions.reserves_input()),
@@ -171,6 +175,9 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             }
             state.combat.ledge.output()
         }
+        Some(Owner::Counter) => ControllerOutput {
+            requested: MAPPER_B, owned: MAPPER_B, stick: Some([0., -1.]), ..ControllerOutput::NONE
+        },
         Some(Owner::Defense) => {
             metadata.right_stick = Some([0.; 2]);
             state.survival.guard.output()
@@ -203,7 +210,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             }
             state.survival.spot_dodge.output()
         }
-        None | Some(Owner::Safety | Owner::Turbo | Owner::Counter | Owner::Reflect) => ControllerOutput::default(),
+        None | Some(Owner::Safety | Owner::Turbo | Owner::Reflect) => ControllerOutput::default(),
     };
     proposal
 }

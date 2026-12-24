@@ -32,9 +32,26 @@ pub struct Output {
 // Bounds must be specific to the fighter, move and oriented attack.
 pub type Coverage = fn(i32, &str, [f32; 2], f32) -> Option<[[f32; 2]; 2]>;
 
+/// One sampled, root-relative damage volume. Never mirror a pose or borrow another variant.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Strike {
+    pub motion: u64,
+    pub slot: u8,
+    pub frame: u16,
+    pub facing: f32,
+    pub scale: f32,
+    pub situation: i32,
+    pub mask: u16,
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    pub radius: f32,
+}
+
 #[derive(Default)]
 pub struct Spacing {
     coverage: Option<Coverage>,
+    source: Option<(u64, u32, i32)>,
+    strikes: Vec<Strike>,
     tick: Option<i64>,
     output: Output,
     delivered_tick: Option<i64>,
@@ -51,6 +68,7 @@ pub type Runtime = Spacing;
 impl Spacing {
     pub const fn new() -> Self {
         Self {
+            source: None, strikes: Vec::new(),
             coverage: None, tick: None, delivered_tick: None, release_tick: None, press_clock: None,
             aim: None, stopped: false, walk_caps: [0.; 2], planned_x: 0.,
             output: Output {
@@ -61,6 +79,24 @@ impl Spacing {
     /// Supply a verified, move-specific resolver. Missing entries never inherit another move's bounds.
     pub fn with_coverage(coverage: Coverage) -> Self {
         Self { coverage: Some(coverage), ..Self::new() }
+    }
+
+    pub fn observe(&mut self, generation: u64, object: u32, kind: i32, strikes: &[Option<Strike>; 8]) {
+        let source = (generation, object, kind);
+        if self.source != Some(source) {
+            if self.source.is_some() { self.reset(); }
+            self.source = Some(source);
+            self.strikes.clear();
+        }
+        for &strike in strikes.iter().flatten() {
+            if let Some(old) = self.strikes.iter_mut().find(|s| s.motion == strike.motion && s.frame == strike.frame
+                && s.slot == strike.slot && s.facing == strike.facing && s.situation == strike.situation && s.scale == strike.scale)
+            {
+                *old = strike;
+            } else if self.strikes.len() < 256 {
+                self.strikes.push(strike);
+            }
+        }
     }
 
     pub fn output(&self) -> Output { self.output }
@@ -115,7 +151,8 @@ impl Spacing {
     }
 
     pub fn reset(&mut self) {
-        *self = Self { coverage: self.coverage, ..Self::default() };
+        *self = Self { coverage: self.coverage, source: self.source,
+            strikes: std::mem::take(&mut self.strikes), ..Self::default() };
     }
 
     pub fn mapped(&mut self, tick: i64) {
@@ -191,9 +228,9 @@ impl Spacing {
             if repeated_poll {
                 let (id, situation, direction) = previous_attack?;
                 return (enemy.id == id && context.situation == situation
-                    && attack_contact(self.coverage, config, context, enemy, direction).is_some()).then_some(direction);
+                    && attack_contact(self, config, context, enemy, direction).is_some()).then_some(direction);
             }
-            select_attack(self.coverage, config, context, enemy)
+            select_attack(self, config, context, enemy)
         });
         if previous_attack.is_some() && repeated_poll && attack.is_none() && !releasing {
             return true;
@@ -327,9 +364,9 @@ fn fixed_aim(config: Config, context: GameplayContext, enemy: Opponent) -> Optio
     }
 }
 
-fn select_attack(coverage: Option<Coverage>, config: Config, context: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
+fn select_attack(spacing: &Spacing, config: Config, context: GameplayContext, enemy: Opponent) -> Option<[f32; 2]> {
     if let Some(direction) = fixed_aim(config, context, enemy) {
-        return attack_contact(coverage, config, context, enemy, direction).is_some().then_some(direction);
+        return attack_contact(spacing, config, context, enemy, direction).is_some().then_some(direction);
     }
     let [x, y] = [enemy.position[0] - context.position[0], enemy.position[1] - context.position[1]];
     let horizontal = [if x.abs() <= 0.001 { context.facing.signum() } else { x.signum() }, 0.];
@@ -340,7 +377,7 @@ fn select_attack(coverage: Option<Coverage>, config: Config, context: GameplayCo
         // then the shorter remaining commitment, then the natural aim axis.
         return [first, second, [-first[0], -first[1]], [-second[0], -second[1]]]
             .into_iter().filter_map(|direction| {
-                let hit = attack_contact(coverage, config, context, enemy, direction)?;
+                let hit = attack_contact(spacing, config, context, enemy, direction)?;
                 Some((direction, hit.in_frames, hit.commitment))
             }).min_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2))).map(|best| best.0);
     }
@@ -349,8 +386,8 @@ fn select_attack(coverage: Option<Coverage>, config: Config, context: GameplayCo
     {
         let down = [0., -1.];
         if enemy.actionable_in.is_some_and(|frames| frames > 0.) {
-            if let Some(low) = attack_contact(coverage, config, context, enemy, down) {
-                if attack_contact(coverage, config, context, enemy, horizontal)
+            if let Some(low) = attack_contact(spacing, config, context, enemy, down) {
+                if attack_contact(spacing, config, context, enemy, horizontal)
                     .is_some_and(|hit| hit.in_frames <= low.in_frames)
                 {
                     return Some(horizontal);
@@ -363,7 +400,7 @@ fn select_attack(coverage: Option<Coverage>, config: Config, context: GameplayCo
     // fallback when their trajectory takes them through the fighter.
     [first, [-first[0], -first[1]], second, [-second[0], -second[1]]]
         .into_iter()
-        .find(|&direction| attack_contact(coverage, config, context, enemy, direction).is_some())
+        .find(|&direction| attack_contact(spacing, config, context, enemy, direction).is_some())
 }
 
 // 13.0.5 Training, motion 0xa18b4d5e5, scale 1. Root-relative world sphere
@@ -387,7 +424,7 @@ struct AttackContact {
 }
 
 fn attack_contact(
-    coverage: Option<Coverage>,
+    spacing: &Spacing,
     config: Config,
     context: GameplayContext,
     enemy: Opponent,
@@ -420,15 +457,40 @@ fn attack_contact(
         Contact::first_tilt(config.fighter_kind, direction)
     };
     let data = crate::fighters::fighter_data::named_move(config.fighter_kind, name)?;
-    let Some(coverage) = coverage else {
+    let Some(coverage) = spacing.coverage else {
+        let (id, bottom, depth, dimensions) = context.spacing_body?;
+        if id != enemy.id || !bottom.is_finite() || !depth.is_finite() { return None; }
+        if spacing.source.is_some_and(|(_, _, kind)| kind == config.fighter_kind)
+            && (airborne || context.velocity == [0.; 2])
+            && (airborne || direction[0] == 0. || direction[0] == context.facing)
+        {
+            let mask = if enemy.situation == situation::AIR { situation::ATTACK_AIR_MASK }
+                else { situation::ATTACK_GROUND_MASK };
+            let earliest = spacing.strikes.iter().filter_map(|strike| {
+                if strike.situation != context.situation || strike.mask & mask == 0
+                    || context.grab_scale != Some(strike.scale) || strike.facing != context.facing
+                    || !data.motions.contains(&strike.motion)
+                    || !data.active.iter().any(|s| (s.first..=s.last).contains(&strike.frame))
+                { return None; }
+                let time = f32::from(strike.frame) + context.input_delay;
+                let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
+                if time < vulnerable_from || !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
+                    return None;
+                }
+                let [x,y] = player.offset_to(target, time)?;
+                use crate::shared::observations::projectile_geometry::{body_contact, Hitbox};
+                let hit = Hitbox { start: strike.start, end: strike.end, radius: strike.radius, velocity: [0.; 2] };
+                body_contact(hit, [x,y+bottom,depth], [0.; 2], dimensions, 0., [None; 2])?;
+                Some(AttackContact { in_frames: time, commitment: data.total? })
+            }).min_by(|a,b| a.in_frames.total_cmp(&b.in_frames));
+            if earliest.is_some() { return earliest; }
+        }
         if config.fighter_kind != crate::fighters::fighter_kinds::KIRBY || name != "Down Tilt"
             || airborne || context.grab_scale != Some(1.) || context.facing.abs() != 1.
             || context.velocity != [0.; 2] || enemy.situation != situation::GROUND
         {
             return None;
         }
-        let (id, bottom, depth, dimensions) = context.spacing_body?;
-        if id != enemy.id || !bottom.is_finite() || !depth.is_finite() { return None; }
         for (i, spheres) in KIRBY_DOWN_TILT[usize::from(context.facing < 0.)].iter().enumerate() {
             let frame = 4 + i as u16;
             if !data.active.iter().any(|s| (s.first..=s.last).contains(&frame)) { continue; }

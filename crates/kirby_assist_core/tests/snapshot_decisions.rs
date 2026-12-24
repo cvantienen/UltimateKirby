@@ -34,6 +34,7 @@ fn settings_for_fighter(_: Option<i32>, base: AssistSettings) -> AssistSettings 
 macro_rules! owned_menu_tests {
     (adapter; $(#[$meta:meta])* mod save_completion_tests;) => {
         impl SettingsMenu {
+            pub(crate) fn enable_replay_shield(&mut self) { self.current_mut().unwrap().auto_shield = true; }
             pub(crate) fn load_replay_bindings(&mut self, kind: i32, text: &str) {
                 let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(text).unwrap();
                 let options = &PROFILES.get().unwrap().profile(kind).unwrap().menu_options;
@@ -60,20 +61,7 @@ use kirby_assist_core::bridge::tech_types as tech;
 #[path = "../../../src/live/evaluate/snapshot.rs"]
 mod captured_policy;
 use captured_policy::*;
-mod game {
-    pub(crate) struct Object;
-}
-mod frame {
-    pub(crate) struct FrameReads { pub linked: bool }
-    impl FrameReads {
-        pub(crate) fn capture_link(&self, _: *mut super::game::Object) -> bool {
-            self.linked
-        }
-        pub(crate) fn scale(&self, _: *mut super::game::Object) -> f32 {
-            1.0
-        }
-    }
-}
+use kirby_assist_core::bridge::api;
 use kirby_assist_core::shared::observations::observation::SnapshotId;
 
 const BASELINE: SnapshotId = SnapshotId { generation: 1, update: 1, local: 7 };
@@ -83,17 +71,6 @@ mod decisions;
 
 fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
     let object_id = 7;
-    let observation = kirby_followups::Observation {
-        object: object_id,
-        kind: 6,
-        status: 0,
-        situation: 0,
-        motion: 1,
-        frame: 4.,
-        rate: 1.,
-        stopped: false,
-        facing: 1.,
-    };
     decisions::BattleSnapshot {
         provenance: decisions::SnapshotProvenance {
             id: BASELINE,
@@ -149,12 +126,11 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 guard_context: None,
             },
             combat: CombatFacts {
-                trip_context: kirby_followups::trip_context(&observation, false, Default::default()),
-                fair_context: kirby_followups::fair_context(&observation, false, || {
-                    panic!("no native hit read")
-                }),
-                fair_pending: false,
-                fair_hit_window: false,
+                strikes: [None; 8],
+                targets: Default::default(),
+                facing: 1.,
+                recovery_frames: None,
+                hit_now: None,
                 outward: 0.,
             },
             posture: PostureFacts {
@@ -188,11 +164,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 trajectory: None,
             },
             oos_context: None,
-            reflect_observation: None,
-            counter_observation: None,
-            counter_attacker_poses: [None; 16],
             spacing_observation: None,
-            counter_aim_direction: None,
         },
     }
 }
@@ -432,12 +404,11 @@ fn playback_keeps_priority_observations_live_without_bypassing_capture_or_hitsto
             own.native.status = status::GUARD;
             own.native.situation = GROUND;
             own.native.stopped = stopped;
-            let mut object = game::Object;
-            let flags = unsafe {
-                captured_policy::derive_automatic_flags(
-                    &frame::FrameReads { linked }, &mut object, &config, 6, own, policy,
-                )
+            let base = api::Baseline {
+                status: own.native.status, situation: GROUND, stopped: stopped.into(),
+                capture_link: linked.into(), scale: 1., kind: 6, ..Default::default()
             };
+            let flags = captured_policy::derive_automatic_flags(&base, policy);
             assert_eq!(flags.scope.acquire, !linked && !stopped, "mode {mode}");
             assert!(!flags.trip_kirby);
         }
@@ -1198,6 +1169,55 @@ mod mapper_replay {
     mod proposals;
     #[path = "../../../src/live/mapper/overlay.rs"]
     mod overlay;
+
+    #[test]
+    fn lucina_counter_requires_held_y_and_suspends_spacing_and_shield() {
+        use kirby_assist_core::fighters::fighter_kinds::LUCINA;
+        use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment;
+        let config = Config::default();
+        let (mut state, _) = ready_state();
+        state.session_route.fighter_kind = Some(LUCINA);
+        PROFILES.get_or_init(FighterProfiles::default);
+        let input = |state: &mut State, buttons| {
+            state.presentation.settings_menu.as_mut().unwrap().input(settings_menu::MenuInput {
+                available: true, gameplay: true, fighter_kind: Some(LUCINA), buttons, physical: buttons,
+                layout: config.control_layout, base: config.assist, training: true, ..Default::default()
+            });
+        };
+        input(&mut state, 0);
+        let menu = state.presentation.settings_menu.as_mut().unwrap();
+        menu.load_replay_bindings(LUCINA, "[lucina.y.__builtin_counter_hold]\nbuiltin='counter_hold'\ndefault=true\n[lucina.dpad_up.swap]\nbuiltin='l_mode_swap'\ndefault=true\n");
+        menu.enable_replay_shield();
+        for buttons in [0, MAPPER_DPAD_UP, 0, MAPPER_L] { input(&mut state, buttons); }
+        assert!(observation_needs(&state, &config).observe_spacing);
+        assert!(observation_needs(&state, &config).observe_guard);
+        input(&mut state, MAPPER_L | MAPPER_Y);
+        let needs = observation_needs(&state, &config);
+        assert!(needs.observe_counter && !needs.observe_spacing && !needs.observe_guard);
+        let menu = state.presentation.settings_menu.as_ref().unwrap();
+        assert_ne!(menu.consumed & MAPPER_Y, 0);
+        let mut step = snapshot(&config);
+        step.fighter_kind = LUCINA;
+        step.own.sequence_input_delay = 2.;
+        step.facts.ledge.guard_context = Some(GameplayContext { can_down_special: true, ..Default::default() });
+        for (id, time, expected) in [(8, 7., false), (0x10000001, 8., false), (0, 8., true)] {
+            step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry { source:Some(id), time:Some(time), hit:true };
+            decisions::sample_counter(&mut state, &step);
+            assert_eq!(state.survival.counter_press, expected);
+        }
+        let gate = PollGate { policy_buttons: state.presentation.settings_menu.as_ref().unwrap().gameplay_buttons(), fresh: true, manual_scope: true, native_grab: false, mash_stick: None };
+        let tools = ToolSamples { turbo_stick: None, pivot_stick: None, manual_context: Some(step.facts.manual_context),
+            posture: Default::default(), damage: DamageStickSample { di_stick: None, sdi_stick: None, damage_stick: None } };
+        let selected = proposals::arbitrate_owner(&mut state, &gate, &tools);
+        assert_eq!(selected.winner, Some(Owner::Counter));
+        assert_eq!(selected.selected.requested, MAPPER_B);
+        assert_eq!(selected.selected.stick, Some([0., -1.]));
+        input(&mut state, MAPPER_L);
+        decisions::sample_counter(&mut state, &step);
+        let needs = observation_needs(&state, &config);
+        assert!(!state.survival.counter_press && !needs.observe_counter);
+        assert!(needs.observe_spacing && needs.observe_guard);
+    }
 
     #[test]
     fn reaction_original_receipts_and_rollback_survive_a_busy_state_and_new_snapshot() {

@@ -1,3 +1,4 @@
+pub type Handle = *mut Object;
 pub use super::scenario::{
     cancel_frame, cliff_position, hit_status, motion_end_frame, normal_hit_frame, ray_check,
 };
@@ -234,6 +235,9 @@ pub unsafe fn check_button_on(o: *mut Object, button: i32) -> bool {
 }
 pub unsafe fn is_flag(o: *mut Object, _: i32) -> bool {
     actor(o).passive_disabled
+}
+pub unsafe fn surface_contacts(o: *mut Object) -> Option<[bool; 4]> {
+    Some(actor(o).contacts)
 }
 pub unsafe fn transition_enabled(o: *mut Object, term: i32) -> bool {
     use kirby_assist_core::fighters::native_states::transition_terms as t;

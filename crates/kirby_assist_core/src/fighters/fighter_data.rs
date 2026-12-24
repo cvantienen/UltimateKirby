@@ -1,28 +1,14 @@
 //! The roster-wide fighter statistics and frame-data catalog.
-//!
-//! Only assist embeds and validates `Ultimate_stats.json`. The reader obtains
-//! bounded copies of observed motion, grab and reach facts from assist.
-mod provider;
-pub use provider::Provider;
-#[cfg(not(feature = "reader"))]
-pub use provider::provide;
-#[cfg(feature = "reader")]
-pub use provider::{fighter, install_provider, ordinary_grab};
 use super::native_states::status::{self, CATCH, CATCH_DASH, CATCH_TURN};
 use serde::Deserialize;
-#[cfg(not(feature = "reader"))]
 use std::{collections::BTreeMap, sync::OnceLock};
 
-#[cfg(not(feature = "reader"))]
 /// Embedded roster statistics and frame-data JSON.
 const DATA_FILE: &str = include_str!("../../../../data/Ultimate_stats.json");
-#[cfg(not(feature = "reader"))]
 /// Schema version required from the embedded fighter-data catalog.
 const DATA_SCHEMA_VERSION: u32 = 1;
-#[cfg(not(feature = "reader"))]
 /// Roster entry count required for the embedded catalog.
 const EXPECTED_FIGHTER_COUNT: usize = 90;
-#[cfg(not(feature = "reader"))]
 /// Largest move-frame value accepted from the embedded catalog.
 const MAX_VALID_MOVE_FRAME: u16 = 120;
 
@@ -62,18 +48,11 @@ pub struct MoveData {
     pub motions: Vec<u64>,
     /// Whether the move may produce a whiff-punish recovery estimate.
     pub whiff_eligible: bool,
-    #[cfg(feature = "reader")]
-    damaging: bool,
-    #[cfg(not(feature = "reader"))]
     /// Unparsed statistics retained from the source catalog.
     pub raw: Vec<Stat>,
 }
 
 impl MoveData {
-    #[cfg(feature = "reader")]
-    pub fn has_damage_data(&self) -> bool { self.damaging }
-
-    #[cfg(not(feature = "reader"))]
     pub fn has_damage_data(&self) -> bool {
         self.raw
             .iter()
@@ -217,7 +196,6 @@ pub struct GrabReference {
     pub reach: Option<f32>,
 }
 
-#[cfg(not(feature = "reader"))]
 /// Top-level shape of the embedded fighter-data JSON file.
 #[derive(Deserialize)]
 struct DataFile {
@@ -227,7 +205,6 @@ struct DataFile {
     fighters: Vec<FighterRecord>,
 }
 
-#[cfg(not(feature = "reader"))]
 /// Serialized fighter entry read from the embedded data catalog.
 #[derive(Deserialize)]
 struct FighterRecord {
@@ -241,7 +218,6 @@ struct FighterRecord {
     moves: Vec<MoveRecord>,
 }
 
-#[cfg(not(feature = "reader"))]
 /// Serialized move frame-data entry from the embedded data catalog.
 #[derive(Deserialize)]
 struct MoveRecord {
@@ -261,31 +237,18 @@ struct MoveRecord {
     raw: BTreeMap<String, String>,
 }
 
-#[cfg(not(feature = "reader"))]
 /// Native grab status paired with standing, dash, and pivot reference data.
 type GrabFacts = (i32, [Option<GrabReference>; 3]);
-#[cfg(not(feature = "reader"))]
 /// Lazily parsed and validated roster fighter data.
 static FIGHTERS: OnceLock<Result<Vec<FighterData>, String>> = OnceLock::new();
-#[cfg(not(feature = "reader"))]
 /// Lazily derived grab startup, active-window, and reach data.
 static GRAB_FACTS: OnceLock<Vec<GrabFacts>> = OnceLock::new();
-
-// Publish only the validated range, so a settings save cannot stall or erase a threat.
-const KIND_COUNT: usize = crate::fighters::fighter_kinds::PLAYABLE_KIND_COUNT as usize;
 
 pub fn standing_reach(kind: i32, scale: f32) -> Option<f32> {
     if !(0.01..=10.).contains(&scale) { return None; }
     Some(ordinary_grab(kind, CATCH)?.reach? * scale)
 }
 
-// The shared configuration parser can resolve aliases only on the assist side.
-#[cfg(feature = "reader")]
-pub fn all() -> &'static [FighterData] {
-    &[]
-}
-
-#[cfg(not(feature = "reader"))]
 /// Parses and validates the embedded roster-wide fighter-data catalog.
 fn load_fighters() -> Result<Vec<FighterData>, String> {
     let file: DataFile = serde_json::from_str(DATA_FILE)
@@ -309,7 +272,6 @@ fn load_fighters() -> Result<Vec<FighterData>, String> {
     Ok(fighters)
 }
 
-#[cfg(not(feature = "reader"))]
 /// Validates one serialized fighter and converts it to runtime frame data.
 fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
     if record.name.is_empty() || record.stats.is_empty() || record.moves.is_empty() {
@@ -332,7 +294,6 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
     Ok(FighterData { kind: record.kind, name: record.name, stats: record.stats, moves })
 }
 
-#[cfg(not(feature = "reader"))]
 /// Validates one serialized move and converts its active frames and motion IDs.
 fn parse_move(fighter_name: &str, record: MoveRecord) -> Result<MoveData, String> {
     let active = record.active.into_iter().map(|[first, last]| Span { first, last }).collect::<Vec<_>>();
@@ -355,24 +316,20 @@ fn parse_move(fighter_name: &str, record: MoveRecord) -> Result<MoveData, String
     })
 }
 
-#[cfg(not(feature = "reader"))]
 /// Validate and initialize the embedded roster before installing live hooks.
 pub fn initialize() -> Result<(), &'static str> {
     try_all().map(|_| ())
 }
 
-#[cfg(not(feature = "reader"))]
 fn try_all() -> Result<&'static [FighterData], &'static str> {
     FIGHTERS.get_or_init(load_fighters).as_deref().map_err(String::as_str)
 }
 
-#[cfg(not(feature = "reader"))]
 /// All fighter records, independent of player/opponent role.
 pub fn all() -> &'static [FighterData] {
     try_all().unwrap_or_else(|error| panic!("invalid embedded fighter data: {error}"))
 }
 
-#[cfg(not(feature = "reader"))]
 /// Exact native fighter-kind lookup. Unknown kinds never borrow another row.
 pub fn fighter(kind: i32) -> Option<&'static FighterData> {
     let fighters = all();
@@ -382,7 +339,6 @@ pub fn fighter(kind: i32) -> Option<&'static FighterData> {
         .map(|index| &fighters[index])
 }
 
-#[cfg(not(feature = "reader"))]
 /// Prepare the compact native-kind grab lookup once before live callbacks.
 pub fn prepare_grab_references() -> Result<(), &'static str> {
     let fighters = try_all()?;
@@ -402,7 +358,6 @@ pub(crate) fn standing_grab_startup(kind: i32) -> Option<f32> {
     ordinary_grab(kind, CATCH).map(|grab| f32::from(grab.first))
 }
 
-#[cfg(not(feature = "reader"))]
 /// Exact standing, dash, or pivot grab facts for any fighter-data row.
 pub fn ordinary_grab(kind: i32, status: i32) -> Option<GrabReference> {
     let slot = GRAB_STATUSES.iter().position(|&known| known == status)?;
@@ -415,7 +370,6 @@ pub fn ordinary_grab(kind: i32, status: i32) -> Option<GrabReference> {
     ordinary_grab_uncached(kind, status)
 }
 
-#[cfg(not(feature = "reader"))]
 /// Reads and validates ordinary-grab data before the shared cache exists.
 fn ordinary_grab_uncached(kind: i32, status: i32) -> Option<GrabReference> {
     let move_name = match status {
@@ -460,7 +414,7 @@ fn unique<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
     matches.next().is_none().then_some(first)
 }
 
-#[cfg(all(test, not(feature = "reader")))]
+#[cfg(test)]
 #[path = "../../tests/unit/fighter_data_grab_reference_cache.rs"]
 mod grab_reference_cache_tests;
 

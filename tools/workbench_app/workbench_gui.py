@@ -20,7 +20,7 @@ import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 
 import sequence_sources as sources
 from workbench import DEFAULT_FILE, HELPERS, version
@@ -46,6 +46,18 @@ def track_gui_activity(last_activity):
     last_activity[0] = time.monotonic()
 
 
+# Original 1-based stage-select album order, not the game's native ID order.
+STAGE_ORDER = (
+    0, 2, 3, 5, 8, 11, 14, 17, 20, 23,
+    26, 29, 32, 35, 38, 41, 62, 47, 44, 50, 53, 56, 59, 68, 65, 80, 71, 77, 74,
+    83, 134, 125, 104, 92, 122, 128, 86, 110, 89, 107, 137, 101, 131, 95, 116, 119, 98, 113,
+    140, 143, 146, 149, 152, 155, 158,
+    161, 164, 167, 170, 173, 218, 176, 179, 224, 215, 182, 185, 188, 221, 200, 203, 206, 209,
+    227, 230, 233, 236, 239, 242, 245, 278, 248, 251, 254, 257, 260, 263, 266, 269, 272, 275,
+    191, 197, 281, 212, 287, 284, 290, 293, 305, 302, 296, 299,
+)
+
+
 def battle_asset_catalog(ui_root, project_root):
     assets = ui_root / 'workbench_ui' / 'smash-ultimate-assets'
     from workbench_battle import vocabulary
@@ -54,20 +66,31 @@ def battle_asset_catalog(ui_root, project_root):
         stem = name.lower().replace(' ', '_')
         if stem in ('ice_climbers_popo', 'ice_climbers_nana'):
             stem = 'ice_climbers'
-        path = assets / 'portraits' / 'full' / (stem + '.png')
-        if path.is_file() and path.resolve().is_relative_to(assets.resolve()):
-            fighters.append({'kind': kind, 'name': name, 'path': path.relative_to(assets).as_posix()})
-    stages = [{'name': re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', path.stem.removesuffix('IconSSBU')),
-               'path': path.relative_to(assets).as_posix()}
-              for path in sorted((assets / 'stages').glob('*.png'))
-              if path.resolve().is_relative_to(assets.resolve())]
+        for size in ('full', 'small'):
+            path = assets / 'portraits' / size / (stem.removesuffix('_fighter') + '.png')
+            if path.is_file() and path.resolve().is_relative_to(assets.resolve()):
+                fighters.append({'kind': kind, 'name': name, 'path': path.relative_to(assets).as_posix()})
+                break
+    stages = []
+    for path in sorted((assets / 'stages').glob('*')):
+        if not path.is_file() or not path.resolve().is_relative_to(assets.resolve()):
+            continue
+        numbered = re.fullmatch(r'(\d+) - [A-Za-z0-9_-]+\.jpg', path.name)
+        if numbered and 1 <= int(numbered[1]) <= len(STAGE_ORDER):
+            stage_id = STAGE_ORDER[int(numbered[1]) - 1]
+            stages.append({'id': stage_id, 'name': path.stem, 'path': 'stages/' + path.name})
+        elif re.fullmatch(r'[A-Za-z0-9_-]+\.png', path.name):
+            name = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', path.stem.removesuffix('IconSSBU'))
+            stages.append({'name': name, 'path': 'stages/' + path.name})
+    stages.sort(key=lambda item: int(item['name'].split(' - ')[0]) if 'id' in item else 0)
     return {'fighters': fighters, 'stages': stages}
 
 
 def battle_asset_file(ui_root, route):
     prefix = '/ui/smash-ultimate-assets/'
-    relative = route.removeprefix(prefix)
-    if not route.startswith(prefix) or not re.fullmatch(r'(?:portraits/full|stages)/[A-Za-z0-9_-]+\.png', relative):
+    relative = unquote(route.removeprefix(prefix))
+    if not route.startswith(prefix) or not re.fullmatch(
+            r'(?:portraits/(?:full|small)|stages)/[A-Za-z0-9_-]+\.png|stages/\d+ - [A-Za-z0-9_-]+\.jpg', relative):
         raise ValueError('Unknown battle asset')
     root = (ui_root / 'workbench_ui' / 'smash-ultimate-assets').resolve()
     path = (root / relative).resolve()
@@ -185,7 +208,8 @@ def launch(app):
                 self.respond(200, battle_asset_catalog(ui_root, workbench.PROJECT_ROOT))
             elif route.path.startswith('/ui/smash-ultimate-assets/'):
                 try:
-                    self.respond(200, battle_asset_file(ui_root, route.path).read_bytes(), 'image/png')
+                    image = battle_asset_file(ui_root, route.path).read_bytes()
+                    self.respond(200, image, 'image/jpeg' if image.startswith(b'\xff\xd8\xff') else 'image/png')
                 except (ValueError, OSError):
                     self.respond(404, {'error': 'Battle asset unavailable'})
             elif route.path.startswith('/ui/battle_assets/'):

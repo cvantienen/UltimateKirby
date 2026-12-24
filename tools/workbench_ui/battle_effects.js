@@ -12,6 +12,12 @@ const BattleEffects = (() => {
         paint("path", {d: `M ${px - 22} ${py + 13} h ${44 * shield}`, stroke: color, "stroke-width": 4,
           "data-cue": "shield-health"});
       }
+      if (finite(f.frame) && f.frame >= 0 && f.frame < 10 && /landing|jump squat|dash/i.test(f.status_name || "")) {
+        const t = f.frame / 10;
+        for (const side of [-1, 1])
+          paint("ellipse", {cx:px+side*height*(0.12+t*0.42), cy:py-height*t*0.07,
+            rx:height*(0.06+t*0.11), ry:height*(0.04+t*0.05), fill:"#e5efff", opacity:0.55*(1-t)});
+      }
       let damageTime = null;
       let newer = row, current = f;
       let offset = sampleOffset;

@@ -27,6 +27,50 @@ fn warmup_transition_and_repeated_callbacks_never_duplicate_ticks() {
 }
 
 #[test]
+fn repeated_unknown_scene_counts_once_and_does_not_invent_results() {
+    ACTIVE.set(None);
+    for _ in 0..60 { observe(None, true); }
+    assert_eq!(FAILURES.get(), 0);
+    ACTIVE.set(Some(true));
+    TICK.set(Some(2));
+    observe(Some(2), true);
+    ACTIVE.set(None);
+    for _ in 0..60 { observe(Some(2), false); }
+    assert_eq!(FAILURES.get(), 1);
+    assert_eq!(packet_fence(), None);
+    assert!(ENDS.take().is_empty());
+}
+
+#[test]
+fn missed_intermission_cannot_join_distinct_stages() {
+    TICK.set(Some(3));
+    observe(Some(3), true);
+    let first = packet_fence().unwrap().0;
+    crate::native::STAGE.set(2);
+    TICK.set(Some(4));
+    observe(Some(4), false);
+    let second = packet_fence().unwrap().0;
+    assert_ne!(first, second);
+    assert_eq!(ENDS.take(), [(1, first, None)]);
+    assert_eq!(FRAMES.take(), [(1, first, 1, 3), (1, second, 1, 4)]);
+}
+
+#[test]
+fn a_stale_tick_cannot_end_the_previous_battle() {
+    TICK.set(Some(3));
+    observe(Some(3), true);
+    let first = packet_fence().unwrap().0;
+    crate::native::STAGE.set(2);
+    TICK.set(Some(5));
+    observe(Some(4), false);
+    assert!(ENDS.take().is_empty());
+    assert_eq!(packet_fence(), None);
+    crate::native::STAGE.set(1);
+    observe(Some(5), true);
+    assert_eq!(packet_fence().unwrap().0, first);
+}
+
+#[test]
 fn a_crossed_tick_is_not_committed_or_enriched() {
     TICK.set(Some(4));
     crate::CHANGE_TICK.set(true);

@@ -32,10 +32,10 @@ pub use reader::latest;
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
 
-pub(crate) fn supported_spacing_version() -> bool {
+pub(crate) fn verified_layout() -> bool {
     frame_clock::counter().is_some()
 }
-pub(crate) use kirby_assist_core::shared::native_input::controller_index;
+pub(crate) use game_reader_api::input::controller_index;
 #[cfg(not(test))]
 pub(crate) use objects::remember_attack;
 
@@ -82,7 +82,7 @@ pub(crate) fn init_collision_readers() {
     items::init();
 }
 
-/// Scene-presence status is acquisition, not an assistance snapshot lookup.
+/// Scene-presence status is acquisition, not a leased snapshot lookup.
 pub(crate) unsafe fn scene_status(object: *mut Object) -> i32 {
     native::status_kind(object)
 }

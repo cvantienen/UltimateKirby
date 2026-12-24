@@ -1,16 +1,16 @@
-//! Bounded baseline snapshots and sampling accounting, independent of assistance.
+//! Bounded baseline snapshots and sampling accounting, independent of subscribers.
 use std::time::Instant;
 
 pub(crate) fn target_vulnerability(whole: i32, total: u64) -> Option<bool> {
     ((0..=3).contains(&whole) && total <= 3).then_some(whole == 0 && total == 0)
 }
 
-pub use kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY as CAPACITY;
+pub use game_reader_api::FIGHTER_CAPACITY as CAPACITY;
 pub(super) const ATTACK_CAPACITY: i32 = 8;
 /// CONTROL_PAD_BUTTON_ATTACK through SPECIAL_RAW2, excluding TERM.
 pub(super) const BUTTON_COUNT: i32 = 0x12;
 pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
-pub use kirby_assist_core::shared::observations::observation::SNAPSHOT_LIFETIME as FRESHNESS;
+pub use game_reader_api::SNAPSHOT_LIFETIME as FRESHNESS;
 
 #[path = "fields.rs"]
 pub mod fields;
@@ -22,7 +22,7 @@ pub const TERM_COUNT: usize = 0xa7;
 pub type TransitionWords = [u64; TERM_COUNT.div_ceil(64)];
 
 pub const OBSERVED_TRANSITIONS: [i32; 16] = {
-    use kirby_assist_core::fighters::native_states::transition_terms as t;
+    use game_reader_api::fighters::native_states::transition_terms as t;
     [t::PASSIVE, t::PASSIVE_FB, t::PASSIVE_WALL, t::PASSIVE_CEIL,
      t::CONT_ESCAPE_AIR, t::CONT_ESCAPE, t::CONT_GUARD_ON, t::CONT_CATCH,
      t::CONT_JUMP_SQUAT, t::CONT_JUMP_SQUAT_BUTTON, t::CONT_SPECIAL_HI,
@@ -55,7 +55,7 @@ pub struct SurfaceContact {
     pub material: u64,
 }
 
-pub use kirby_assist_core::shared::observations::projectiles::ObjectInformation as ObjectSample;
+pub use game_reader_api::objects::ObjectInformation as ObjectSample;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BattleContext {
@@ -170,13 +170,13 @@ pub struct FighterSample {
 }
 
 pub(crate) fn is_lifecycle_status(value: i32) -> bool {
-    use kirby_assist_core::fighters::native_states::status;
+    use game_reader_api::fighters::native_states::status;
     matches!(value, status::DEAD | status::REBIRTH | status::STANDBY)
         || (status::ENTRY..=status::LOSE).contains(&value)
 }
 
 pub(super) fn recordable_situation(value: i32) -> bool {
-    use kirby_assist_core::fighters::native_states::situation;
+    use game_reader_api::fighters::native_states::situation;
     matches!(value, situation::GROUND | situation::CLIFF | situation::AIR
         | situation::WATER | situation::RESTRAINT | situation::LADDER)
 }
@@ -189,7 +189,7 @@ impl FighterSample {
     }
 
     pub(crate) fn has_combat_state(&self) -> bool {
-        use kirby_assist_core::fighters::native_states::situation;
+        use game_reader_api::fighters::native_states::situation;
         self.status >= 0
             && matches!(self.situation, situation::GROUND | situation::CLIFF | situation::AIR)
             && !is_lifecycle_status(self.status)
@@ -207,7 +207,7 @@ impl FighterSample {
             kind,
             status,
             previous_status: status,
-            situation: kirby_assist_core::fighters::native_states::situation::UNAVAILABLE,
+            situation: game_reader_api::fighters::native_states::situation::UNAVAILABLE,
             team: 0,
             motion: 0,
             frame: 0.,
@@ -243,7 +243,7 @@ impl FighterSample {
 #[derive(Clone, Copy, Default)]
 pub struct MatchContext {
     pub unresolved_entries: u64,
-    pub entries: [kirby_assist_core::shared::observations::battle_objects::RosterEntry; 8],
+    pub entries: [game_reader_api::objects::RosterEntry; 8],
     pub training: bool,
     #[cfg(not(test))]
     pub mode: Option<super::scene::ModeObservation>,
@@ -280,6 +280,7 @@ impl MatchSample {
     }
 
     /// An unspecified target is unambiguous only in a duel.
+    #[cfg(test)]
     pub(crate) fn opponent_sample(&self, target: Option<u32>) -> Option<&FighterSample> {
         let id = target.or_else(|| self.duel_opponent_id())?;
         let unique = |actor| self.roster_ids.iter().filter(|&&entry| entry == Some(actor)).count() == 1;
@@ -289,6 +290,7 @@ impl MatchSample {
         self.fighter_ref(id, self.captured)
     }
 
+    #[cfg(test)]
     pub(crate) fn duel_opponent_id(&self) -> Option<u32> {
         if self.context.unresolved_entries != 0 { return None; }
         let mut ids = self.roster_ids.iter().flatten().copied();
@@ -307,16 +309,16 @@ impl MatchSample {
         Some(opponent)
     }
 
-    pub fn identity(&self) -> kirby_assist_core::shared::observations::observation::SnapshotId {
-        kirby_assist_core::shared::observations::observation::SnapshotId {
+    pub fn identity(&self) -> game_reader_api::SnapshotId {
+        game_reader_api::SnapshotId {
             generation: self.generation,
             update: self.update,
             local: self.local,
         }
     }
 
-    pub fn stamp(&self) -> kirby_assist_core::shared::observations::observation::SnapshotStamp {
-        kirby_assist_core::shared::observations::observation::SnapshotStamp {
+    pub fn stamp(&self) -> game_reader_api::SnapshotStamp {
+        game_reader_api::SnapshotStamp {
             id: self.identity(),
             captured: self.captured,
         }
@@ -331,6 +333,7 @@ impl MatchSample {
 
     /// Candidates with usable combat state. The full roster still supplies
     /// lifecycle identities for resets and independent battle recording.
+    #[cfg(test)]
     pub(crate) fn combat_roster(&self, now: Instant) -> Option<[Option<u32>; CAPACITY]> {
         let mut roster = self.roster(now)?;
         if !roster.contains(&Some(self.local)) { return None; }
@@ -340,39 +343,6 @@ impl MatchSample {
             });
         }
         Some(roster)
-    }
-
-    /// Use the original grab target. An untargeted grab needs an unambiguous duel.
-    pub(crate) fn opponent_clock(
-        &self,
-        target: Option<u32>,
-    ) -> Option<kirby_assist_core::shared::observations::gameplay::Opponent> {
-        use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
-
-        let enemy = self.opponent_sample(target)?;
-        let local = self.fighter_ref(self.local, self.captured)?;
-        if local.stopped
-            || !local.stable_combat_pose()
-            || !enemy.stable_combat_pose()
-            || local.team == u64::MAX
-            || enemy.team == u64::MAX
-            || local.team == enemy.team
-            || enemy.stopped
-            || !kirby_assist_core::shared::timing::clock_known(enemy.motion, enemy.frame, enemy.rate)
-        {
-            return None;
-        }
-        Some(Opponent {
-            id: enemy.id,
-            status: enemy.status,
-            motion: Some(MotionTiming {
-                kind: enemy.motion,
-                frame: enemy.frame,
-                rate: enemy.rate,
-                remaining: None,
-            }),
-            ..Opponent::default()
-        })
     }
 
     pub fn fighter(&self, id: u32, now: Instant) -> Option<FighterSample> {
@@ -412,7 +382,7 @@ pub struct StatusFacts {
 impl FighterSample {
     /// Interpret copied kind/status values without reading or changing native state.
     pub fn status_facts(&self) -> StatusFacts {
-        use kirby_assist_core::fighters::native_states::{self, status};
+        use game_reader_api::fighters::native_states::{self, status};
 
         let current = self.status;
         let up_special = native_states::up_special_status(self.kind, current);

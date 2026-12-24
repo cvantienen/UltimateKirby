@@ -44,23 +44,33 @@ pub(super) fn refresh_selected_fighter(index: i32) {
                 .is_some_and(|m| m.preview_slot().is_some()),
         )
     };
+    let flags = derive_automatic_flags(&base, &policy);
+    let observe_hit = kirby_followups::fair_hit_window(
+        policy.automatic_suspended,
+        kirby_followups::is_kirby(base.kind),
+        policy.analysis_settings.get(kirby_assist_core::config::fighter::FAIR_FOLLOWUP) == 1.,
+        base.status,
+        base.motion,
+    );
     let request = api::Request {
         generation: base.generation,
         update: base.update,
         local: base.local,
         index,
-        config,
+        config: api::CaptureOptions::from(&config),
+        flags,
+        observe_hit,
         needs,
         policy,
         tracked,
         preview,
     };
-    let result: Option<api::Response> = game::call(api::COLLECT, &request);
+    let result = game::snapshot(request);
     let Some(response) = result.filter(|_| game::complete()) else {
         game::invalidate();
         if let Ok(mut state) = STATE.try_lock() {
             if publication.accepts_at(&state, sequence) {
-                state.cancel();
+                state.interrupt_report();
             }
         }
         return;
@@ -71,10 +81,10 @@ pub(super) fn refresh_selected_fighter(index: i32) {
         object_id: base.local,
         fighter_kind: base.kind,
         policy,
-        flags: response.flags,
+        flags,
         own: response.own,
         tech_obs: response.tech_obs,
-        known_statuses: response.known_statuses,
+        known_statuses: base.statuses(),
         grab_clock_opponent: response.grab_clock_opponent,
         guard_clock: response.guard_clock,
         provenance: decisions::SnapshotProvenance {

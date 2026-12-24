@@ -414,7 +414,7 @@ fn automatic_down_tilt_rejects_rear_and_high_recovery_targets() {
     for position in [[-5., 0.], [5., 6.]] {
         let target = Opponent { position, status: status::ATTACK_LW3, velocity: [0.; 2],
             actionable_in: Some(40.), ..enemy() };
-        assert!(attack_contact(Some(sample_bounds), config(), context(), target, [0., -1.]).is_none());
+        assert!(attack_contact(&with_coverage(), config(), context(), target, [0., -1.]).is_none());
     }
 }
 
@@ -519,4 +519,31 @@ fn held_spacing_walks_until_pressure_or_a_vulnerable_target_takes_over() {
     let attack = poll(6, c, Some(close), -1.);
     assert!(attack.attack);
     assert_eq!(attack.controller.stick, Some([0.; 2]));
+}
+
+#[test]
+fn measured_tilt_requires_same_fighter_session_move_facing_scale_and_target_depth() {
+    let mut spacing = Spacing::new();
+    let kind = fighter_kinds::LUCINA;
+    let data = crate::fighters::fighter_data::named_move(kind, "Down Tilt").unwrap();
+    let strike = Strike { slot: 0, motion: data.motions[0], frame: data.active[0].first, facing: 1., scale: 1.,
+        situation: situation::GROUND, mask: situation::ATTACK_GROUND_MASK, start: [18., 3., 0.],
+        end: [18., 3., 0.], radius: 2. };
+    let target = Opponent { velocity: [0.; 2], ..enemy() };
+    let own = GameplayContext { grab_scale: Some(1.), spacing_body: Some((target.id, 0., 0., [1., 5., 1.])), ..context() };
+    let cfg = Config { poke: 2, ..config() };
+    let hits = |s: &Spacing, c, cfg| attack_contact(s, cfg, c, target, [0., -1.]).is_some();
+    assert!(!hits(&spacing, own, cfg));
+    let mut volumes = [None; 8];
+    volumes[0] = Some(Strike { start: [50.; 3], end: [50.; 3], ..strike });
+    volumes[1] = Some(Strike { slot: 1, ..strike });
+    spacing.observe(5, 0, kind, &volumes);
+    spacing.reset();
+    assert!(hits(&spacing, own, cfg));
+    assert!(!hits(&spacing, GameplayContext { facing: -1., ..own }, cfg));
+    assert!(!hits(&spacing, GameplayContext { grab_scale: Some(2.), ..own }, cfg));
+    assert!(!hits(&spacing, GameplayContext { spacing_body: Some((target.id, 0., 10., [1., 5., 1.])), ..own }, cfg));
+    assert!(!hits(&spacing, own, Config { poke: 1, ..cfg }));
+    spacing.observe(6, 0, kind, &[None; 8]);
+    assert!(!hits(&spacing, own, cfg));
 }

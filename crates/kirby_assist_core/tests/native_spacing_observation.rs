@@ -176,7 +176,7 @@ fn ledge_observer_skips_nonfinite_candidates_instead_of_hiding_valid_target() {
                 &source_reads(),
                 own.object(),
                 1,
-                kirby_assist_core::config::settings::AssistSettings::default(),
+                Default::default(), None, false,
             )
         };
         assert_eq!(target.map(|target| target.id), Some(3));
@@ -392,7 +392,7 @@ fn ledge_selection_uses_the_current_pass_roster_after_session_roster_changes() {
     let target = unsafe {
         observations::nearest_ledge_opponent(
             &reads, own.object(), 1,
-            kirby_assist_core::config::settings::AssistSettings::default(),
+            Default::default(), None, false,
         )
     };
     assert_eq!(target.map(|t| t.id), Some(2));

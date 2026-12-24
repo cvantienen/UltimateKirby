@@ -1,7 +1,7 @@
 //! Fighter article slots explicitly named by skyline-smash d2ca90d lua_const.
 //! Exclude reserved selectors, including Kirby's copy-dependent slots 0..24.
 use super::{native, objects::accessor, sampling::MatchSample};
-use kirby_assist_core::fighters::fighter_kinds::*;
+use game_reader_api::fighters::fighter_kinds::*;
 
 fn selectors(kind: i32) -> std::ops::Range<i32> {
     match kind {

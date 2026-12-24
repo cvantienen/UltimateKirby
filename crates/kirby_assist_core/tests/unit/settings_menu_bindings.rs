@@ -36,7 +36,7 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
 }
 
 #[test]
-fn retired_counter_bindings_preserve_physical_buttons_for_every_fighter() {
+fn only_lucinas_counter_hold_reserves_y_and_toggle_stays_retired() {
     use crate::config::button_bindings::Builtin;
     for profile in FighterProfiles::default().all_profiles() {
         let presets = &profile.menu_options;
@@ -47,6 +47,17 @@ fn retired_counter_bindings_preserve_physical_buttons_for_every_fighter() {
             menu.load_saved_recipes(presets, &saved, profile.fighter_kind);
             let slot = PresetSlot::Y;
             let selected = menu.choices[slot as usize];
+            if profile.name == "lucina" && helper == Builtin::Counter {
+                assert_eq!(menu.choice_builtin(presets, slot, selected), Some(helper));
+                menu.menu_hidden = true;
+                menu.input(0, presets);
+                assert_ne!(menu.input(MAPPER_Y, presets) & MAPPER_Y, 0);
+                assert!(menu.counter_held());
+                assert_eq!(menu.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
+                menu.input(0, presets);
+                assert!(!menu.counter_held());
+                continue;
+            }
             assert_eq!(menu.choice_builtin(presets, slot, selected), Some(Builtin::Normal), "{}", profile.name);
             assert!(menu.visible_choice_labels(presets, slot).iter().all(|&(i, _)|
                 menu.choice_builtin(presets, slot, i).is_none_or(Builtin::active)));

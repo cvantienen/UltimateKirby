@@ -297,6 +297,7 @@ pub struct MenuSelection {
     ledge_assist_sources: u32,
     turbo_sources: u32,
     trump_sources: u32,
+    counter_sources: u32,
     l_swap_sources: u32,
     /// False selects ledge trap; true selects spacing for the physical L hold.
     l_spacing_selected: bool,

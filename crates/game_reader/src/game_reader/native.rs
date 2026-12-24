@@ -45,6 +45,7 @@ pub fn object_pointer_aligned(object: *const Object) -> bool {
 /// Byte offset of the battle-object ID in the pinned native layout.
 pub const BATTLE_OBJECT_ID_OFFSET_BYTES: usize = 8;
 /// Index of the most recently recorded previous status.
+#[cfg(test)]
 pub const LATEST_PREVIOUS_STATUS_HISTORY_INDEX: u32 = 0;
 // Aggregate main, gravity, and damage knockback energy in sum-speed queries.
 /// Native reserve selector that aggregates all kinetic energy sources.
@@ -111,8 +112,8 @@ pub struct AttackGeometry {
     pub y2: f32,
     /// Optional second endpoint's local Z coordinate.
     pub z2: f32,
-    /// Second padding word in the pinned native structure.
-    pub padding2: u32,
+    /// Copy-owned shape, populated from the guarded tail, never native padding.
+    pub shape: u32,
     /// Native attack power value.
     pub power: f32,
     /// Native hitbox radius/size.
@@ -194,11 +195,12 @@ pub fn attack_capabilities(data: &AttackGeometry) -> Option<(bool, bool)> {
 pub unsafe fn copy_attack_geometry_prefix(data: *const AttackGeometry) -> AttackGeometry {
     let mut copied: AttackGeometry = std::mem::zeroed();
     // smash-rs src/app/modules/attack.rs and src/app/consts/collision.rs.
-    // Skip native padding at 0x56. Keep the policy-facing mask widened to u16.
+    // Skip native padding at 0x56. Keep the consumer-facing mask widened to u16.
     let src = data.cast::<u8>();
     let dst = (&mut copied as *mut AttackGeometry).cast::<u8>();
     std::ptr::copy_nonoverlapping(src, dst, 0x56);
     std::ptr::copy_nonoverlapping(src.add(0x58), dst.add(0x58), 10);
+    copied.shape = u32::MAX;
     copied.target_lr = u16::from(src.add(0x53).read());
     copied.situation = u16::from(src.add(0x52).read());
     copied
@@ -347,7 +349,7 @@ extern "C" {
     #[link_name = "\u{1}_ZN3app8lua_bind35LinkModule__get_node_object_id_implEPNS_26BattleObjectModuleAccessorEi"]
     /// Reads the linked object's ID from a native capture link.
     pub fn link_node_object_id(module_accessor: *mut Object, link_kind: i32) -> u64;
-    // Identity, state, and timers used to decide whether assistance applies.
+    // Identity, state, and timers.
     #[link_name = "\u{1}_ZN3app8lua_bind36ControlModule__get_clatter_time_implEPNS_26BattleObjectModuleAccessorEi"]
     /// Reads the native clatter timer for a specified clatter kind.
     pub fn clatter_time(module_accessor: *mut Object, clatter_kind: i32) -> f32;
@@ -921,7 +923,7 @@ mod geometry_copy_tests {
     use super::*;
 
     #[test]
-    fn kirby_raw_mask_is_recordable_without_authorizing_assistance() {
+    fn raw_mask_variant_does_not_imply_fighter_target() {
         let mut copied: AttackGeometry = unsafe { std::mem::zeroed() };
         copied.target_category = 0x3f;
         copied.situation = 3;
@@ -931,9 +933,11 @@ mod geometry_copy_tests {
         assert!(copied.recording_mask_variant());
         assert!(!copied.valid_masks());
         assert_eq!(attack_capabilities(&copied), None);
-        copied.target_lr = 2;
+        copied.shape = u32::MAX;
+    copied.target_lr = 2;
         assert!(!copied.recording_mask_variant());
-        copied.target_lr = 0;
+        copied.shape = u32::MAX;
+    copied.target_lr = 0;
         copied.target_part = 0xffff;
         assert!(!copied.recording_mask_variant());
         copied.target_part = 0x1f;

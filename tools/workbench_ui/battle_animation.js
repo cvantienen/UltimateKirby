@@ -43,10 +43,10 @@ const BattleAnimation = (() => {
     const cadence = art.animation.cadence;
     const phase = Math.sin(motionFrame * cadence);
 
-    const air = /jump|fall|fly/i.test(state) || f.situation === 1;
+    const air = f.situation === 2 || (f.situation == null && /jump|fall|fly/i.test(state));
     const guard = /guard|shield/i.test(state);
     const hit = /damage|hitstun/i.test(state) || (Number.isFinite(f.reaction) && f.reaction > 0);
-    const ledge = /(?:cliff|ledge) (?:wait|catch)/i.test(state);
+    const ledge = f.situation === 1 || /(?:cliff|ledge) (?:wait|catch)/i.test(state);
     const attack = !ledge && !hit && !guard && (!!move || /attack|special|catch|throw/i.test(state) || f.battle?.active_attacks > 0);
     const run = !attack && !hit && !air && /run|dash|walk/i.test(state);
     const crouch = /squat|crouch|landing/i.test(state);
@@ -57,18 +57,22 @@ const BattleAnimation = (() => {
     // Favor recorded contact windows. Otherwise ease into a short strike and longer recovery.
     const t = Math.min(1, progress < 0.32 ? progress / 0.32 : (1-progress) / 0.68);
     const swing = f.battle?.active_attacks > 0 ? 1 : t*t*(3-2*t);
+    const landing = /landing/i.test(state) ? Math.max(0, 1-motionFrame/8) : 0;
+    const getup = /down stand|passive/i.test(state) ? 1-progress : 0;
+    const tumble = air && /damage fly roll|tumble/i.test(state);
+    const grab = /catch|throw/i.test(state) && !ledge;
     const vertical = Number.isFinite(f.vy) ? Math.tanh(f.vy/2) : 0;
     const stride = stopped ? 0 : run ? phase * Math.min(12, 4 + speed * 2) : air ? 5 + 3*vertical : 0;
     const lift = run && !stopped ? Math.cos(motionFrame * cadence) * 6 : air ? 3 + 2*vertical : 0;
     const tilt = /(?:attack|special)(?:[ _]*air)?[ _]*hi/i.test(motion) ? -2.6 :
       /(?:attack|special)(?:[ _]*air)?[ _]*lw/i.test(motion) ? -0.4 :
       /attack[ _]air[ _]b/i.test(motion) ? 1.3 : -1.5;
-    return {stride, lift, arm: ledge ? -2.8 : hit ? -2 : dodge ? -1.9 : attack ? tilt * swing - 0.25 : guard ? -0.8 : air ? -0.7 : art.model.stance -stride / 14,
+    return {stride, lift, arm: ledge ? -2.8 : grab ? -1.1 - swing : hit ? -2 : dodge ? -1.9 : attack ? tilt * swing - 0.25 : guard ? -0.8 : air ? -0.7 : art.model.stance -stride / 14,
       lean: hit ? -0.45 : dodge ? -0.65 * Math.sin(progress * Math.PI * 2) : attack ? swing * (tilt > 0 ? -0.22 : 0.22) : air ? -0.14*vertical : run ? Math.min(0.32, speed * 0.06 + art.model.lean) : art.model.lean,
-      sx: guard ? 1.08 : crouch ? 1.12 : air ? 0.94 : 1 + Math.abs(stride) * 0.004,
-      sy: crouch ? 0.68 : guard ? 0.84 : air ? 1.03 + Math.min(0.12, Math.abs(Number.isFinite(f.vy) ? f.vy : 0) * 0.02) : 1 - Math.abs(stride) * 0.004,
+      sx: landing ? 1 + landing*0.22 : guard ? 1.08 : crouch ? 1.12 : air ? 0.94 : 1 + Math.abs(stride) * 0.004,
+      sy: /landing/i.test(state) ? 1-landing*0.36 : crouch ? 0.68 : guard ? 0.84 : air ? 1.03 + Math.min(0.12, Math.abs(Number.isFinite(f.vy) ? f.vy : 0) * 0.02) : 1 - Math.abs(stride) * 0.004,
       bob: ledge ? 25 : stopped ? 0 : run ? -Math.abs(phase) * 1.6 : !attack && !hit && !guard ? Math.sin(motionFrame * 0.09) * 0.6 : 0,
-      alpha: dodge ? 0.5 : 1, rotation:spin ? progress*Math.PI*2 : 0, attack, swing};
+      alpha: dodge ? 0.5 : 1, rotation: tumble ? motionFrame*0.19 : getup ? -1.35*getup : spin ? progress*Math.PI*2 : 0, attack, swing};
   }
   function visualFighter(before, after, amount, frame) {
     const result = interpolateFighter(before,after,amount);

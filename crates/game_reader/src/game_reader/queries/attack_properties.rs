@@ -17,9 +17,10 @@ pub(super) unsafe fn copy(pointer: *const super::native::AttackGeometry) -> Opti
     copy_fields(pointer.cast())
 }
 
-// Keep recording and live policy offsets in one place. The copy owns these
+// Keep recording and live observation offsets in one place. The copy owns these
 // bytes, including the presence flag, even after the native lease expires.
 pub(super) fn apply(geometry: &mut super::native::AttackGeometry, data: &[u8; END]) {
+    geometry.shape = u32::from(data[0x73]);
     geometry.no_scale = data[0x63];
     geometry.shield = data[0x64];
     geometry.reflectable = data[0x65];
@@ -136,6 +137,7 @@ mod tests {
         assert_eq!(data[0x6f], 0);
         let mut geometry: super::super::native::AttackGeometry = unsafe { std::mem::zeroed() };
         apply(&mut geometry, &data);
+        assert_eq!(geometry.shape, 2);
         assert_eq!((geometry.properties_known, geometry.reflectable, geometry.absorbable), (1, 1, 0));
         assert_eq!((geometry.no_scale, geometry.shield, geometry.catch_only), (0, 0, 0));
         super::super::clear();

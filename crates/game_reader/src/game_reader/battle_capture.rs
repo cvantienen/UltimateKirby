@@ -8,6 +8,8 @@ struct Capture {
     session: u64,
     generation: u64,
     accepted: Option<u32>,
+    scene: Option<(i32, bool)>,
+    phase_missing: bool,
     update: u64,
     objects: Vec<ObjectSample>,
     #[cfg(not(test))]
@@ -35,6 +37,8 @@ impl Capture {
         recorder::clear_packets();
         self.generation = 0;
         self.accepted = None;
+        self.scene = None;
+        self.phase_missing = false;
         self.update = 0;
     }
 }
@@ -48,8 +52,22 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
             capture.reset();
             capture.session = session;
         }
-        match observations::battle_phase() {
-            Some(BattlePhase::Playing) => (),
+        #[cfg(not(test))]
+        let mode = super::scene::current();
+        let phase = observations::battle_phase();
+        #[cfg(not(test))]
+        if from_mapper || reader.tick.is_some() && reader.tick != capture.accepted {
+            let code = match &phase {
+                None => 0,
+                Some(BattlePhase::Idle) => 1,
+                Some(BattlePhase::Playing) => 2,
+                Some(BattlePhase::Results) => 3,
+            };
+            let training = super::native::is_training_mode();
+            super::screens::observe(session, code, training, mode);
+        }
+        match phase {
+            Some(BattlePhase::Playing) => capture.phase_missing = false,
             Some(phase) => {
                 if capture.generation != 0 {
                     if capture.update != 0 {
@@ -65,8 +83,13 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
             }
             None => {
                 FENCE.set(None);
-                Reader::clear();
-                transport::read_failures(1);
+                if !capture.phase_missing {
+                    capture.phase_missing = true;
+                    Reader::clear();
+                    super::objects::clear();
+                    recorder::clear_packets();
+                    if capture.update != 0 { transport::read_failures(1); }
+                }
                 return;
             }
         }
@@ -90,6 +113,24 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
 
 unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut Reader, tick: u32) -> bool {
     let Some(frame) = reader.read(None) else { return false };
+    if packet_fence() != Some((capture.generation, capture.session))
+        || counter() != Some(tick) || !scene_matches(&frame)
+        || frame.stage_id.is_some_and(|id| super::native::stage_id() != id)
+    {
+        return false;
+    }
+    // A loading screen can pass without a single mapper or command callback.
+    // Never attach the previous battle's inputs or objects to a new stage.
+    if let Some(stage) = frame.stage_id {
+        let scene = (stage, frame.context.training);
+        if capture.scene.is_some_and(|previous| previous != scene) {
+            if capture.update != 0 { recorder::ended(capture.session, capture.generation, None); }
+            capture.reset();
+            capture.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+            FENCE.set(Some((capture.generation, capture.session)));
+        }
+        capture.scene = Some(scene);
+    }
     let mut sample = MatchSample { generation: capture.generation, update: capture.update + 1, ..frame };
     // Index items before sampling their properties so short-lived items appear
     // in the very observation that discovered them.

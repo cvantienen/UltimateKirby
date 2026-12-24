@@ -27,6 +27,10 @@ fn is_single_jump_tape(s: &Sequence) -> bool {
 }
 
 impl MenuSelection {
+    pub fn counter_held(&self) -> bool {
+        !self.menu_navigation() && self.binding_physical & MAPPER_MENU == 0
+            && self.binding_physical & self.counter_sources & !self.pad_quarantine != 0
+    }
     pub fn ledge_trump_held(&self) -> bool {
         self.physical_hold_active(self.trump_sources)
     }
@@ -178,6 +182,7 @@ impl MenuSelection {
         self.ledge_assist_sources = 0;
         self.turbo_sources = 0;
         self.trump_sources = 0;
+        self.counter_sources = 0;
         self.l_swap_sources = 0;
         self.binding_sources = 0;
         self.recipe_sources = 0;
@@ -197,6 +202,8 @@ impl MenuSelection {
                 Some(Builtin::TurboTeabag) => &mut self.turbo_sources,
                 Some(Builtin::LedgeTrump) => &mut self.trump_sources,
                 Some(Builtin::LModeSwap) => &mut self.l_swap_sources,
+                Some(Builtin::Counter) if button == MAPPER_Y
+                    && self.y_fighter_kind == crate::fighters::fighter_kinds::LUCINA => &mut self.counter_sources,
                 Some(Builtin::Counter | Builtin::CounterToggle) => continue,
                 None => {
                     // Validate only when roles change. An unfinished recipe

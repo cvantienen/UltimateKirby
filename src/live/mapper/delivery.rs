@@ -101,6 +101,12 @@ fn record_mapped_delivery(
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
 
+    if feedback.owner == Some(Owner::Counter) && feedback.report.buttons & MAPPER_B != 0
+        && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
+        && mapped.left_y < -63
+    {
+        state.survival.counter_delivered = true;
+    }
     if let Some(owner) = feedback.owner {
         if feedback.report.delivered(mapped) {
             state.delivery.action_owner.acknowledge_action(owner);
@@ -323,6 +329,21 @@ pub(super) unsafe fn finish_mapper_overlay(
 mod tests {
     use super::*;
     use kirby_assist_core::shared::native_input::*;
+
+    #[test]
+    fn counter_receipt_requires_mapped_down_special() {
+        let mut state = State::new();
+        let feedback = MapperDeliveryFeedback {
+            owner: Some(Owner::Counter),
+            report: SubmittedInput { buttons: MAPPER_B, ..Default::default() },
+            ..Default::default()
+        };
+        for (buttons, left_y, delivered) in [(MAPPED_SPECIAL, 100, false), (0, -100, false), (MAPPED_SPECIAL, -100, true)] {
+            let mapped = MappedInputs { buttons, left_x: 0, left_y, right_x: 0, right_y: 0 };
+            record_mapped_delivery(&mut state, &mapped, feedback);
+            assert_eq!(state.survival.counter_delivered, delivered);
+        }
+    }
 
     #[test]
     fn reaction_delivery_counts_partial_movement_and_remapped_buttons_not_neutral_ownership() {

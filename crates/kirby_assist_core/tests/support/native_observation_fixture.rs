@@ -6,19 +6,24 @@ use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
-#[path = "../../../../crates/game_reader/src/game_reader/reads/frame.rs"]
+#[path = "../../../../src/reader_client/reads/frame.rs"]
 mod frame;
+use observations as targets;
+#[path = "../../../../src/reader_client/grab_forecast.rs"]
+mod grab_forecast;
+#[path = "../../src/shared/opponent_clock.rs"]
+mod opponent_clock;
 #[path = "native_observation.rs"]
 mod game_reader;
 #[path = "../../../../crates/game_reader/src/game_reader/grabs.rs"]
 mod grabs;
-#[path = "../../../../crates/game_reader/src/game_reader/adapters/hitboxes.rs"]
+#[path = "../../../../src/reader_client/adapters/hitboxes.rs"]
 mod hitboxes;
 #[path = "../../../../crates/game_reader/src/game_reader/memory.rs"]
 mod memory;
 #[path = "../../../../crates/game_reader/src/game_reader/native.rs"]
 mod native_abi;
-#[path = "../../../../crates/game_reader/src/game_reader/reads/mod.rs"]
+#[path = "../../../../src/reader_client/reads/mod.rs"]
 mod observations;
 #[path = "../../../../crates/game_reader/src/game_reader/recording.rs"]
 mod recording;
@@ -137,6 +142,7 @@ struct Actor {
     guard_enabled: bool,
     special_enabled: bool,
     floor_enabled: bool,
+    contacts: [bool; 4],
     narrow_platform: bool,
     active: bool,
     motion: u64,
@@ -186,6 +192,7 @@ impl Actor {
             guard_enabled: false,
             special_enabled: false,
             floor_enabled: true,
+            contacts: [false; 4],
             narrow_platform: false,
             active: true,
             motion: motion_hash("attack_lw3"),

@@ -42,6 +42,7 @@ struct Menu {
 impl Menu {
     fn auto_mash(&self, startup_default: bool) -> bool { startup_default }
     fn reserves_automatic_modes(&self) -> bool { false }
+    fn counter_held(&self) -> bool { false }
     fn auto_spacing_held(&self) -> bool {
         self.selection_state == usize::MAX
     }

@@ -2,11 +2,7 @@
 
 pub use crate::config::fighter as fighter_tuning;
 pub mod fighter_data;
-/// Native IDs, including non-playable forms and the random selection sentinel.
-pub mod fighter_kinds {
-    include!(concat!(env!("OUT_DIR"), "/fighter_kinds.rs"));
-    pub const PLAYABLE_KIND_COUNT: i32 = SORA + 1;
-}
+pub use game_reader_api::fighters::fighter_kinds;
 pub mod fighter_profiles;
 pub mod kirby;
 pub mod native_states;

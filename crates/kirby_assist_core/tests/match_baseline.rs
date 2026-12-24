@@ -74,7 +74,7 @@ mod native {
         pub target_lr: u16, pub target_part: u16, pub attribute: u64,
         pub sound_level: u8, pub sound_attribute: u8,
         pub reflectable: u8, pub absorbable: u8, pub properties_known: u8,
-        pub no_scale: u8, pub shield: u8, pub catch_only: u8,
+        pub no_scale: u8, pub shield: u8, pub catch_only: u8, pub shape: u32,
     }
     pub unsafe fn copy_attack_geometry_prefix(data: *const AttackGeometry) -> AttackGeometry {
         data.read()
@@ -103,7 +103,7 @@ mod native {
         slip: 0., hitlag: 1., sdi: 1., node: 9, angle: 45, kbg: 100, fkb: 0, bkb: 20,
         target_category: 0, situation: 3, target_lr: 1, target_part: 7,
         attribute: 0x123456789a, sound_level: 2, sound_attribute: 6,
-        reflectable: 0, absorbable: 0, properties_known: 0, no_scale: 0, shield: 0, catch_only: 0,
+        reflectable: 0, absorbable: 0, properties_known: 0, no_scale: 0, shield: 0, catch_only: 0, shape: 2,
     };
     pub unsafe fn attack_geometry(_: *mut Object, _: i32, _: bool) -> *const AttackGeometry {
         READS.with(|r| r.borrow_mut().push("attack_geometry"));
@@ -124,7 +124,8 @@ mod native {
         _: *mut Object, _: u64, offset: *const Vector3, output: *mut Vector3, _: bool,
     ) {
         READS.with(|r| r.borrow_mut().push("joint_position"));
-        output.write(Vector3 { x: (*offset).x, y: (*offset).y, z: (*offset).z });
+        let x = if ATTACK_MODE.with(Cell::get) == 4 { f32::NAN } else { (*offset).x };
+        output.write(Vector3 { x, y: (*offset).y, z: (*offset).z });
     }
     pub unsafe fn cliff_position(_: *mut Object) -> Vector3 {
         READS.with(|r| r.borrow_mut().push("cliff_position"));
@@ -497,6 +498,9 @@ mod game_reader {
     #[path = "../../../crates/game_reader/src/game_reader/sampling.rs"]
     pub mod sampling;
 }
+use game_reader::sampling;
+#[path = "../src/shared/opponent_clock.rs"]
+mod opponent_clock;
 mod live {
     pub struct Config {
         pub player_index: u32,
@@ -1090,7 +1094,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
     let sample = mapper.find("game::sample_mapper(").expect("missing mapper sample");
     let base = mapper.find("baseline(index, sample.as_ref())").unwrap();
     let lease = mapper.find("game::SampleLease::install(sample)").expect("missing sample lease");
-    let assist = mapper.find("assist(index, report.cast(), mapped.cast(), &base").unwrap();
+    let assist = mapper.find("callback(index, report.cast(), mapped.cast(), &base").unwrap();
     assert!(sample < base && base < lease && lease < assist);
     let commands = source.split_once("unsafe fn observe_commands(").unwrap().1
         .split_once("\n}").unwrap().0;
@@ -1111,14 +1115,14 @@ fn copied_baseline_keeps_capture_age_and_expires_across_collection() {
     assert!(lease.contains("now.checked_sub(Duration::from_micros(b.age_us))"));
     assert!(lease.contains("VALID.set(b.sampled == 1)"));
     let drop = lease.split_once("impl Drop for Lease").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(drop.contains("FRAME.set(None)") && drop.contains("invalidate()"));
-    let complete = client.split_once("fn complete()").unwrap().1.split_once("\n}").unwrap().0;
-    assert!(complete.contains("VALID.get()") && complete.contains("t.elapsed() <= ")
+    assert!(drop.contains("FRAME.replace(None)") && drop.contains("invalidate()"));
+    let complete = client.split_once("fn with_current<T>").unwrap().1;
+    assert!(complete.contains("VALID.get()") && complete.contains("captured.elapsed() <= ")
         && complete.contains("SNAPSHOT_LIFETIME"));
-    assert!(client.contains("complete().then(|| read(&b, time))"));
+    assert!(client.contains(".then(|| read(base, *captured))"));
     let evaluate = include_str!("../../../src/live/evaluate.rs");
     let current = evaluate.find("game::with_current(").unwrap();
-    let collect = evaluate.find("game::call(api::COLLECT, &request)").unwrap();
+    let collect = evaluate.find("game::snapshot(request)").unwrap();
     let recheck = evaluate.find("result.filter(|_| game::complete())").unwrap();
     let use_response = evaluate.find("response.floor_history").unwrap();
     assert!(current < collect && collect < recheck && recheck < use_response);
@@ -1414,6 +1418,25 @@ fn geometry_queries_require_a_reader_lease_and_write_only_caller_scratch() {
     assert!([world.x, world.y, world.z].iter().all(|v| v.is_nan()));
     assert_eq!(READS.with(|r| r.borrow().len()), before);
     assert_eq!(WORLD.with(|w| w.borrow()[0].damage), 10.);
+}
+
+#[test]
+fn unavailable_joint_does_not_cancel_other_observations_on_a_valid_lease() {
+    let _guard = TEST_LOCK.lock().unwrap();
+    reset();
+    let mut controller = live::controller::Controller { connected: 1 };
+    let sample = unsafe { sample_mapper((&mut controller as *mut live::controller::Controller).cast(), 0) }.unwrap();
+    let _lease = game_reader::reader::SampleLease::install(Some(sample));
+    let object = unsafe { native::module_accessor(1) };
+    let local = native::Vector3 { x: 1., y: 2., z: 3. };
+    let mut world = native::Vector3 { x: 0., y: 0., z: 0. };
+    ATTACK_MODE.with(|mode| mode.set(4));
+    unsafe { game_reader::queries::joint_position(object, 9, &local, &mut world, true); }
+    assert!(world.x.is_nan());
+    assert!(game_reader::reader::complete());
+    ATTACK_MODE.with(|mode| mode.set(1));
+    unsafe { game_reader::queries::joint_position(object, 9, &local, &mut world, true); }
+    assert_eq!(world.x, 1.);
 }
 
 #[test]

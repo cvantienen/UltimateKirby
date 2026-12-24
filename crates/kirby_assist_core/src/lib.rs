@@ -59,35 +59,3 @@ pub mod sequence_config;
 pub mod settings_menu;
 /// Contracts and survival responses shared by every policy.
 pub mod shared;
-
-/// Wire identifiers shared with the offline recording decoder.
-pub mod recording_schema {
-    /// Fixed payload length excludes the six-byte header and optional controller data.
-    #[derive(Clone, Copy)]
-    pub struct Section {
-        pub id: u16,
-        pub payload: usize,
-        pub limit: usize,
-    }
-
-    impl Section {
-        pub const fn encoded_len(self) -> usize { 6 + self.payload }
-
-        fn write_header(self, out: &mut Vec<u8>, extra: usize) {
-            out.extend_from_slice(&self.id.to_le_bytes());
-            out.extend_from_slice(&((self.payload + extra) as u32).to_le_bytes());
-        }
-    }
-
-    include!(concat!(env!("OUT_DIR"), "/recording_schema.rs"));
-
-    impl Query {
-        pub fn value_type(self) -> u8 {
-            TYPES[self as usize]
-        }
-    }
-
-    pub fn query_value_type(id: u16) -> Option<u8> {
-        TYPES.get(usize::from(id)).copied().filter(|&kind| kind != 0)
-    }
-}

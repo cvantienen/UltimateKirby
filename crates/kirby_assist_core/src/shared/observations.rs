@@ -2,51 +2,11 @@
 
 pub mod battle_objects {
     //! Bounded copied identities and candidate selection; no native pointers.
-    /// Maximum number of fighter current slots in the roster.
-    pub const FIGHTER_CAPACITY: usize = 16;
-    /// Object category for fighters.
-    pub const OBJECT_CATEGORY_FIGHTER: u32 = 0;
-    /// Object category for weapons.
-    pub const OBJECT_CATEGORY_WEAPON: u32 = 1;
-    /// Object category for items.
-    pub const OBJECT_CATEGORY_ITEM: u32 = 4;
-    /// Weapon kind for Pikmin Pikmin.
-    pub const WEAPON_KIND_PIKMIN_PIKMIN: i32 = 0x9d;
-    /// Weapon kind for Rosetta Tico.
-    pub const WEAPON_KIND_ROSETTA_TICO: i32 = 0xe6;
-    /// Bitshift amount (28) for extracting the category from an object ID.
-    /// That label is a 32-bit number.
-    /// Smash stores the object’s category in the first four bits and other identifying information in the remaining 28
-    pub const BITSHIFT_CATEGORY: u32 = 28;
-    /// Array holding current fighters in game.
-    /// Each slot can hold an optional fighter ID; empty slots are None.
-    pub type FightersInGame = [Option<u32>; FIGHTER_CAPACITY];
-
-    /// One manager walk. Entry ordinals are not fighter slots: partners share an entry.
-    #[derive(Clone, Copy, Default)]
-    pub struct ManagerRoster {
-        pub ids: FightersInGame,
-        pub missing: u64,
-        pub entries: [RosterEntry; 8],
-    }
-
-    #[derive(Clone, Copy, Default, PartialEq, Eq)]
-    pub struct RosterEntry {
-        pub entry: i32,
-        pub body: u64,
-        /// Replay diagnostic code; zero denotes an unused ordinal.
-        pub reason: u8,
-    }
-
-    pub fn append_fighter(roster: &mut FightersInGame, id: u32) {
-        // Ignore invalid IDs or duplicates.
-        if id >> BITSHIFT_CATEGORY != OBJECT_CATEGORY_FIGHTER || roster.contains(&Some(id)) {
-            return;
-        }
-        if let Some(slot) = roster.iter_mut().find(|slot| slot.is_none()) {
-            *slot = Some(id);
-        }
-    }
+    pub use game_reader_api::objects::{
+        append_fighter, FightersInGame, ManagerRoster, RosterEntry, BITSHIFT_CATEGORY,
+        FIGHTER_CAPACITY, OBJECT_CATEGORY_FIGHTER, OBJECT_CATEGORY_ITEM, OBJECT_CATEGORY_WEAPON,
+        WEAPON_KIND_PIKMIN_PIKMIN, WEAPON_KIND_ROSETTA_TICO,
+    };
 
     /// Extra actors must not turn roster ordinals into indices of eight-slot
     /// policy arrays. Keep the nearest relevant candidates when those arrays fill.
@@ -141,34 +101,7 @@ pub mod observation {
     //! separate floor cache only reuses an identical query inside this observation.
     use std::cell::Cell;
 
-    pub const SNAPSHOT_LIFETIME: std::time::Duration = std::time::Duration::from_millis(35);
-
-    /// Identity of one copied battle capture, independent of controller polls and motion.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct SnapshotId {
-        pub generation: u64,
-        pub update: u64,
-        pub local: u32,
-    }
-
-    impl SnapshotId {
-        pub(crate) fn same_session(self, other: Self) -> bool {
-            self.local == other.local && self.generation == other.generation
-        }
-    }
-
-    /// Identity and wall-clock limit of copied live information. Freshness alone
-    /// does not establish controller-update or native-object validity.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct SnapshotStamp {
-        pub id: SnapshotId,
-        pub captured: std::time::Instant,
-    }
-    impl SnapshotStamp {
-        pub fn fresh_at(self, now: std::time::Instant) -> bool {
-            now.checked_duration_since(self.captured).is_some_and(|age| age <= SNAPSHOT_LIFETIME)
-        }
-    }
+    pub use game_reader_api::{SnapshotId, SnapshotStamp, SNAPSHOT_LIFETIME};
 
     /// Shared base predictions for one opponent in one synchronous observation.
     /// None is missing evidence, not false vulnerability or a zero-frame deadline.
