@@ -57,10 +57,10 @@ test('library selection decodes safely, seeks events, steps and plays',async t=>
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('summary').textContent,/Samples: 3/);assert.match(h.$('fighters').textContent,/<unsafe>/);
   assert.equal(h.$('fighters').querySelector('unsafe'),null);assert.match(h.$('warnings').textContent,/inputs were not recorded/);
-  h.$('events').querySelector('button').click();await h.flush();assert.match(h.$('clock').textContent,/Sample 2\/3/);
-  h.$('previous').click();await h.flush();assert.match(h.$('clock').textContent,/Sample 1\/3/);
-  h.$('next').click();await h.flush();assert.match(h.$('clock').textContent,/Sample 2\/3/);
-  h.$('play').click();h.tick();assert.match(h.$('clock').textContent,/Sample 3\/3/);assert.equal(h.$('play').textContent,'Play');
+  h.$('events').querySelector('button').click();await h.flush();assert.match(h.$('sample-stats').textContent,/Sample: 2\/3/);
+  h.$('previous').click();await h.flush();assert.match(h.$('sample-stats').textContent,/Sample: 1\/3/);
+  h.$('next').click();await h.flush();assert.match(h.$('sample-stats').textContent,/Sample: 2\/3/);
+  h.$('play').click();h.tick();assert.match(h.$('sample-stats').textContent,/Sample: 3\/3/);assert.equal(h.$('play').textContent,'Play');
   h.$('export-raw').click();await h.flush();assert.ok(h.downloads.includes('battle-abc.bin'));
   h.$('export-json').click();await h.flush();assert.ok(h.downloads.includes('battle-abc.json'));
   assert.ok(h.calls.every(call=>call.options.headers['X-Workbench-Token']==='test-token'));
@@ -184,7 +184,7 @@ test('current recording coverage, objects, contacts and lifecycle placeholders a
   assert.match(h.$('summary').textContent,/Format: 3/);
   assert.match(h.$('summary').textContent,/Update holes: 2/);
   assert.match(h.$('summary').textContent,/2, 7/);
-  assert.match(h.$('fighters').textContent,/Attack-observed object/);
+  assert.match(h.$('objects').textContent,/Object 268435457 · kind 19 · owner 42.*attack mask 0x3/);
   assert.match(h.$('fighters').textContent,/Surface down/);
   assert.match(h.$('fighters').textContent,/Lifecycle packet/);
   assert.ok(h.draws.some(call=>call.method==='ellipse' && call.args[2]===6 && call.args[3]===4));
@@ -197,11 +197,11 @@ test('playback jumps, keyboard navigation and visibility preserve recorded data'
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.equal(h.$('previous').disabled,true);
   h.dom.window.document.body.dispatchEvent(new h.dom.window.KeyboardEvent('keydown',{key:'End',bubbles:true}));await h.flush();
-  assert.match(h.$('clock').textContent,/Sample 3\/3/);assert.equal(h.$('next').disabled,true);
+  assert.match(h.$('sample-stats').textContent,/Sample: 3\/3/);assert.equal(h.$('next').disabled,true);
   h.$('jump-time').value='0.25';h.$('jump').click();await h.flush();
-  assert.match(h.$('clock').textContent,/Sample 2\/3/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 2\/3/);
   h.$('jump-time').dispatchEvent(new h.dom.window.KeyboardEvent('keydown',{key:'Home',bubbles:true}));await h.flush();
-  assert.match(h.$('clock').textContent,/Sample 2\/3/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 2\/3/);
   h.$('jump-time').value='1';h.$('jump').click();assert.match(h.$('status').textContent,/within the recording/);
   const raw=h.$('raw').textContent;
   h.$('show-fighters').checked=false;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
@@ -209,7 +209,7 @@ test('playback jumps, keyboard navigation and visibility preserve recorded data'
   h.$('show-fighters').checked=true;h.$('show-fighters').dispatchEvent(new h.dom.window.Event('change'));
   const fighter=h.$('fighter-filters').querySelector('input');fighter.checked=false;fighter.dispatchEvent(new h.dom.window.Event('change'));
   assert.equal(h.$('arena').querySelectorAll('circle').length,0);
-  h.$('first').click();await h.flush();assert.match(h.$('clock').textContent,/Sample 1\/3/);
+  h.$('first').click();await h.flush();assert.match(h.$('sample-stats').textContent,/Sample: 1\/3/);
 });
 
 test('complete JSON export includes analysis events regardless of selected filter',async t=>{
@@ -229,7 +229,7 @@ test('native fighter and controller details preserve optional zeros and absent c
   const h=await setup(false,summary,nativeRows);t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   const text=h.$('fighters').textContent;
-  for(const value of ['Previous status: 9','Team: 18446744073709551615','Rate: 0','Captured: false','Capture links: false, true','Ground mask: 3','Transition mask: 16','Hitstop: 0','Reaction: 0','Shield stun: 0','Hit status: 0','passable ground: true','Stopped / damage stop: true / true'])assert.ok(text.includes(value),value);
+  for(const value of ['Previous action: 9','Team: 18446744073709551615','Playback rate: 0','Captured: false','Capture links: false, true','Ground mask: 3','Transition mask: 16','Hitstop: 0','Reaction: 0','Shield stun: 0','Hit status: 0','Passable floor: true','Stopped: true','Damage stop: true'])assert.ok(text.includes(value),value);
   assert.match(h.$('controller').textContent,/Controller 0 · local fighter ID 42/);
   assert.match(h.$('controller').textContent,/buttons 0x8000000000000001/);
   assert.match(h.$('controller').textContent,/Mapped: not recorded in this sample/);
@@ -266,6 +266,15 @@ for(const version of [1,2])test(`v${version} samples retain legacy rendering wit
   assert.match(h.$('capture-coverage').textContent,/counts were not recorded/);
   assert.match(h.$('controller').textContent,/not recorded in this sample/);
   assert.doesNotMatch(h.$('summary').textContent,/Available query observations/);
+});
+
+test('current recordings display decoded native arguments alongside raw bits', async t => {
+  const {logSummary,logRows}=availableReadFixture();
+  const h=await setup(false,{...logSummary,version:9},logRows);
+  t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  assert.match(h.$('queries').textContent,/work_id · 55/);
+  assert.match(h.$('queries').textContent,/Raw argument bits.*18446744073709551615/);
 });
 
 test('extended observations label command evidence and transition masks separately', async t => {
@@ -380,7 +389,8 @@ test('native stages, motion interpolation and proportional camera preserve telem
   assert.equal(canvas.stageInfo(311).name,'ShamFight');
   assert.equal(canvas.stageInfo(null).name,'Unknown stage');
   assert.equal(canvas.stageInfo(269).name,'WuhuIsland');
-  assert.equal(canvas.pose({status:116,frame:0,situation:1},0).sy>1,true);
+  assert.equal(canvas.pose({status:116,frame:0,situation:2},0).sy>1,true);
+  assert.equal(canvas.pose({status:116,frame:0,situation:1},0).attack,false);
   const c=canvas.camera([{x:-90,y:12},{x:90,y:12}]);
   assert.ok(Math.abs((c.x(10)-c.x(0))-(c.y(0)-c.y(10)))<1e-8);
   const before={x:0,y:2,frame:4,motion:'jab',status:1}, after={...before,x:20,y:8,frame:12};
@@ -502,8 +512,8 @@ test('arena smoothing moves only visual positions and pause restores the recorde
   assert.equal(visual.y,5);
   assert.ok(h.draws.some(call=>call.method==='translate'));
   assert.equal(h.$('raw').textContent,raw);
-  assert.match(h.$('clock').textContent,/Sample 1\/3/);
-  assert.match(h.$('fighters').textContent,/Position: 0.00, 0.00/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 1\/3/);
+  assert.match(h.$('fighters').textContent,/Position X, Y: 0.00, 0.00/);
   h.dom.window.__battleTestEval('pause();');
   assert.equal(h.dom.window.__battleTestEval('visualTime'),0);
   const smoothing=h.$('smooth-playback');
@@ -528,10 +538,11 @@ test('match framing preserves world scale while stage artwork covers the canvas'
   const thumbnail={naturalWidth:108,naturalHeight:90};
   c.drawStage(ctx,c.stageInfo(0),thumbnail,view.x,view.y);
   const image=h.draws.find(d=>d.method==='drawImage');
-  assert.equal(image.args[3],800);
-  assert.ok(image.args[4]>=450);
-  assert.equal(image.args[1],0);
-  assert.ok(image.args[2]<=0);
+  const offset=h.draws.find(d=>d.method==='translate').args;
+  for(const axis of [0,1]) {
+    const start=offset[axis]+image.args[1+axis];
+    assert.ok(start<=0 && start+image.args[3+axis]>=[800,450][axis]);
+  }
   assert.ok(h.draws.some(d=>d.method==='clip'));
   assert.ok(Math.abs(image.args[3]/image.args[4]-108/90)<1e-8);
   assert.equal(c.viewport.width/c.viewport.height,16/9);
@@ -619,7 +630,7 @@ test('procedural combat cues use known telemetry and remain explicitly illustrat
   assert.equal(cues('inferred-damage-spark').length,8);
   assert.ok(cues('inferred-knockback').length);
   assert.ok(cues('inferred-attack-activity').length);
-  assert.ok(h.dom.window.__paintCalls.some(call=>/not confirmed animation/.test(call.text)));
+  assert.ok(h.dom.window.__paintCalls.some(call=>/Illustrative replay.*not confirmed hits/.test(call.text)));
   const effects=h.$('show-effects'), trails=h.$('show-trails');
   assert.ok(effects);assert.ok(trails);
   const raw=h.$('raw').textContent;
@@ -648,7 +659,7 @@ test('procedural combat cues use known telemetry and remain explicitly illustrat
   }`);
   assert.equal(h.dom.window.__fighterCalls.length,0);
   assert.equal(h.dom.window.__paintCalls.some(call=>call.a['data-cue']),false);
-  assert.match(h.$('fighters').textContent,/Position: unknown, unknown/);
+  assert.match(h.$('fighters').textContent,/Position X, Y: —/);
   assert.doesNotMatch(h.$('arena').innerHTML,/NaN|Infinity/);
 });
 
@@ -658,7 +669,7 @@ test("playhead and event filters use separate page requests", async t => {
   h.$("library").value = "abc";
   h.$("library").dispatchEvent(new h.dom.window.Event("change"));
   await h.flush();
-  assert.equal(h.dom.window.document.querySelectorAll("details").length, 0);
+  assert.ok(h.$('fighter-details').open && h.$('native-reads').open);
   assert.ok(h.$("timeline").querySelector("#controller"));
   const filter = h.dom.window.document.querySelector('#timeline [data-value="damage"]');
   filter.click();
@@ -758,9 +769,10 @@ test('live TCP paints latest state, disables stepping and stops on source change
   };
   h.$('tcp-host').value='192.168.1.10';h.$('tcp-connect').click();await h.flush();
   assert.deepEqual(requests[0],{operation:'connect',host:'192.168.1.10'});
-  assert.match(h.$('summary').textContent,/Sequence 4.*Dropped 2/);
+  assert.match(h.$('summary').textContent,/Sequence 4.*Lifetime drops 2/);
   assert.match(h.$('match-result').textContent,/0-based.*2/);
-  assert.match(h.$('raw').textContent,/"damage": 20/);
+  h.$('raw-format').click();
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].damage,20);
   assert.ok(h.$('previous').disabled && h.$('play').disabled && h.$('export-json').disabled);
   h.$('library').value='abc';h.$('library').onchange();await h.flush();
   assert.ok(requests.some(r=>r.operation==='disconnect' && r.token==='live'));
@@ -782,9 +794,9 @@ test('offline KBTM playback seeks and advances by session time without enabling 
   h.$('tcp-file').onchange();await h.flush();
   assert.equal(requests[0].operation,'archive');assert.ok(h.$('tcp-connect').disabled);
   h.$('play').click();h.tick();await h.flush();
-  assert.match(h.$('clock').textContent,/Sample 2\/3/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 2\/3/);
   h.$('last').click();await h.flush();
-  assert.match(h.$('clock').textContent,/Sample 3\/3/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 3\/3/);
   assert.equal(requests.at(-1).index,2);
   h.$('tcp-stop').click();await h.flush();assert.equal(h.$('raw').textContent,'No sample');
 });
@@ -808,7 +820,7 @@ test('Game Logger replays a scene-only timeline and clears fighter observations'
   assert.equal(h.$('play').disabled,false);
   h.$('events').querySelectorAll('button')[1].click();await h.flush();
   assert.match(h.$('scene-status').textContent,/Kirby Assist overlay: visible · Style/);
-  assert.match(h.$('clock').textContent,/Sample 2\/2/);
+  assert.match(h.$('sample-stats').textContent,/Sample: 2\/2/);
 });
 
 test('Game Logger records and downloads the authenticated live session',async t=>{
@@ -829,7 +841,7 @@ test('Game Logger records and downloads the authenticated live session',async t=
   }
   assert.deepEqual(requests.filter(r=>r.operation!=='poll').slice(1).map(r=>[r.operation,r.token]),
     [['disconnect','stream'],['download','stream']]);
-  assert.ok(h.downloads.includes('game.kbtm'));
+  assert.ok(h.downloads.includes('test.kbtm'));
 });
 
 
@@ -846,21 +858,25 @@ test('KBTM windows animate motion, retain trails and pause on native samples',as
   assert.ok(w.__paintCalls.some(call=>call.a['data-cue']==='observed-trail'));
   h.$('play').click();
   assert.equal(w.__fighterCalls.at(-1).x,20);
-  assert.match(h.$('fighters').textContent,/Status frame: unknown/);
-  assert.match(h.$('clock').textContent,/Interval 100.00 ms · Missing updates 0/);
+  assert.match(h.$('fighters').textContent,/Motion frame: 0.00/);
+  assert.match(h.$('clock').textContent,/Interval 100.00 ms/);
+  assert.match(h.$('sample-stats').textContent,/Update gaps: 0/);
+  h.$('raw-format').click();
   assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,20);
   await h.flush();
 });
 
-test('live animation uses recent samples without extrapolating or moving the inspector',async t=>{
+test('live animation keeps inspector on the rendered sample without extrapolating',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   const w=h.dom.window;
   const recent=choreographyRows().map((row,index)=>({row,index,is_frame:true,generation:'7',elapsed_us:index*20000}));
   w.fixture={session:'19',generation:'7',frames:3,samples:3,elapsed_us:40000,status:'Live',recent};
   w.__battleTestEval('tcp={live:true}; showTCP(window.fixture); tick(tcp.origin+10)');
   assert.equal(w.__fighterCalls.at(-1).x,10);
-  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,40);
+  h.$('raw-format').click();
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,0);
   w.__battleTestEval('tick(tcp.origin+500)');
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,40);
   assert.equal(w.__fighterCalls.at(-1).x,40);
   assert.ok(h.$('next').disabled && h.$('last').disabled);
   await h.flush();
@@ -877,6 +893,6 @@ test('reported overlay pages, unknowns and hiding replace the previous canvas st
   }
   h.draws.length=0;
   w.__battleTestEval('renderArena({noFrame:true,menu:{visible:false,page:"Style"}})');
-  assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='Kirby Assist overlay · hidden'));
+  assert.ok(!h.draws.some(d=>d.method==='fillText' && d.args[0].includes('Kirby Assist overlay')));
   assert.ok(!h.draws.some(d=>d.method==='fillText' && d.args[0].includes('Style')));
 });

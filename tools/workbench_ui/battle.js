@@ -408,9 +408,9 @@ function highlightEvent() {
     if (follow && active) revealEvent(active);
     focusedEvent = active;
   }
-  if (follow && playing && !eventLoading && summary && closest &&
-      selected > Number(eventButtons.at(-1).dataset.index) &&
-      eventStart + eventButtons.length < eventTotal)
+  if (follow && !tcp && !eventLoading && summary && eventButtons.length &&
+      ((eventStart > 0 && selected < Number(eventButtons[0].dataset.index)) ||
+       (eventStart + eventButtons.length < eventTotal && selected > Number(eventButtons.at(-1).dataset.index))))
     events(0, true);
 }
 function revealEvent(button) {
@@ -559,10 +559,10 @@ function drawScene(ctx, row) {
     ctx.fillRect(150, top, 500, 64);
     ctx.fillStyle = "#95e5db";
     ctx.font = "bold 16px system-ui";
-    ctx.fillText(`Kirby Assist overlay · ${!menu ? "unknown" : menu.visible ? menu.page ?? "unknown page" : "hidden"}`, 400, top + 25);
+    ctx.fillText(`Kirby Assist overlay · ${menu.page ?? "unknown page"}`, 400, top + 25);
     ctx.fillStyle = "#cedeef";
     ctx.font = "14px system-ui";
-    ctx.fillText(menu?.visible ? `Assist profile ID: ${menu.fighter_kind ?? "unknown"} · not fighter selection` : "No visible page reported", 400, top + 48);
+    ctx.fillText(`Assist profile ID: ${menu.fighter_kind ?? "unknown"} · not fighter selection`, 400, top + 48);
   }
   ctx.restore();
 }
@@ -673,7 +673,7 @@ function renderArena(row, time = row.time_us, next = null) {
   if (layerEnabled("show-geometry") || layerEnabled("show-joints")) renderRecordedGeometry(row, x, y);
   if ($("show-labels").checked && $("show-fighters").checked) {
     const slots = fighterSlots(row);
-    const columns = Math.min(8, slots.length);
+    const columns = Math.max(1, Math.min(8, slots.length));
     const width = Math.min(188, 760 / columns);
     slots.forEach(({slot, fighter:f, id}, index) => {
       if (hiddenFighters.has(id)) return;
@@ -693,6 +693,7 @@ function renderArena(row, time = row.time_us, next = null) {
   if (row.menu?.visible) drawScene(ctx, row);
 }
 function renderRecordedGeometry(row, x, y) {
+  let inset = false;
   for (const detail of row.geometry ?? []) {
     if (detail.availability !== "available" || !detail.values || hiddenFighters.has(detail.object)) continue;
     const v = detail.values;
@@ -703,6 +704,16 @@ function renderRecordedGeometry(row, x, y) {
     const color = {attack:"#ff694e", hurtbox:"#77dbaf", grab:"#fbc966", shield:"#82bbff",
       reflector:"#df97ff", absorber:"#ebacd6", search_world:"#fff1aa"}[detail.kind];
     const shape = color && BattleCanvas.worldShape(detail);
+    if (!shape && !inset && detail.kind === "attack" && detail.coordinate_space === "local" &&
+        !detail.world_endpoints && detail.shape !== "aabb" && finite(v.radius) && v.radius > 0 &&
+        [v.start, v.end].every(p => Array.isArray(p) && p.length === 3 && p.every(finite))) {
+      const scale = 25 / (Math.max(1, ...v.start.map(Math.abs), ...v.end.map(Math.abs)) + v.radius);
+      paint("rect", {x:8, y:36, width:184, height:78, fill:"#081221", opacity:0.94});
+      paint("text", {x:14, y:50, fill:color, maxWidth:172}, `#${detail.object} attack · local XY, not world aligned`);
+      paint("line", {x1:100+v.start[0]*scale, y1:83-v.start[1]*scale,
+        x2:100+v.end[0]*scale, y2:83-v.end[1]*scale, stroke:color, "stroke-width":2*v.radius*scale});
+      inset = true;
+    }
     if (!shape) continue;
     const {start, end, radius} = shape;
     const r = radius * Math.abs(x(1)-x(0));
@@ -714,7 +725,6 @@ function renderRecordedGeometry(row, x, y) {
 }
 function displayValue(value) {
   if (value == null) return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.map(displayValue).join(", ");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
@@ -732,7 +742,7 @@ function renderControllers(row) {
   parent.replaceChildren();
   for (const controller of row.controllers || []) {
     const card = node("div", "", parent);
-    node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${displayValue(controller.verified_current)}`, card);
+    node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${controller.verified_current ?? "unavailable"}`, card);
     renderControllerChannel(card, "Physical", controller.physical);
     renderControllerChannel(card, "Mapped", controller.mapped);
     if (controller.provenance !== "local_mapper_packet" && controller.mapped_time_us != null)
@@ -749,8 +759,7 @@ function renderControllers(row) {
     node("p", "Controller inputs not recorded in this sample.", parent);
 }
 function renderQueries(row) {
-  const parent = $("queries");
-  parent.replaceChildren();
+  const parent = document.createDocumentFragment();
   if ((row.queries || []).length) {
     const table = node("table", "", parent);
     node("caption", "Native query observations", table);
@@ -760,8 +769,8 @@ function renderQueries(row) {
     const body = node("tbody", "", table);
     for (const query of row.queries) {
       const tr = node("tr", "", body);
-      node("td", `${fieldName(query.name ?? "Unknown query")} · #${displayValue(query.query)} · ${fieldName(query.source ?? "—")}`, tr);
-      node("td", `${displayValue(query.value)} · ${displayValue(query.value_type)}`, tr).className = "query-value";
+      node("td", `${query.name ?? "Unknown query"} · query ${displayValue(query.query)} · source ${displayValue(query.source)}`, tr);
+      node("td", `Typed value (${displayValue(query.value_type)}): ${displayValue(query.value ?? "unavailable")}`, tr).className = "query-value";
       const provenance = node("td", "", tr);
       node("p", readProvenance(query), provenance);
       if (query.provenance === "attack_command")
@@ -770,8 +779,8 @@ function renderQueries(row) {
         node("p", "Game-consumed input. Physical origin is unverified.", provenance);
       if (query.enabled_terms)
         node("p", "Enabled in this mask · " + (query.enabled_terms.join(", ") || "none"), provenance);
-      if (query.arguments) {
-        for (const [name, value] of Object.entries(query.arguments ?? {}))
+      if (query.arguments && (tcp || summary.version >= 9 || query.provenance)) {
+        for (const [name, value] of Object.entries(query.arguments))
           node("p", name + " · " + displayValue(value), provenance);
       }
       node("p", `raw value bits ${displayValue(query.raw_value)}`, provenance);
@@ -799,6 +808,7 @@ function renderQueries(row) {
     node("p", `Geometry: ${displayValue(coverage.scope)} · dropped ${displayValue(coverage.dropped)} · deduplicated ${displayValue(coverage.deduplicated)} · unavailable ${displayValue(coverage.unavailable)}`, parent);
     node("p", "Only matched joint transforms place local shapes on stage. Radii are illustrative; overlap does not confirm contact.", parent);
   }
+  $("queries").replaceChildren(parent);
 }
 function captureScope(scope) {
   if (scope == null) return "unavailable";
@@ -813,7 +823,7 @@ function renderCaptureCoverage(row) {
   parent.replaceChildren();
   if (row.noFrame && row.scene) {
     const sources = ["Mode globals", "Selected controller"];
-    if (row.menu) sources.push("Legacy overlay");
+    if (row.menu) sources.push("Assist overlay");
     for (const [bit, source] of sources.entries())
       node("p", `${source}: ${row.scene.valid & (1 << bit) ? "available" : "unavailable"}`, parent);
     return;
@@ -833,8 +843,8 @@ function renderLosses(row) {
   for (const loss of row.losses || []) {
     const card = node("div", "", parent);
     node("strong", `${loss.name ?? "Unknown capture loss"} · count ${displayValue(loss.count)}${loss.count_lower_bound ? " (lower bound)" : ""}`, card);
-    node("p", `Generation ${displayValue(loss.generation)} · updates ${displayValue(loss.from_update)}–${displayValue(loss.to_update)}`, card);
-    node("p", `Observed time range ${displayValue(loss.from_time_us)}–${displayValue(loss.to_time_us)} µs · domain mask ${displayValue(loss.domain)}`, card);
+    node("p", `Generation ${displayValue(loss.generation)} · updates ${loss.from_update ?? "unavailable"}–${loss.to_update ?? "unavailable"}`, card);
+    node("p", `Observed time range ${loss.from_time_us ?? "unavailable"}–${loss.to_time_us ?? "unavailable"} µs · domain mask ${displayValue(loss.domain)}`, card);
     node("p", `Affected queries ${displayValue(loss.queries)} · controllers ${displayValue(loss.controllers)}. Counts may overlap coverage and header counters; do not add them together.`, card);
   }
   if (!(row.losses || []).length)
@@ -851,26 +861,34 @@ function renderRaw() {
   const lines = [];
   const exact = $("raw-format").checked;
   function add(key, value) {
-    if (exact) return lines.push(`${key}: ${JSON.stringify(value)}`);
+    if (exact) {
+      const line = `${key}: ${JSON.stringify(value)}`;
+      if (line.toLowerCase().includes(filter)) lines.push(line);
+      return;
+    }
     let label = fieldName(key), text;
     if (key.startsWith("queries[")) {
       label = `${value.object === 0xffffffff ? "Game" : "#"+value.object} · ${fieldName(value.name ?? key)}`;
       if (value.button_name) label += ` · ${value.button_name}`;
       text = displayValue(value.value);
-    } else text = typeof value === "object" && value !== null ? JSON.stringify(value) : displayValue(value);
-    const line = `${label.padEnd(32)}  ${text}`;
+    } else if (value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length) {
+      for (const [field, item] of Object.entries(value)) add(`${key}.${field}`, item);
+      return;
+    } else text = Array.isArray(value) ? JSON.stringify(value) : displayValue(value);
+    const line = `${label}: ${text}`;
     if (!filter || line.toLowerCase().includes(filter)) lines.push(line);
     else {
       const original = `${key}: ${JSON.stringify(value)}`;
       if (original.toLowerCase().includes(filter)) lines.push(original);
     }
   }
-  if (row) for (const [key, value] of Object.entries(row)) {
+  if (row && (!exact || filter)) for (const [key, value] of Object.entries(row)) {
     if (Array.isArray(value) && value.length) value.forEach((item,i) => add(`${key}[${i}]`,item));
     else add(key,value);
   }
   const raw = $("raw"), top = raw.scrollTop, left = raw.scrollLeft;
-  raw.textContent = (exact && filter ? lines.filter(line => line.toLowerCase().includes(filter)) : lines).join("\n") || (row ? "No matching fields" : "No sample");
+  raw.textContent = exact && !filter && row ? JSON.stringify(row, null, 2) :
+    lines.join("\n") || (row ? "No matching fields" : "No sample");
   raw.scrollTop = top;
   raw.scrollLeft = left;
   $("sample-checksum").textContent = row?.captured_state_sha256 ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
@@ -921,10 +939,12 @@ function renderSample(row, deferCanvas = playing) {
   }
   const readings = [
     ["Time", seconds(row.time_us)], ["Sample", `${row.index + 1}/${summary.count}`],
-    ["Stage", row.stage == null ? "—" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
+    ["Stage", row.stage == null ? "unavailable" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
     ["Fighters", row.fighters.length], ["Queries", (row.queries || []).length],
     ["Input reports", (row.controllers || []).length + (row.input ? 1 : 0) + (row.scene?.buttons != null ? 1 : 0)],
     ["Loss ranges", (row.losses || []).length], ["Update gaps", gap ?? "—"],
+    ["Geometry", row.geometry?.length ?? 0], ["Objects", row.objects?.length ?? 0],
+    ["Unavailable", row.capture_coverage?.unavailable_queries], ["Match", row.generation],
   ];
   const stats = $("sample-stats");
   if (!stats.children.length) {
@@ -936,9 +956,10 @@ function renderSample(row, deferCanvas = playing) {
     if (cell.textContent !== text) cell.textContent = cell.title = text;
   });
   $("view-title").textContent = tcp?.live ? "Live" : "Replay";
+  $("view-title").toggleAttribute("data-live", Boolean(tcp?.live));
   $("seek").value = row.time_us;
   $("clock").textContent =
-    `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.update ?? "—"}`;
+    `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · Interval ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.update ?? "—"}`;
   if (!heldRow) renderRaw();
   renderControllers(row);
   if (row.scene?.buttons != null)
@@ -998,7 +1019,6 @@ function fighterSlots(row) {
   const roster = new Map((row.roster || []).map(item => [item.slot, item.id]));
   const fighters = new Map(row.fighters.map(f => [f.slot, f]));
   const slots = new Set([...knownSlots, ...roster.keys(), ...fighters.keys()]);
-  for (let i = 0; slots.size < 2; i++) slots.add(i);
   return [...slots].sort((a,b) => a-b).map(slot => ({slot, fighter:fighters.get(slot), id:fighters.get(slot)?.id ?? roster.get(slot)}));
 }
 function resetSlots() {
@@ -1013,6 +1033,8 @@ function renderFighterDetails(row) {
     view.column.remove();
     slotViews.delete(slot);
   }
+  if (!slots.length) $("fighters").textContent = row.noFrame ? "No fighters observed" : "";
+  else if (!slotViews.size) $("fighters").replaceChildren();
   for (const {slot, fighter, id} of slots) {
     if (!slotViews.has(slot)) {
       const column = node("div", "", $("fighters"));
@@ -1025,7 +1047,8 @@ function renderFighterDetails(row) {
       slotViews.set(slot, {column, title, stats, fields:new Map()});
     }
     const view = slotViews.get(slot);
-    const heading = `Slot ${slot} · ${fighter?.name ?? "—"} · ID ${id ?? "—"}`;
+    const availability = !fighter ? " · Not observed" : combat(fighter) ? "" : " · Lifecycle packet";
+    const heading = `Slot ${slot} · ${fighter?.name ?? "—"} · ID ${id ?? "—"}${availability}`;
     if (view.title.textContent !== heading) view.title.textContent = view.title.title = heading;
     const f = combat(fighter) ? fighter : {};
     const battle = f.battle ?? {};
@@ -1050,8 +1073,8 @@ function renderFighterDetails(row) {
       ["Active attack mask", battle.active_attacks], ["Capture targets", battle.capture_targets], ["Blast zone", battle.dead_area],
     ];
     for (const side of ["down", "left", "right", "up"]) {
-      const surface = f.surfaces?.find(s => s.side === side);
-      fields.push([`Surface · ${side}`, surface && `${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`]);
+      const surface = fighter?.surfaces?.find(s => s.side === side);
+      fields.push([`Surface ${side}`, surface && `${surface.position.join(", ")} · normal ${surface.normal.join(", ")} · material ${surface.material}`]);
     }
     for (const [label, value] of fields) {
       if (!view.fields.has(label)) view.fields.set(label, metric(view.stats,label,"—").lastElementChild);
@@ -1064,14 +1087,21 @@ function renderFighterDetails(row) {
   ).join(" • ") || "Objects · —";
 }
 let tcp = null;
-let downloadToken = null;
+let downloadToken = null, downloadName = null;
 const telemetry = data => api("/api/battle/telemetry", data);
+function updateSources() {
+  const locked = busy || Boolean(tcp?.recording || tcp?.recordPending);
+  $("tcp-connect").disabled = BATTLE_OFFLINE || locked || Boolean(tcp?.live && !tcp.closed);
+  for (const id of ["tcp-file", "library", "import"]) $(id).disabled = locked;
+}
 async function releaseTCP() {
   const source = tcp;
   tcp = null;
   if (!source) return;
   clearTimeout(source.timer);
   $("scene-status").textContent = "";
+  $("record-light").textContent = "Not recording";
+  $("record-light").classList.toggle("active", false);
   $("record-status").textContent = "Recordings stay in the Workbench state folder under battle-logs.";
   $("event-type").nextElementSibling.hidden = false;
   $("tcp-stop").textContent = "Disconnect";
@@ -1083,6 +1113,7 @@ async function releaseTCP() {
   $("record-toggle").textContent = "Start recording";
   $("tcp-status").textContent = "Disconnected";
   $("tcp-stop").disabled = true;
+  updateSources();
   const result = await telemetry({operation: "disconnect", token: source.token});
   if (!tcp && source.live) recordingControls(result, source.token);
 }
@@ -1095,17 +1126,41 @@ $("record-toggle").onclick = () => action(async () => {
   const source = tcp;
   if (!source?.live) return;
   const operation = source.recording ? "stop_recording" : "start_recording";
-  const result = await telemetry({operation, token: source.token});
-  if (tcp === source) recordingControls(result, source.token);
+  source.recordError = null;
+  source.recordPending = true;
+  source.recordRevision = (source.recordRevision ?? 0) + 1;
+  $("record-toggle").disabled = true;
+  $("record-download").disabled = true;
+  $("record-light").textContent = source.recording ? "Stopping…" : "Starting…";
+  try {
+    const result = await telemetry({operation, token: source.token});
+    if (tcp === source) recordingControls(result, source.token);
+  } catch (error) {
+    if (tcp === source) {
+      source.recordError = error.message;
+      $("record-light").textContent = "Checking recording…";
+    }
+    throw error;
+  } finally {
+    source.recordPending = false;
+  }
 });
 function recordingControls(data, token) {
-  if (tcp?.live) tcp.recording = data.recording;
+  if (tcp?.live) {
+    tcp.recording = data.recording;
+    tcp.closed = data.status === "Closed" || data.status === "Error";
+  }
+  updateSources();
   $("record-toggle").disabled = !tcp?.live || data.status !== "Live";
   $("record-toggle").textContent = data.recording ? "Stop recording" : "Start recording";
   downloadToken = !data.recording && data.filename ? token : null;
+  downloadName = data.filename;
   $("record-download").disabled = !downloadToken;
-  const file = data.filename ? `${data.recording ? "Recording" : "Saved"} · battle-logs/${data.filename}` : "";
-  $("record-status").textContent = [data.record_error || data.error, file, data.skipped_ticks ? `Skipped ticks: ${data.skipped_ticks}` : ""].filter(Boolean).join(" · ") || "No recording yet";
+  const directory = data.record_directory || "battle-logs";
+  const file = data.filename ? `${data.recording ? "Recording" : "Saved"} · ${directory}/${data.filename}` : `Save folder: ${directory}`;
+  $("record-light").textContent = data.recording ? `● REC · ${data.record_samples} samples` : "Not recording";
+  $("record-light").classList.toggle("active", Boolean(data.recording));
+  $("record-status").textContent = [data.record_error || tcp?.recordError || data.error, file, data.skipped_ticks ? `Skipped ticks: ${data.skipped_ticks}` : ""].filter(Boolean).join(" · ");
 }
 $("record-download").onclick = () => action(async () => {
   if (!downloadToken) return;
@@ -1114,7 +1169,7 @@ $("record-download").onclick = () => action(async () => {
     body: JSON.stringify({operation: "download", token: downloadToken}),
   });
   if (!response.ok) throw Error((await response.json()).error);
-  save(await response.blob(), "game.kbtm");
+  save(await response.blob(), downloadName || "game.kbtm");
 });
 function telemetryRow(sample) {
   const {row, scene, menu, generation, dropped, native_failures, is_frame} = sample;
@@ -1144,7 +1199,9 @@ function drawLive(now) {
   if (time === tcp.painted) return;
   tcp.painted = time;
   const offset = records.findLastIndex(row => row.time_us <= time);
-  renderArena(records[offset], time, records[offset+1]);
+  const row = records[offset];
+  if (row !== currentRow) renderSample(row, true);
+  renderArena(row, time, records[offset+1]);
 }
 function showTCP(data, cached = false) {
   const live = tcp.live;
@@ -1157,7 +1214,7 @@ function showTCP(data, cached = false) {
   $("tcp-status").textContent = data.error || `${label} · ${data.frames} frames${data.fps == null ? "" : ` · ${data.fps} fps · ${data.bytes} bytes`}`;
   if (live && data.queries_registered)
     $("tcp-status").textContent += ` · ${data.samples} samples · ${data.queries_seen} of ${data.queries_registered} battle query types seen this session`;
-  status(data.error || label, Boolean(data.error));
+  status(data.error || (live ? $("tcp-status").textContent : label), Boolean(data.error));
   if (data.session == null) return;
   $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Session drops ${data.session_drops} · Session read failures ${data.session_failures} · Lifetime drops ${data.dropped} · Lifetime read failures ${data.native_failures} · Skipped ticks ${data.skipped_ticks ?? 0}`;
   if (data.gap_events) $("summary").textContent += ` · ${data.gap_events} counter gaps (largest ${data.longest_gap})`;
@@ -1172,7 +1229,7 @@ function showTCP(data, cached = false) {
   $("scene-status").textContent = [
     `Mode: ${scene.context ?? "—"}`, `Phase: ${scene.phase}`, `Training: ${displayValue(scene.training)}`,
     `Initialized: ${displayValue(scene.initialized)}`, `Mode code: ${scene.mode ?? "—"}`, `Melee: ${scene.melee ?? "—"}`,
-    ...(menu ? [menu.visible ? `Legacy overlay: ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Legacy overlay hidden"] : []),
+    ...(menu ? [menu.visible ? `Kirby Assist overlay: visible · ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Kirby Assist overlay hidden"] : []),
   ].join(" · ");
   if (live && data.events && data.events.at(-1)?.index !== tcp.lastEvent) {
     tcp.lastEvent = data.events.at(-1)?.index;
@@ -1207,19 +1264,26 @@ function showTCP(data, cached = false) {
   pageStart = records[0].index;
   $("seek").max = summary.duration_us;
   for (const id of ["seek", "play", "jump", "jump-time"]) $(id).disabled = live || summary.count < 2;
-  renderSample(row, playing || (live && tcp.clock != null));
   if (live && tcp.clock != null) {
     tcp.painted = null;
     drawLive(performance.now());
-  } else if (playing && !cached) renderArena(row);
+  } else {
+    renderSample(row, playing);
+    if (playing && !cached) renderArena(row);
+  }
   if (!live && data.samples && !eventLoading && (!eventButtons.length ||
       ($("events-follow").checked && (index < eventStart || index >= eventStart + eventButtons.length))))
     events(0, true);
 }
 async function pollTCP(source) {
   try {
+    const revision = source.recordRevision;
     const data = await telemetry({operation: "poll", token: source.token, after: source.after, since: source.samples ?? 0});
     if (source !== tcp) return;
+    if (source.recordPending || revision !== source.recordRevision) {
+      source.timer = setTimeout(() => pollTCP(source), 33);
+      return;
+    }
     showTCP(data);
     if (!["Closed", "Error"].includes(data.status))
       source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : 33);
@@ -1333,6 +1397,7 @@ async function openLog(id) {
   loading = false;
   identity = id;
   eventStart = 0;
+  $("events-follow").checked = true;
   records = [];
   summary = null;
   globalCounters = [];
@@ -1382,6 +1447,7 @@ async function openLog(id) {
   $("event-page").textContent = "0 events";
   $("events-current").disabled = $("events-back").disabled = $("events-next").disabled = true;
   $("view-title").textContent = "Playback";
+  $("view-title").removeAttribute("data-live");
   $("clock").textContent = "0.000s";
   if (!id) {
     status("Choose a recording.");
@@ -1520,13 +1586,11 @@ async function action(callback) {
   busy = true;
   pause();
   const controls = [
-    "archive-source", "archive-search", "archive-sort", "tcp-file", "tcp-connect",
-    "import",
-    "refresh",
-    "library",
+    "archive-source", "archive-search", "archive-sort", "refresh",
     "export-raw",
     "export-json",
   ];
+  updateSources();
   controls.forEach((id) => ($(id).disabled = true));
   try {
     await callback();
@@ -1535,7 +1599,7 @@ async function action(callback) {
   } finally {
     busy = false;
     controls.forEach((id) => ($(id).disabled = false));
-    $("tcp-connect").disabled = BATTLE_OFFLINE;
+    updateSources();
     $("export-raw").disabled = $("export-json").disabled =
       !identity || !summary;
   }
@@ -1573,7 +1637,7 @@ $("import").onchange = () =>
 $("refresh").onclick = () => action(() => library());
 $("library").onchange = () => {
   describeLog($("archive-detail"), archiveRows.find(row => row.id === $("library").value));
-  openLog($("library").value);
+  action(() => openLog($("library").value));
 };
 $("sources-toggle").onclick = () => {
   const sources = $("sources");

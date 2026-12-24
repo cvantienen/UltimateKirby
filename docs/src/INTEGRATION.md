@@ -4,8 +4,8 @@ Use a compatible Atmosphere/Skyline setup with NRO Hook, both Standard NROs, and
 
 1. Fully close Smash and back up your current plugins and configuration.
 2. Use one Standard package or [build it locally](BUILD.md) in `deployment/Standard/`. Keep `VALIDATION.json` on the computer. Keep NRO Hook and one matching `libimgui_smash.nro` host installed separately.
-3. In [Workbench](WORKBENCH.md), select the named MCP server and deploy. Workbench stages and verifies `libgame_reader.nro` and `libkirby_assist.nro` together under `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. Keep one copy of each, never mix releases, and leave unrelated plugins untouched.
-4. Keep `sd:/ultimate/kirby_assist/fighters/*.toml` and optional `templates.toml` when replacing the pair. Select the fighter or template replacement checkboxes only to install the packaged configuration. [Migrate shared templates](SETTINGS_REFERENCE.md#migration) before retiring `configs.toml`.
+3. In [Workbench](WORKBENCH.md#configuration-transfers), select the intended MCP server or [FTP destination](BUILD.md#optional-ftp-fallback) and confirm Smash is closed. Leave replacements unchecked to keep `sd:/ultimate/kirby_assist/fighters/*.toml` and optional `templates.toml`. Check only the files you intend to replace. [Migrate shared templates](SETTINGS_REFERENCE.md#migration) before retiring `configs.toml`.
+4. Choose **Upload built** for an existing package or **Build + Upload** to include saved source edits in a new package. Workbench stages and verifies `libgame_reader.nro` and `libkirby_assist.nro` together under `sd:/atmosphere/contents/01006A800016E000/romfs/skyline/plugins/`. Keep one copy of each and leave unrelated plugins untouched.
 5. Start Smash and test one input at a time in an offline Training session.
 
 ## First check

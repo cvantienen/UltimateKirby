@@ -215,7 +215,7 @@ const sectionPages = new Map(
   ),
 );
 const lastWorkspacePages = { workshop: "editor", releases: "ship" };
-function navigateWorkspace(name) {
+function tab(name) {
   const section = Object.hasOwn(workspaceSections, name)
     ? name
     : sectionPages.get(name);
@@ -347,7 +347,7 @@ function initDashboard() {
       "home";
     setSidebar(localStorage.getItem("wb-sidebar-hidden") === "true");
   } catch (_) {}
-  navigateWorkspace(saved);
+  tab(saved);
   showOfflineSmoke();
   if (window.lucide) lucide.createIcons();
   $("outputFilter").addEventListener("input", renderConsole);

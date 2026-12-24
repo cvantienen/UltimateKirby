@@ -1,8 +1,8 @@
 //! Game-thread capture transaction: collect native observations, freeze copied
 //! battle facts, and hand off to snapshot-only assistance evaluation.
 //! Native accessors and lazy readers never cross the decision boundary.
-use super::*;
 use super::targets as observations;
+use super::*;
 
 mod collection;
 use crate::api::*;
@@ -37,7 +37,10 @@ impl CaptureContext<'_> {
         }
         let context = GameplayContext {
             position: self.reads.position(self.object),
-            velocity: [self.reads.speed_x(self.object), self.reads.speed_y(self.object)],
+            velocity: [
+                self.reads.speed_x(self.object),
+                self.reads.speed_y(self.object),
+            ],
             facing: self.reads.facing(self.object),
             grab_scale: Some(self.reads.scale(self.object)),
             ..self.own.gameplay_context()
@@ -47,20 +50,36 @@ impl CaptureContext<'_> {
     }
 }
 
-pub(super) unsafe fn collect(request: Request) -> Option<Response> {
-    let Request { generation, update, local:object_id, index, config, needs, mut policy, .. } = request;
-    let (baseline,local_status,fighter_kind) = game::with_current(|sample,now| {
-        let fighter = sample.fighter(sample.local,now)?;
-        (fighter.stable_combat_pose() && (sample.generation,sample.update,sample.local)==(generation,update,object_id))
-            .then_some((sample.stamp(),fighter.status,fighter.kind))
+pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
+    let Request {
+        generation,
+        update,
+        local: object_id,
+        index,
+        config,
+        needs,
+        mut policy,
+        flags,
+        tracked,
+        preview,
+        observe_hit,
+    } = request;
+    let (baseline, local_status, fighter_kind) = game::with_current(|sample, now| {
+        let fighter = sample.fighter(sample.local, now)?;
+        let same_sample =
+            (sample.generation, sample.update, sample.local) == (generation, update, object_id);
+        (fighter.stable_combat_pose() && same_sample).then_some((
+            sample.stamp(),
+            fighter.status,
+            fighter.kind,
+        ))
     })??;
-    let object=observations::local_accessor(object_id,index)?;
+    let object = observations::local_accessor(object_id, index)?;
     let reads = frame::FrameReads::default();
     let own = observe_native_basics(&reads, object, &config);
     if own.native.status != local_status {
         return None;
     }
-    let flags = request.flags;
     let tech_obs = observe_tech_state(
         &reads,
         object,
@@ -76,14 +95,17 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
         config: &config,
         object_id,
         fighter_kind,
-        tracked: request.tracked, preview: request.preview, needs,
+        tracked,
+        preview,
+        needs,
         policy,
         flags,
-        observe_hit: request.observe_hit,
+        observe_hit,
         own,
         tech_obs,
     };
     let collected = collect_observations(&capture);
+    let counter = counter_frame(&capture, &collected.ledge);
     if !game::complete() {
         return None;
     }
@@ -106,9 +128,18 @@ pub(super) unsafe fn collect(request: Request) -> Option<Response> {
     if current != baseline {
         return None;
     }
-    if !game::complete() || observations::local_accessor(object_id,index)!=Some(object) {return None;}
-    Some(Response {facts: collected, own, tech_obs, floor_history: capture.policy.floor_history,
-        grab_clock_opponent, guard_clock})
+    if !game::complete() || observations::local_accessor(object_id, index) != Some(object) {
+        return None;
+    }
+    let response = Response {
+        facts: collected,
+        own,
+        tech_obs,
+        floor_history: capture.policy.floor_history,
+        grab_clock_opponent,
+        guard_clock,
+    };
+    Some((response, counter))
 }
 
 unsafe fn observe_native_basics(
@@ -157,7 +188,8 @@ unsafe fn observe_tech_state(
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
     let clatter = clatter_remaining.is_finite() && clatter_remaining > 0.0;
-    let input_delay = f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES);
+    let input_delay =
+        f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES);
     let assessment = assess_tech(
         reads,
         object,
@@ -170,7 +202,12 @@ unsafe fn observe_tech_state(
     let tech = !clatter && assessment.contact_in.is_some();
     let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
     TechObservation {
-        assessment, clatter_remaining, native_guard, reaction_remaining,
-        clatter, tech, auto_tech_enabled,
+        assessment,
+        clatter_remaining,
+        native_guard,
+        reaction_remaining,
+        clatter,
+        tech,
+        auto_tech_enabled,
     }
 }

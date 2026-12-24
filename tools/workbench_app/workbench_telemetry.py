@@ -224,6 +224,8 @@ class Telemetry:
                     skipped_ticks=self.skipped_ticks, gap_events=self.gap_events, longest_gap=self.longest_gap,
                     unavailable_queries=self.unavailable_queries, frames_with_unavailable=self.frames_with_unavailable,
                     record_error=self.state.get('record_error'),
+                    record_samples=self.record_samples if self.record_path else 0,
+                    record_directory=str(self.battle.directory),
                     filename=self.record_path.name if self.record_path else None)
 
     def _start_recording(self):
@@ -234,16 +236,24 @@ class Telemetry:
         self.record_samples = self.record_sequence = 0
         self.state.pop('record_error', None)
         self.record_origin = self.latest.elapsed_us
-        # A clip is an independent KBTM stream. Seed change-only state, never old fighters.
-        self._record(self.latest._replace(kind=HELLO, generation=0, payload=b''))
-        for kind, payload in self.context_packets.items():
-            self._record(self.latest._replace(kind=kind, generation=0, payload=payload))
+        # Seed change-only context only when a new observation actually arrives.
+        self.record_context = (self.latest, self.context_packets.copy())
 
     def _record(self, packet):
         if not self.recording:
             return
-        size = HEADER.size + len(packet.payload)
         sample = packet.kind in (FRAME, SCENE, MENU, END)
+        if self.record_context is not None:
+            if not sample:
+                return
+            initial, context = self.record_context
+            self.record_context = None
+            self._record(initial._replace(kind=HELLO, generation=0, payload=b''))
+            for kind, payload in context.items():
+                self._record(initial._replace(kind=kind, generation=0, payload=payload))
+            if not self.recording:
+                return
+        size = HEADER.size + len(packet.payload)
         if self.recording.tell() + size > MAX_MATCH_BYTES or self.record_samples + sample > MAX_FRAMES:
             self._finish_recording()
             self.state['record_error'] = 'Recording reached the replay limit'
@@ -266,6 +276,7 @@ class Telemetry:
     def _finish_recording(self):
         if self.recording:
             file, self.recording = self.recording, None
+            self.record_context = None
             try:
                 file.close()
             except OSError as error:
@@ -304,6 +315,9 @@ class Telemetry:
                         now = time.monotonic()
                         if packet.kind == HELLO:
                             baseline = packet.dropped, packet.failures
+                        # A Start during frame decoding must not include the in-flight frame.
+                        with self.state_lock:
+                            recorder = self.recording
                         changes = frame_info(packet, baseline)
                         changes['bytes'] = total
                         if now - start >= 1:
@@ -345,7 +359,8 @@ class Telemetry:
                                     self.context_packets.pop(MENU, None)
                             elif packet.kind == END and self.state.get('scene', {}).get('phase') == 'Playing':
                                 self.context_packets.pop(SCENE, None)
-                            self._record(packet)
+                            if recorder is not None and recorder is self.recording:
+                                self._record(packet)
                             if packet.kind in (FRAME, SCENE, MENU, END):
                                 changes.update(samples=index + 1, sample_us=packet.elapsed_us)
                                 if packet.kind == FRAME:

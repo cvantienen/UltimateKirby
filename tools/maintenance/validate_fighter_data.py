@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """Validate the canonical, offline Ultimate fighter stats and frame-data file."""
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
 import argparse
 import json
 from pathlib import Path

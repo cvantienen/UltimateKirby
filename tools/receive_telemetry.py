@@ -117,7 +117,7 @@ def receive(stream, archive=None, *, full=False, extract=None):
     previous_scene = None
     frames = total = dropped = failures = 0
     start = last = time.monotonic()
-    for header, kind, sid, seq, gen, us, lost, failed, payload in envelopes(stream, full=full, archive=archive):
+    for _, kind, sid, seq, gen, us, lost, failed, payload in envelopes(stream, full=full, archive=archive):
         if kind == FRAME:
             frames += 1
             if frames == 1:

@@ -35,7 +35,9 @@ Match the compiled default layout in Smash. Set A to Attack, B to Special, R and
 
 Keep Tap Jump off when practicing directional recipes. Kirby's forward-facing attack-cancel Bair and physical C-stick tilt correction use **C-stick Tilt Attack**. The plugin translates assisted inputs and lets Smash apply your saved mapping.
 
-Fighter-specific assignment slots are **X**, **Y**, **L3**, **R3**, and the four **D-pad** directions. Trigger buttons keep their native roles. The built-in picker offers **Default**, **Ledge trump**, and **L mode swap**. Existing `ledge_assist` and `turbo_teabag` assignments still load. Retired `counter_hold` and `counter_toggle` bindings parse but do nothing. To request Down+B yourself, assign `actions = "down_special:4"`. For a short hop, use a recipe such as `actions = "short_hop:1"`. [Assignment syntax](SEQUENCE_SYNTAX_CHEATSHEET.md#button-assignments-and-templates)
+Fighter-specific assignment slots are **X**, **Y**, **L3**, **R3**, and the four **D-pad** directions. Trigger buttons keep their native roles. The built-in picker offers **Default**, **Ledge trump**, and **L mode swap**. Existing `ledge_assist` and `turbo_teabag` assignments still load.
+
+A saved `counter_hold` binding works only on **Lucina’s Y** while physically held. `counter_toggle` is inactive. To request Down+B yourself, assign `actions = "down_special:4"`. For a short hop, use a recipe such as `actions = "short_hop:1"`. [Assignment syntax](SEQUENCE_SYNTAX_CHEATSHEET.md#button-assignments-and-templates)
 
 ## Training Modpack
 

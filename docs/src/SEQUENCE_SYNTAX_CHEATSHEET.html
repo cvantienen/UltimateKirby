@@ -541,7 +541,7 @@ start_delay = 0
 actions = &quot;short_hop:1&quot;
 default = true
 </code></pre>
-<p>A button recipe can set <code>while_held = true</code> to repeat its tape. For a built-in, use <code>builtin = "normal"</code>, <code>"ledge_trump"</code>, or <code>"l_mode_swap"</code>. Default uses stable ID <code>__normal_button</code>. Omit actions and active reaction/loop settings from a built-in entry. Older <code>ledge_assist</code> and <code>turbo_teabag</code> entries still load. <code>counter_hold</code> and <code>counter_toggle</code> are retired and inert. A manual <code>actions = "down_special:4"</code> recipe still works. <a href="CONTROLS/#controller-layouts" data-source-href="CONTROLS.md#controller-layouts">Controls</a></p>
+<p>A button recipe can set <code>while_held = true</code> to repeat its tape. For a built-in, use <code>builtin = "normal"</code>, <code>"ledge_trump"</code>, or <code>"l_mode_swap"</code>. Default uses stable ID <code>__normal_button</code>. Omit actions and active reaction/loop settings from a built-in entry. Older <code>ledge_assist</code> and <code>turbo_teabag</code> entries still load. A saved <code>counter_hold</code> binding works only on Lucina’s Y while held. <code>counter_toggle</code> is inactive. A manual <code>actions = "down_special:4"</code> recipe still works. <a href="CONTROLS/#controller-layouts" data-source-href="CONTROLS.md#controller-layouts">Controls</a></p>
 <p>Put generic recipe starters in optional <code>templates.toml</code>. Use <strong>Actions → Use sequence or template</strong> to apply one to a fighter. Templates can hold timings, actions and <code>ground_only</code>. Keep default, mode, built-in, active reaction, and held-loop out of a template.</p>
 <pre><code class="language-toml">[template.quick_shield]
 name = &quot;Four-frame shield&quot;
@@ -603,7 +603,7 @@ actions = &quot;shield:4&quot;
 </table>
 <p>The reaction tokens are <code>off</code>, <code>auto_roll</code>, <code>auto_spot_dodge</code>, <code>auto_air_dodge</code>, <code>auto_shield_grab</code>, <code>auto_grab_dodged</code>, <code>auto_shield_backup</code>. Omit <code>reaction</code> for a manual entry, or use <code>reaction = "off:30:12"</code>. Every explicit reaction value requires an event and horizontal and vertical limits, including <code>off</code>. See <a href="ASSISTS/#reaction-rules" data-source-href="ASSISTS.md#reaction-rules">reaction rules</a>.</p>
 <h2>Fighter setting bounds</h2>
-<p>Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Legacy <code>counter_*</code> and <code>reflect_*</code> settings still parse but have no effect. Check <a href="SETTINGS_REFERENCE/#fighter-overrides" data-source-href="SETTINGS_REFERENCE.md#fighter-overrides">settings</a> for defaults and selector numbers.</p>
+<p>Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Delete retired <code>counter_*</code> and <code>reflect_*</code> fighter settings before loading; the parser rejects them. Check <a href="SETTINGS_REFERENCE/#fighter-overrides" data-source-href="SETTINGS_REFERENCE.md#fighter-overrides">settings</a> for defaults and selector numbers.</p>
 <table>
 <thead>
 <tr>

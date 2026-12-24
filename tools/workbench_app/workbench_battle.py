@@ -537,10 +537,9 @@ def _link_collision_details(row):
             continue
         detail['shape'] = ('sphere', 'aabb', 'capsule')[int(shape)]
         attack = detail['values']
-        def transform(endpoint):
-            return joints.get((detail['object'], attack['node'], tuple(attack[endpoint])))
-        start = transform('start')
-        end = start if detail['shape'] == 'sphere' else transform('end')
+        origin = detail['object'], attack['node']
+        start = joints.get((*origin, tuple(attack['start'])))
+        end = start if detail['shape'] == 'sphere' else joints.get((*origin, tuple(attack['end'])))
         if start is not None and end is not None:
             detail['world_endpoints'] = {'start': start, 'end': end}
     for obj, node in guards.items():
@@ -627,7 +626,7 @@ _ACTIVE_VOLUME = {254: 'shield', 256: 'reflector', 258: 'absorber', 656: 'search
 
 def _check_collision_slots(slots, recognized, totals):
     """Match observations within one update, including the owning object and slot."""
-    for (obj, module, group, part), slot in slots.items():
+    for (obj, module, _, _), slot in slots.items():
         counts = totals[module]
         search = module == 'search'
         world = slot.get('search_world' if search else module)
@@ -964,6 +963,11 @@ def deferred_status_work(row):
             if f['id'] in changing and f['id'] in targets and f['id'] not in work]
 
 
+def _fighter_event(index, elapsed, fighter, kind, text):
+    return {'index': index, 'time_us': elapsed, 'type': kind, 'fighter': fighter['id'],
+            'text': f"{fighter['name']} · {text}"}
+
+
 def decode(data, vocabulary=None):
     if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC game log (256 bytes to 24 MiB)')
@@ -1084,15 +1088,14 @@ def decode(data, vocabulary=None):
                 old = previous.get(identity)
                 if not old:
                     continue
-                def event(kind, text):
-                    events.append({'index': index, 'time_us': elapsed, 'type': kind, 'fighter': identity, 'text': f"{f['name']} · {text}"})
                 if f['status'] != old['status']:
-                    event('status', f"{old['status_name']} → {f['status_name']}")
+                    events.append(_fighter_event(index, elapsed, f, 'status', f"{old['status_name']} → {f['status_name']}"))
                 if f['combat_state_available'] and old['combat_state_available'] and f['damage'] > old['damage'] + 0.01:
-                    event('damage', f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)")
+                    text = f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)"
+                    events.append(_fighter_event(index, elapsed, f, 'damage', text))
                 prior = observed_stocks.get((identity, f['slot'], f['kind']))
                 if 'stocks' in f and prior is not None and int(f['stocks']) < int(prior):
-                    event('stock', f"Stock count {prior} → {f['stocks']}")
+                    events.append(_fighter_event(index, elapsed, f, 'stock', f"Stock count {prior} → {f['stocks']}"))
         # Keep the last observed count only across consecutive identity-only
         # samples. Report the new count when first observed, never backdate it.
         observed_stocks = {

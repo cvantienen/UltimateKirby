@@ -34,10 +34,18 @@ pub(crate) fn selected_hid_buttons(player: u32) -> Option<u64> {
     call(api::HID, &player).flatten()
 }
 pub(crate) static SERVICE: OnceLock<api::Exchange> = OnceLock::new();
+type ExchangeBuffer = [u8; bridge::MAX_BYTES];
+type CaptureResult = (
+    api::Response,
+    kirby_assist_core::assistance::autopilot_guard::CounterFrame,
+);
+
 thread_local! {
     static FRAME: RefCell<Option<(api::Baseline, Instant)>> = const { RefCell::new(None) };
-    static VALID:Cell<bool>=const{Cell::new(false)};
-    static BUFFERS:RefCell<([u8;bridge::MAX_BYTES],[u8;bridge::MAX_BYTES])>=const{RefCell::new(([0;bridge::MAX_BYTES],[0;bridge::MAX_BYTES]))};
+    static VALID: Cell<bool> = const { Cell::new(false) };
+    static BUFFERS: RefCell<(ExchangeBuffer, ExchangeBuffer)> = const {
+        RefCell::new(([0; bridge::MAX_BYTES], [0; bridge::MAX_BYTES]))
+    };
 }
 
 pub(crate) fn call<T: serde::Serialize, R: serde::de::DeserializeOwned>(
@@ -62,16 +70,14 @@ fn exchange<T: serde::Serialize, R>(
     })
 }
 /// Single acquisition boundary for all battle policies, tied to the current mapper lease.
-pub(crate) fn snapshot(request: api::Request) -> Option<api::Response> {
-    let id = with_current(|base, _| (base.generation, base.update, base.local, base.index))?;
-    if id
-        != (
-            request.generation,
-            request.update,
-            request.local,
-            request.index,
-        )
-    {
+pub(crate) fn snapshot(request: api::Request) -> Option<CaptureResult> {
+    let matches = with_current(|base, _| {
+        base.generation == request.generation
+            && base.update == request.update
+            && base.local == request.local
+            && base.index == request.index
+    })?;
+    if !matches {
         return None;
     }
     let response = unsafe { observation::collect(request) }?;

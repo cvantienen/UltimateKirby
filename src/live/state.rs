@@ -66,7 +66,87 @@ impl SessionRouteState {
     }
 }
 
+pub(super) struct InputDelay {
+    jump_held: bool,
+    pending: Option<(u64, f32)>,
+    transitioning: Option<u8>,
+    samples: [u8; 3],
+    count: usize,
+}
+
+impl InputDelay {
+    const fn new() -> Self {
+        Self { jump_held: false, pending: None, transitioning: None, samples: [0; 3], count: 0 }
+    }
+
+    pub(super) fn abort(&mut self) {
+        self.pending = None;
+        self.transitioning = None;
+        self.jump_held = true;
+    }
+
+    pub(super) fn effective(&self, configured: u8) -> u8 {
+        let mut samples = self.samples;
+        samples.sort_unstable();
+        if self.count == 3 && samples[2] - samples[0] <= 2 {
+            configured.max(samples[1])
+        } else {
+            configured
+        }
+    }
+
+    // Count only confirmed idle animation progress before jump startup, never polls.
+    fn mapped(&mut self, pose: ManualContext, jump: bool, buttons: u32) {
+        use kirby_assist_core::fighters::native_states::{situation, status};
+        use kirby_assist_core::shared::native_input::*;
+        let edge = jump && !self.jump_held;
+        self.jump_held = jump;
+        if pose.stopped || pose.situation != situation::GROUND || pose.rate != 1.
+            || !pose.frame.is_finite() || pose.frame < 0.
+            || buttons & (MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD) != 0
+        {
+            self.pending = None;
+        } else if pose.status == status::WAIT && pose.motion != 0 {
+            if edge {
+                self.pending = self.pending.is_none().then_some((pose.motion, pose.frame));
+            } else if self.pending.is_some_and(|(motion, start)| motion != pose.motion
+                || !(0.0..=12.).contains(&(pose.frame - start))) {
+                self.pending = None;
+            }
+        } else {
+            self.pending = None;
+        }
+    }
+
+    fn elapsed(&self, last: Option<ManualContext>) -> Option<u8> {
+        let (motion, start) = self.pending?;
+        let last = last?;
+        let elapsed = last.frame - start;
+        (last.status == kirby_assist_core::fighters::native_states::status::WAIT
+            && last.motion == motion && (0.0..=12.).contains(&elapsed)).then_some(elapsed.round() as u8)
+    }
+
+    pub(super) fn observe(&mut self, pose: ManualContext, previous: Option<ManualContext>) {
+        use kirby_assist_core::fighters::native_states::{situation, status};
+        let transition = self.transitioning.take();
+        if pose.status == status::WAIT { return; }
+        let elapsed = transition.or_else(|| self.elapsed(previous));
+        self.pending = None;
+        let Some(elapsed) = elapsed else { return };
+        if pose.status == status::JUMP_SQUAT && pose.situation == situation::GROUND
+            && !pose.stopped && (0.0..=1.).contains(&pose.frame)
+        {
+            self.samples.rotate_left(1);
+            self.samples[2] = elapsed;
+            self.count = (self.count + 1).min(3);
+        }
+    }
+}
+
 pub(super) struct DeliveryState {
+    pub(super) delay: InputDelay,
+    pub(super) missed_at: Option<Instant>,
+    pub(super) ledge_hint: Option<u32>,
     pub(super) trace: kirby_assist_core::shared::reliability::DecisionTrace<128>,
     pub(super) latency: kirby_assist_core::shared::reliability::Latency,
     // Our mapper-call counter, NOT a verified simulation-frame or HID clock.
@@ -164,6 +244,7 @@ pub(super) struct SurvivalState {
     pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::assistance::survival::auto_di::BlastZone>)>,
     /// Out-of-shield response policy state.
     pub(super) oos: kirby_assist_core::assistance::out_of_shield::Runtime,
+    pub(super) counter_history: kirby_assist_core::assistance::autopilot_guard::CounterHistory,
     pub(super) counter_press: bool,
     pub(super) counter_delivered: bool,
     pub(super) guard: kirby_assist_core::assistance::autopilot_guard::Runtime,
@@ -221,6 +302,7 @@ impl SurvivalState {
             damage_trajectory: None,
             damage_geometry: None,
             oos: kirby_assist_core::assistance::out_of_shield::Runtime::new(),
+            counter_history: kirby_assist_core::assistance::autopilot_guard::CounterHistory::new(),
             counter_press: false,
             counter_delivered: false,
             guard: kirby_assist_core::assistance::autopilot_guard::Runtime::new(),
@@ -260,6 +342,7 @@ impl State {
             self.combat.manual_jump_fence = Default::default();
             return;
         };
+        self.delivery.delay.mapped(context, held, mapped);
         self.combat.manual_jump_fence.sample(object_id, fighter_kind, held, GameplayContext {
             gameplay: true,
             status: context.status,
@@ -440,6 +523,9 @@ impl State {
                 observation_sequence: 0,
             },
             delivery: DeliveryState {
+                delay: InputDelay::new(),
+                missed_at: None,
+                ledge_hint: None,
                 trace: kirby_assist_core::shared::reliability::DecisionTrace::new(),
                 latency: kirby_assist_core::shared::reliability::Latency { samples: 0, total_us: 0, maximum_us: 0, over_250_us: 0, over_750_us: 0 },
                 raw_tick: 0,
@@ -500,7 +586,11 @@ impl State {
         use kirby_assist_core::fighters::native_states::status;
         let turn = next.filter(|s| matches!(*s, status::TURN | status::SQUAT_RV))
             .map(|_| std::mem::take(&mut self.combat.tilt_turn));
-        self.interrupt_report();
+        let jump = if next == Some(status::JUMP_SQUAT) && self.delivery.missed_at.is_none() {
+            self.delivery.delay.elapsed(self.combat.manual_context)
+        } else { None };
+        self.miss_snapshot();
+        self.delivery.delay.transitioning = jump;
         if let Some(turn) = turn {
             self.combat.tilt_turn = turn;
         }
@@ -508,13 +598,27 @@ impl State {
 
     pub(super) fn interrupt_if_pending(&mut self, pending: &std::sync::atomic::AtomicBool) {
         if pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
-            self.interrupt_report();
+            self.miss_snapshot();
         }
+    }
+
+    pub(super) fn miss_snapshot(&mut self) {
+        if self.delivery.missed_at.is_some() {
+            // Forget tracking, not the high-water mark used to reject old snapshots.
+            let last = self.delivery.evaluated_snapshot;
+            self.cancel();
+            self.delivery.evaluated_snapshot = last;
+            return;
+        }
+        self.delivery.missed_at = Some(self.delivery.request_seen.unwrap_or_else(Instant::now));
+        self.delivery.ledge_hint = self.combat.ledge.policy().and_then(LedgeTrap::target);
+        self.interrupt_report();
     }
 
     /// A passthrough poll breaks playback continuity, not the fighter session.
     /// Keep event memory, mapped grab fences, spacing releases and tech lockout.
     pub(super) fn interrupt_report(&mut self) {
+        self.delivery.delay.abort();
         self.cancel_tool_proposals();
         self.delivery.manual_overlay = None;
         self.delivery.last_mapped_stick = None;
@@ -620,6 +724,9 @@ impl State {
         self.session_route.fighter_kind = None;
         self.delivery.evaluated_tick = None;
         self.delivery.evaluated_snapshot = None;
+        self.delivery.missed_at = None;
+        self.delivery.ledge_hint = None;
+        self.delivery.delay = InputDelay::new();
         self.delivery.policy = None;
         self.delivery.animation_clock = None;
         self.delivery.last_mapped_guard = false;

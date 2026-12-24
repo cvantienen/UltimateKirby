@@ -72,6 +72,7 @@ mod decisions;
 fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
     let object_id = 7;
     decisions::BattleSnapshot {
+        counter: None,
         provenance: decisions::SnapshotProvenance {
             id: BASELINE,
             baseline_captured: Instant::now(), completed: Instant::now(),
@@ -912,6 +913,42 @@ fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
 }
 
 #[test]
+fn confirmed_manual_jumps_estimate_delay_in_native_frames_only() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    use kirby_assist_core::shared::native_input::MAPPED_JUMP;
+    let (mut state, _) = ready_state();
+    let config = Config::default();
+    let mut step = snapshot(&config);
+    let mut poll = |state: &mut State, status, frame, jump| {
+        step.facts.manual_context = ManualContext { status, frame, motion: 1, rate: 1., stopped: false,
+            facing: 1., situation: situation::GROUND };
+        decisions::publish_manual_context(state, &step);
+        state.observe_manual_jump(jump, if jump { MAPPED_JUMP } else { 0 });
+    };
+    for elapsed in [5., 6., 5.] {
+        assert_eq!(state.delivery.delay.effective(2), 2);
+        poll(&mut state, status::WAIT, 2., true);
+        for _ in 0..20 { poll(&mut state, status::WAIT, 2., false); }
+        poll(&mut state, status::WAIT, 2. + elapsed, false);
+        if elapsed == 6. {
+            state.interrupt_transition(Some(status::JUMP_SQUAT));
+        }
+        poll(&mut state, status::JUMP_SQUAT, 0., false);
+        assert!(state.delivery.missed_at.is_none());
+    }
+    assert_eq!(state.delivery.delay.effective(2), 5);
+    assert_eq!(state.delivery.delay.effective(8), 8);
+    state.delivery.evaluated_snapshot = Some(BASELINE);
+    state.delivery.request_seen = Some(Instant::now());
+    state.survival.counter_press = true;
+    state.miss_snapshot();
+    assert!(!state.survival.counter_press && state.delivery.request_seen.is_none());
+    assert_eq!(state.delivery.delay.effective(2), 5);
+    state.miss_snapshot();
+    assert_eq!(state.delivery.delay.effective(2), 2);
+}
+
+#[test]
 fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
     let config = Config::default();
     let (mut state, mut publication) = ready_state();
@@ -1205,6 +1242,33 @@ mod mapper_replay {
             decisions::sample_counter(&mut state, &step);
             assert_eq!(state.survival.counter_press, expected);
         }
+        use kirby_assist_core::assistance::autopilot_guard::{CounterFrame, CounterMove, CounterSample, Hitbox};
+        use kirby_assist_core::shared::observations::{trajectory::Motion, projectile_geometry::BodyBounds};
+        use kirby_assist_core::fighters::{fighter_kinds::GANONDORF, native_states::{situation::GROUND, status}};
+        let root = Motion { position: [20., 0.], velocity: [-1., 0.], air: None };
+        let key = CounterMove { source: 8, kind: GANONDORF, status: status::ATTACK_LW3,
+            motion: kirby_assist_core::shared::timing::motion_hash("attack_lw3"), facing: -1., scale: 1.,
+            situation: GROUND, defender_situation: GROUND };
+        let body = BodyBounds { origin: [0.; 3], dimensions: [1., 3., 1.] };
+        let frame = |key, frame, depth, hits| CounterFrame {
+            defender: Some((Motion { position: [0.; 2], velocity: [0.; 2], air: None }, body)),
+            attacks: vec![CounterSample { key, first: 10., frame, root, depth, hits }],
+        };
+        step.facts.ledge.guard_assessment = IncomingAssessment::Clear;
+        let check = |state: &mut State, observation: &CounterFrame, expected| {
+            let mut current = step;
+            current.counter = Some(observation);
+            decisions::sample_counter(state, &current);
+            assert_eq!(state.survival.counter_press, expected);
+        };
+        check(&mut state, &frame(key, 2., 0., vec![]), false);
+        let hit = Hitbox { start: [8., 1., 0.], end: [8., 1., 0.], radius: 1., velocity: [0.; 2] };
+        check(&mut state, &frame(key, 10., 0., vec![hit]), false);
+        check(&mut state, &frame(CounterMove { source: 9, ..key }, 2., 0., vec![]), false);
+        check(&mut state, &frame(CounterMove { facing: 1., ..key }, 2., 0., vec![]), false);
+        check(&mut state, &frame(key, 2., 10., vec![]), false);
+        check(&mut state, &frame(key, 3., 0., vec![]), false);
+        check(&mut state, &frame(key, 2., 0., vec![]), true);
         let gate = PollGate { policy_buttons: state.presentation.settings_menu.as_ref().unwrap().gameplay_buttons(), fresh: true, manual_scope: true, native_grab: false, mash_stick: None };
         let tools = ToolSamples { turbo_stick: None, pivot_stick: None, manual_context: Some(step.facts.manual_context),
             posture: Default::default(), damage: DamageStickSample { di_stick: None, sdi_stick: None, damage_stick: None } };

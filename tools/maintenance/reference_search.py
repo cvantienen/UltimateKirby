@@ -5,12 +5,6 @@ Uses only Python's standard library. Catalog text is streamed into SQLite, never
 executed, uploaded, or printed during indexing. Search returns complete entries.
 """
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
-
 import argparse
 import hashlib
 import json

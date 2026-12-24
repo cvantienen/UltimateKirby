@@ -122,6 +122,7 @@ function battleHarness() {
   const elements = new Map();
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, {checked:true, value:"", width:800, height:360,
+      style:{}, append(child){this.lastElementChild = child;},
       addEventListener(){}, getContext:() => ctx, replaceChildren(){}, classList:{toggle(){}}});
     return elements.get(id);
   };
@@ -131,10 +132,38 @@ function battleHarness() {
     Path2D:class {}, Image:class {constructor(){this.complete=true;this.naturalWidth=800;this.naturalHeight=360;}},
     requestAnimationFrame(){}, fetch:async () => {throw Error("offline fixture");}, URLSearchParams,
     console, setTimeout, setInterval(){}, BATTLE_TOKEN:"fixture", BATTLE_OFFLINE:false};
+  sandbox.document.createElement = () => element(Symbol());
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../../workbench_ui/battle.js"),"utf8"),sandbox);
   return {ctx, sandbox, element, storage, run:(code) => vm.runInContext(code,sandbox)};
 }
+test('record toggle ignores late polls and stops the same live clip', async () => {
+  const h = battleHarness(), calls = [];
+  h.sandbox.setTimeout = () => {};
+  let resolvePoll;
+  h.sandbox.fetch = async (_, options) => {
+    const {operation, token} = JSON.parse(options.body);
+    calls.push([operation, token]);
+    if (operation === 'poll') return new Promise(resolve => { resolvePoll = resolve; });
+    return {ok:true, json:async () => ({status:'Live', filename:'a.kbtm', recording:operation === 'start_recording'})};
+  };
+  const pending = h.run(`tcp = {live:true, token:'clip'}; pollTCP(tcp)`);
+  const button = h.element('record-toggle');
+  const starting = button.onclick();
+  assert.equal(button.disabled, true);
+  await starting;
+  resolvePoll({ok:true, json:async () => ({status:'Live', recording:false})});
+  await pending;
+  assert.equal(button.textContent, 'Stop recording');
+  for (const id of ['tcp-connect', 'tcp-file', 'library', 'import']) assert.equal(h.element(id).disabled, true);
+  await button.onclick();
+  assert.equal(button.textContent, 'Start recording');
+  for (const id of ['tcp-file', 'library', 'import']) assert.equal(h.element(id).disabled, false);
+  assert.equal(h.element('tcp-connect').disabled, true);
+  assert.equal(h.element('record-download').disabled, false);
+  assert.deepEqual(calls, [['poll','clip'], ['start_recording','clip'], ['stop_recording','clip']]);
+});
+
 test("arena redraw clears canvas, draws stage before fighters, and scales recorded shields", () => {
   const h = battleHarness();
   h.run(`stageAssets.set('battlefield', '/stage.png');
@@ -202,6 +231,17 @@ test("roster animates across a step and holds the recorded frame during stops",(
     assert.deepEqual(draw(f),draw({...f,stopped:true}),String(kind));
   }
 });
+test('paused seeks follow the timeline in both directions unless browsing manually', () => {
+  const h = battleHarness();
+  const requests = [];
+  h.sandbox.events = (start, around) => requests.push([start, around]);
+  h.run(`summary = {count:300}; eventTotal = 300; eventStart = 100;
+    eventButtons = [100,199].map(index => ({dataset:{index},classList:{add(){},remove(){}}}));
+    revealEvent = () => {}; selected = 250; highlightEvent(); selected = 0; highlightEvent();
+    $('events-follow').checked = false; selected = 299; highlightEvent()`);
+  assert.deepEqual(requests, [[0,true],[0,true]]);
+});
+
 test("speed changes keep playback at the displayed timestamp",()=>{
   const h=battleHarness();
   assert.equal(h.run('playing=true; visualTime=23456; $("speed").onchange(); playing && playTime===23456 && playOrigin===500'),true);

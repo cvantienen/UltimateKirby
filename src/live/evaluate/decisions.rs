@@ -21,6 +21,7 @@ use std::time::Instant;
 pub(super) struct BattleSnapshot<'a> {
     pub(super) provenance: SnapshotProvenance,
     pub(super) facts: CapturedFacts,
+    pub(super) counter: Option<&'a kirby_assist_core::assistance::autopilot_guard::CounterFrame>,
     pub(super) config: &'a Config,
     pub(super) object_id: u32,
     pub(super) fighter_kind: i32,
@@ -316,7 +317,15 @@ pub(super) fn publish_damage_contexts(state: &mut State, snapshot: &BattleSnapsh
 pub(super) fn publish_manual_context(state: &mut State, snapshot: &BattleSnapshot) {
     let stopped = snapshot.own.native.stopped;
     let TechObservation { clatter, assessment, .. } = snapshot.tech_obs;
-    state.combat.manual_context = Some(snapshot.facts.manual_context);
+    let pose = snapshot.facts.manual_context;
+    if snapshot.flags.capture_link || clatter || stopped {
+        state.delivery.delay.abort();
+    } else {
+        state.delivery.delay.observe(pose, state.combat.manual_context);
+    }
+    state.delivery.missed_at = None;
+    state.delivery.ledge_hint = None;
+    state.combat.manual_context = Some(pose);
     state.combat.posture_target = snapshot.facts.posture.target;
     state.combat.posture_floor_safe = snapshot.facts.posture.floor_safe;
     state.combat.turbo_ready =
@@ -465,17 +474,21 @@ pub(super) fn sample_counter(state: &mut State, snapshot: &BattleSnapshot) {
     use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment;
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
     let held = snapshot.fighter_kind == LUCINA && state.held_modes().counter_watch;
-    let incoming = snapshot.facts.ledge.guard_assessment;
+    let predicted = snapshot.counter.and_then(|frame| state.survival.counter_history.observe(frame));
+    let contact = match snapshot.facts.ledge.guard_assessment {
+        IncomingAssessment::ObservedGeometry { source: Some(id), time: Some(time), hit: true } => Some((id, time)),
+        IncomingAssessment::Clear | IncomingAssessment::ObservedGeometry { hit: false, .. } => predicted,
+        _ => None,
+    };
     let delay = snapshot.own.sequence_input_delay;
     // Lucina's Down B (Counter) starts on frame six, not the retaliatory hit's frame four.
     state.survival.counter_press = held && !snapshot.own.native.stopped
         && !snapshot.flags.capture_link && !snapshot.tech_obs.clatter
         && snapshot.facts.ledge.guard_context.is_some_and(|c| c.can_down_special)
         && (0.0..=12.).contains(&delay)
-        && matches!(incoming, IncomingAssessment::ObservedGeometry {
-            source: Some(id), time: Some(time), hit: true,
-        } if id != snapshot.object_id && id >> 28 == 0 && (delay + 6. ..=delay + 7.).contains(&time));
-    if !held || !matches!(incoming, IncomingAssessment::ObservedGeometry { hit: true, .. }) {
+        && contact.is_some_and(|(id, time)| id != snapshot.object_id && id >> 28 == 0
+            && (delay + 6. ..=delay + 7.).contains(&time));
+    if !held || contact.is_none() {
         state.survival.counter_delivered = false;
     }
 }

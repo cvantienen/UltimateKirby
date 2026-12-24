@@ -17,7 +17,7 @@ Each build creates a fresh `deployment/Standard/` with these paths relative to t
 
 `deployment/Standard/VALIDATION.json` is a local build record. Do not copy it to the SD card. Edit the source configuration, not the generated package: the next build replaces the package.
 
-Backups go directly in the checkout’s parent directory (`ROOT.parent`, here `/Users/bidoof/Documents/Development/AutoSmashMod/`). Run `python3 tools/release/build.py --no-backup` to skip the source backup ZIP. Back up private configuration separately.
+The build writes `kirby_assist-<version>-source.zip` in the checkout’s parent directory. Run `python3 tools/release/build.py --no-backup` to skip this source backup. Back up private configuration separately.
 
 The pair uses compiled gameplay defaults. Only `fighters/*.toml` and optional `templates.toml` are deployed as configuration. The reader starts on; [TCP telemetry](TELEMETRY.md) is off by default. A standalone reader build needs only `libgame_reader.nro` at runtime, plus the optional manually managed `/ultimate/game_reader/telemetry.conf` for TCP startup. Packaging does not overwrite it.
 

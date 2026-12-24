@@ -4,7 +4,6 @@ from __future__ import annotations
 import ftplib
 import hashlib
 import io
-import ipaddress
 import json
 import os
 import re
@@ -14,8 +13,8 @@ from pathlib import Path
 
 import switch_mcp
 import tool_paths
+from lan_network import private_ipv4
 
-LAN = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
 STATUS = 'Configured (FTP)'
 
 
@@ -42,8 +41,7 @@ class FTPDevice(switch_mcp.Device):
                 or type(port) is not int or not 1 <= port <= 65535 or not user
                 or not all(isinstance(s, str) and not re.search(r'[\r\n\x00]', s) for s in (user, password))):
             raise ValueError('Invalid FTP configuration')
-        address = ipaddress.IPv4Address(host)
-        if str(address) != host or not any(address in network for network in LAN):
+        if private_ipv4(host) != host:
             raise ValueError('FTP requires a private LAN IPv4 address')
         self.name = name
         self._host, self._port = host, port

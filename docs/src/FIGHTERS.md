@@ -16,7 +16,7 @@ Post-shieldstun grab startup uses the fighter chart. The Trainer entries use [Sq
 | [Fighter overrides](reference/fighter-overrides.csv) | Explicit values supplied by each fighter file |
 | [Fighter facts](reference/fighter-facts.csv) | Baseline stats, inclusive animation-frame spans, landing lag, and approximate grab reach |
 
-The recipe and override tables omit retired counter bindings and counter/reflector settings. Manual down-special recipes remain listed, even when named Counter. Compare with your installed TOML before assuming a default or override. Native frame data describes animations, while recipe durations describe input. Separate active spans preserve multihit gaps. Blank entries indicate unavailable reference data.
+The recipe and override tables omit both counter bindings (including Lucina’s Y hold) and retired counter/reflector settings. Manual down-special recipes remain listed, even when named Counter. Compare with your installed TOML before assuming a default or override. Native frame data describes animations, while recipe durations describe input. Separate active spans preserve multihit gaps. Blank entries indicate unavailable reference data.
 
 ## Code organization
 
@@ -30,7 +30,7 @@ The recipe and override tables omit retired counter bindings and counter/reflect
 - **Spacing and shield grabs** use the same rules for every fighter. Native reach, timing and saved settings can differ; there are no fighter-name shortcuts.
 - **Idle crouch** is available to everyone and starts off. **Tilt turning** is configurable in every profile. Only Kirby and Lucina default to turning for down tilt. Forward and up default off; explicit profile values override those defaults.
 - **Kirby only:** `fighters/kirby.rs` handles confirmed side-/down-tilt trips and first-hit forward-air follow-ups. Follow-ups retain their press/release through duplicate native frames; changed trip-target facts can cancel a follow-up but cannot advance another smash flick.
-- **Automatic counters and reflectors** are retired. Legacy keys and bindings still parse but cannot request inputs. You can still assign a manual `down_special` recipe.
+- **Lucina** supports [hold-to-counter](ASSISTS.md) with a saved `counter_hold` binding on Y. Counter toggle and automatic reflectors are retired. You can still assign a manual `down_special` recipe.
 
 ## Fighter-specific notes
 

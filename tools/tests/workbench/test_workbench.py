@@ -18,6 +18,15 @@ DEST = b"# keep other fighters\n[yoshi.roll.perfect]\nstart_delay=0\nactions=b:4
 
 
 class HistoryAndLauncherTests(unittest.TestCase):
+    def test_selected_checkout_state_follows_cli_then_environment_then_project(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder, patch.dict('os.environ', clear=True):
+            root = Path(folder).resolve()
+            project = root / 'other'
+            self.assertEqual(workbench.state_directory(project), root / 'other-workbench-state')
+            with patch.dict('os.environ', KIRBY_ASSIST_STATE_DIR=str(root / 'custom')):
+                self.assertEqual(History().directory, root / 'custom')
+                self.assertEqual(workbench.state_directory(project, root / 'explicit'), root / 'explicit')
+
     def test_malformed_history_metadata_cannot_crash_controller(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
             history = History(Path(directory))

@@ -33,7 +33,7 @@ Idle crouch is opt-in for every fighter and starts off. Crouch proximity require
 | `grab_dodge_default` | Grab avoidance at startup | true | true / false |
 | `out_of_shield_default` | Automatic grabs at startup | true | true / false |
 | `grab_dodge_lookahead` | Grab dodge forecast frames | 6 | 1–8 frames |
-| `shield_forecast` | Shield: forecast frames | 5 | 0–10 frames |
+| `shield_forecast` | Shield and spacing scan before adding [effective input delay](ASSISTS.md#spacing-and-attack-timing) | 5 | 0–10 frames; 0 checks current overlap only |
 | `shield_hold` | Shield: release-tail frames | 0 | 0–20 frames |
 | `auto_di_default` | Auto DI (experimental) | false | true / false |
 | `auto_sdi_default` | Auto SDI (experimental) | false | true / false |

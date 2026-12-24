@@ -1,16 +1,20 @@
 """Read, validate and edit independent TOML configuration files."""
 from __future__ import annotations
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import tool_paths
+
 import argparse
 import os
 import re
 import secrets
+import sys
 import tomllib
+from pathlib import Path
 
-ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).expanduser().resolve()
+TOOLS = str(Path(__file__).resolve().parents[1])
+if TOOLS not in sys.path:
+    sys.path.insert(0, TOOLS)
+from tool_paths import project_root
+
+ROOT = project_root()
 SOURCE = ROOT / 'deployment/ultimate/kirby_assist/templates.toml'
 MAX_BYTES = 512 * 1024
 RESERVED_FIGHTER_IDS = ('universal', 'settings', 'menu', 'template', 'config', 'configs', 'templates')

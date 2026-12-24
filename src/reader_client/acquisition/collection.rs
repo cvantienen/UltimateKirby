@@ -12,6 +12,11 @@ use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Oppone
 use kirby_assist_core::assistance::survival::auto_di;
 
 impl CaptureContext<'_> {
+    fn defense_envelope(&self) -> autopilot_guard::Envelope {
+        self.policy.analysis_settings.defense_envelope(self.fighter_kind)
+            .with_delivery_delay(self.own.sequence_input_delay)
+    }
+
     // On the first frame out of shieldstun CONT_CATCH can already be
     // enabled while INVALID_CATCH_FRAME is still counting down. Unknown
     // work reads return -1 and must not admit a grab.
@@ -77,7 +82,7 @@ pub(super) unsafe fn collect_observations(capture: &CaptureContext) -> CapturedF
             object_id,
             reads.position(object),
             [reads.speed_x(object), reads.speed_y(object)],
-            capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
+            capture.defense_envelope(),
         );
     }
     let shield_threat = ledge.guard_assessment.imminent(capture.own.sequence_input_delay);
@@ -200,7 +205,7 @@ pub(super) unsafe fn collect_spacing(
             capture.object_id,
             context.position,
             context.velocity,
-            capture.policy.analysis_settings.defense_envelope(capture.fighter_kind),
+            capture.defense_envelope(),
         );
         context.shield_threat = incoming.contact_within(context.input_delay, 1.);
     }
@@ -490,7 +495,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                 guard_ready &= !kirby_assist_core::assistance::controller::action_owner::native_grab_active(
                     assessment.status,
                 ) && !capture.flags.capture_link;
-                let mut envelope = capture.policy.analysis_settings.defense_envelope(capture.fighter_kind);
+                let mut envelope = capture.defense_envelope();
                 if counter_ready {
                     envelope.forecast = capture.own.sequence_input_delay + 7.;
                 }
@@ -554,6 +559,76 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
         guard_assessment,
         guard_context: ledge_observation.map(|(context, _, _)| context),
     }
+}
+
+pub(super) unsafe fn counter_frame(capture: &CaptureContext, ledge: &LedgeFacts) -> autopilot_guard::CounterFrame {
+    use super::super::hitboxes::{AttackScan, DamageSlot};
+    use kirby_assist_core::shared::observations::{projectile_geometry::Body, trajectory::Motion};
+    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA, native_states::status};
+    let mut result = autopilot_guard::CounterFrame::default();
+    if capture.fighter_kind != LUCINA || !game::supported_spacing_version() { return result; }
+    let reads = capture.reads;
+    let defender_situation = capture.own.native.situation;
+    let ready = ledge.guard_context.is_some_and(|c| c.can_down_special);
+    let movement = |object, situation| -> Option<Motion> {
+        let air = match situation {
+            situation::GROUND => None,
+            situation::AIR => Some(reads.air_physics(object, false)?),
+            _ => return None,
+        };
+        Some(Motion { position: reads.position(object), velocity: reads.movement_velocity(object, false), air })
+    };
+    let Some(roster) = reads.roster() else { return result };
+    let team = reads.team(capture.object);
+    let Some(statuses) = game::with_current(|sample, _| {
+        sample.fighters.map(|actor| actor.map(|f| (f.id, f.status)))
+    }) else { return result };
+    for source in roster.into_iter().flatten() {
+        if !statuses.iter().flatten().any(|&(id, s)| id == source && (status::ATTACK..=status::ATTACK_AIR).contains(&s)) {
+            continue;
+        }
+        let Some(enemy) = reads.hostile_fighter(source, capture.object_id, team) else { continue };
+        let status = reads.status_kind(enemy);
+        if !(status::ATTACK..=status::ATTACK_AIR).contains(&status) || reads.is_stop(enemy)
+            || reads.capture_link(enemy) || reads.motion_rate(enemy) != 1. { continue; }
+        let kind = reads.fighter_kind(enemy);
+        let motion = reads.motion_kind(enemy);
+        let Some(data) = fighter_data::fighter(kind).and_then(|f| f.move_for_motion(motion)) else { continue };
+        let Some(first) = data.active.iter().map(|s| s.first).min() else { continue };
+        let first = f32::from(first) - 1.;
+        let frame = reads.motion_frame(enemy);
+        if !data.has_damage_data()
+            || !(0.0..=first).contains(&frame)
+            || first - frame > autopilot_guard::COUNTER_LOOKAHEAD_FRAMES
+        {
+            continue;
+        }
+        let active = frame == first;
+        if (!active && !ready) || game::fighter_attack_active(enemy) != Some(active) {
+            continue;
+        }
+        let situation = reads.situation_kind(enemy);
+        let Some(root) = movement(enemy, situation) else { continue };
+        let depth = game::pos_z(enemy);
+        let facing = reads.facing(enemy);
+        let scale = reads.scale(enemy);
+        if !depth.is_finite() || facing.abs() != 1. || !(0.01..=10.).contains(&scale) { continue; }
+        let key = autopilot_guard::CounterMove { source, kind, status, motion, facing, scale, situation, defender_situation };
+        let mut hits = Vec::new();
+        if active {
+            let mut scan = AttackScan::new(enemy);
+            while let Some(slot) = scan.next_damage(reads, defender_situation, [0.; 2], false) {
+                if let DamageSlot::Hitbox(hit) = slot { hits.push(hit); }
+            }
+            if hits.is_empty() { continue; }
+        } else if result.defender.is_none() {
+            let Body::Measured(body) = reads.body(capture.object, true) else { continue };
+            let Some(own) = movement(capture.object, defender_situation) else { continue };
+            result.defender = Some((own, body));
+        }
+        result.attacks.push(autopilot_guard::CounterSample { key, first, frame, root, depth, hits });
+    }
+    result
 }
 
 /// Only standard directional motions can be selected again by the spacing controller.

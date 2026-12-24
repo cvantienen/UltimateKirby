@@ -1,12 +1,6 @@
 """Host-only operation journal and verified MCP receipts."""
 from __future__ import annotations
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
-
 import codecs
 import contextlib
 from datetime import datetime, timezone
@@ -19,10 +13,16 @@ import subprocess
 import sys
 import uuid
 
-ROOT = Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", Path(__file__).resolve().parents[2])).expanduser().resolve()
-TOOLS_DIR = tool_paths.resource_root()
-STATE = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", ROOT.parent / (ROOT.name + "-workbench-state"))).expanduser().resolve()
-os.environ.setdefault("KIRBY_ASSIST_STATE_DIR", str(STATE))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import tool_paths
+
+ROOT = tool_paths.project_root()
+
+
+def state_directory(project: Path, override: Path | None = None) -> Path:
+    default = project.parent / (project.name + '-workbench-state')
+    path = override if override is not None else Path(os.environ.get('KIRBY_ASSIST_STATE_DIR', default))
+    return path.expanduser().resolve()
 
 
 def digest(data: bytes) -> str:
@@ -63,10 +63,10 @@ def receipts(path: Path) -> dict:
 
 
 class History:
-    def __init__(self, directory: Path = STATE):
-        self.directory = directory
-        self.path = directory / "history.jsonl"
-        (directory / "logs").mkdir(parents=True, exist_ok=True)
+    def __init__(self, directory: Path | None = None):
+        self.directory = directory if directory is not None else state_directory(ROOT)
+        self.path = self.directory / "history.jsonl"
+        (self.directory / "logs").mkdir(parents=True, exist_ok=True)
 
     def append(self, event: dict):
         with self.path.open("a") as handle:
@@ -80,6 +80,7 @@ class History:
         base = {"id": token, "action": action, "time": datetime.now(timezone.utc).isoformat(),
                 "details": details, "log": str(log)}
         # Fail before any operation if the journal/log cannot be written.
+        log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("x") as handle:
             self.append({**base, "status": "started"})
             try:

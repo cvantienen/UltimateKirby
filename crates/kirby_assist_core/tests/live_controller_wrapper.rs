@@ -149,8 +149,8 @@ fn native_entrypoints_preserve_callback_exclusion() {
         < commands.find("game::scene_status(object)").unwrap());
     assert!(commands.trim_end().ends_with("flags"));
     let exchange = reader_function("fn exchange(");
-    assert!(exchange.find("api::FACT if subscriber_active() && MAPPING_CALLBACK.load").unwrap()
-        < exchange.find("facts::read(request,output)").unwrap());
+    let guard = exchange.find("api::FACT if subscriber_active() && MAPPING_CALLBACK.load").unwrap();
+    assert!(guard < exchange.find("facts::read(").unwrap());
 }
 
 #[test]

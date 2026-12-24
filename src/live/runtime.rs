@@ -81,15 +81,27 @@ pub(super) fn mapper_output_current(
 /// A missing sample can also mean that another controller is being mapped.
 /// # Safety
 /// The wrapper must belong to this live mapper callback.
-pub(super) unsafe fn suspend_unsampled_controller(wrapper: *mut std::ffi::c_void, index: i32, player: u32) {
+pub(super) unsafe fn suspend_unsampled_controller(wrapper: *mut std::ffi::c_void, index: i32, player: u32) -> bool {
     let Some(pad) = controller::selected_controller(wrapper, index, player) else {
-        return;
+        return false;
     };
     if controller::connected(pad) == 0 || observations::battle_menu_ready_go() == Some(false) {
         suspend_participation();
-    } else {
-        suspend_selected_route(index);
+        return false;
     }
+    if let Ok(mut state) = STATE.try_lock() {
+        if PENDING_RESET.load(Ordering::Acquire) == 0 && feature_activity_allowed()
+            && state.delivery.missed_at.is_none() && state.delivery.evaluated_snapshot.is_some()
+            && state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP).is_some()
+        {
+            LOCAL_PARTICIPANT.store(false, Ordering::Release);
+            state.miss_snapshot();
+            state.session_route.human_routes[index as usize] = None;
+            return true;
+        }
+    }
+    suspend_selected_route(index);
+    false
 }
 
 /// Suspend local participation in the runtime, clearing any active state and resetting relevant flags.

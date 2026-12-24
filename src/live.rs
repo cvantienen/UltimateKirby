@@ -139,6 +139,7 @@ unsafe fn live_match_ticket() -> Option<SessionTicket> {
     if state
         .delivery
         .request_seen
+        .or(state.delivery.missed_at)
         .is_some_and(|seen| seen.elapsed() >= SESSION_OBSERVATION_GAP)
     {
         state.update_match(false);

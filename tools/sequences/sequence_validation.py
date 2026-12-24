@@ -1,15 +1,12 @@
 """Opt-in exact mod TOML semantic validation; never builds the Switch plugin."""
 from __future__ import annotations
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import tool_paths
-import os
+
 import json
-import tomllib
 import subprocess
-from sequence_sources import MAX_BYTES, config_files, read_config, validate_toml
-PROJECT_ROOT = Path(os.environ.get('KIRBY_ASSIST_PROJECT_ROOT', Path(__file__).resolve().parents[2])).resolve()
+import tomllib
+from pathlib import Path
+
+from sequence_sources import ROOT as PROJECT_ROOT, config_files, read_config, validate_toml
 
 
 def validate_semantics(data: bytes, owner: str | None, *, editor=False):

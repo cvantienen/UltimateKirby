@@ -8,24 +8,21 @@ the normal cache has permission problems.
 """
 from __future__ import annotations
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
-
 import argparse
 import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
-from pathlib import Path
-import subprocess
-from typing import BinaryIO
 import zipfile
+from pathlib import Path
+from typing import BinaryIO
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import tool_paths
 from tool_paths import tomllib
 
 ROOT = tool_paths.project_root()

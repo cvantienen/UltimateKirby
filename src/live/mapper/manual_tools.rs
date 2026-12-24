@@ -114,7 +114,7 @@ pub(super) fn sample_damage_sticks(
             kirby_assist_core::assistance::survival::auto_di::Settings { enabled: true, ..config.auto_di },
             context,
             survival.damage_trajectory,
-            f32::from(config.sequence_input_delay_frames),
+            survival.sdi_context.map_or(f32::from(config.sequence_input_delay_frames), |c| c.input_delay),
         )
     } else {
         survival.di = None;

@@ -6,24 +6,18 @@ The destination retains its Switch MCP device throughout the edit.
 """
 from __future__ import annotations
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
-
-from datetime import datetime, timezone
 import difflib
-from pathlib import Path
 import re
 import secrets
 import shutil
+from datetime import datetime, timezone
+from pathlib import Path
 
 import sequence_transfer as transfer
-import switch_mcp
 import sequence_validation
-from sequence_validation import MAX_BYTES, validate_sequences
-from sequence_sources import fighter_id, sections
+import switch_mcp
+from sequence_sources import MAX_BYTES, fighter_id, sections
+from sequence_validation import validate_sequences
 
 HEADER = re.compile(rb'^\s*\[([^\]\r\n]+)\][ \t]*(?:#[^\r\n]*)?\r?$', re.M)
 

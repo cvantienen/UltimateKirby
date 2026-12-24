@@ -21,7 +21,10 @@ use switch_socket::Socket as TcpStream;
 
 const PORT: u16 = 42420;
 const HEADER: usize = 60;
-const LIMIT: usize = 524288;
+const LIMIT: usize = 512 * 1024;
+const HELLO: u8 = 1;
+const FRAME: u8 = 2;
+const HEARTBEAT: u8 = 4;
 const SLOTS: usize = 8;
 const POLL: Duration = Duration::from_millis(2);
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -114,6 +117,11 @@ impl Queue {
             origin: Instant::now(),
         }
     }
+
+    fn discard_pending(&mut self) {
+        self.free.extend(self.ready.drain(..));
+    }
+
     fn push(&mut self, kind: u8, generation: u64, payload: &[u8]) -> bool {
         if payload.len() > LIMIT {
             return false;
@@ -182,7 +190,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
     ERROR.store(false, Relaxed);
     let id = NEXT.fetch_add(1, Relaxed);
     let mut control = [0; HEADER];
-    control[5] = 1;
+    control[5] = HELLO;
     header(&mut control, id, 0);
     send(&mut socket, &control, epoch)?;
     let origin = Instant::now();
@@ -193,7 +201,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
     let mut frames = 0;
     let mut bytes = 0;
     #[cfg(not(test))]
-    let mut screens=super::screens::Screens::default();
+    let mut screens = super::screens::Screens::default();
     while active(epoch) {
         #[cfg(not(test))]
         screens.poll(id);
@@ -215,7 +223,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
             bytes = 0;
             let mut q = queue.lock().unwrap();
             if q.ready.is_empty() {
-                q.push(4, 0, &[]);
+                q.push(HEARTBEAT, 0, &[]);
             }
         }
         let packet = {
@@ -230,7 +238,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
         };
         header(&mut packet, id, seq);
         let result = send(&mut socket, &packet, epoch);
-        let frame = u64::from(packet[5] == 2);
+        let frame = u64::from(packet[5] == FRAME);
         let size = packet.len() as u64;
         queue.lock().unwrap().free.push(packet);
         result?;
@@ -260,10 +268,7 @@ fn listen(epoch: u64) -> io::Result<()> {
                     println!("[game_reader] TCP client: {e}");
                 }
                 SESSION.store(0, Release);
-                let mut q = queue.lock().unwrap();
-                while let Some(packet) = q.ready.pop_front() {
-                    q.free.push(packet);
-                }
+                queue.lock().unwrap().discard_pending();
                 QUEUED.store(0, Relaxed);
                 FPS.store(0, Relaxed);
                 RATE.store(0, Relaxed);
@@ -306,6 +311,19 @@ mod tests {
             let packet = q.ready.pop_front().unwrap();
             assert_eq!(&packet[HEADER..], &[i as u8]);
         }
+    }
+
+    #[test]
+    fn discarding_a_session_recycles_every_slot_without_replaying_old_packets() {
+        let mut queue = Queue::new();
+        for _ in 0..SLOTS {
+            assert!(queue.push(FRAME, 1, &[1, 2]));
+        }
+        queue.discard_pending();
+        for _ in 0..SLOTS {
+            assert!(queue.push(FRAME, 2, &[3]));
+        }
+        assert!(queue.ready.iter().all(|packet| packet[HEADER..] == [3]));
     }
 
     #[test]

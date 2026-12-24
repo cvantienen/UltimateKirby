@@ -5,21 +5,18 @@ Reads fighter identities, the canonical stats catalog, and the registered
 fighter TOML files. Use --check to verify reference output without writing.
 """
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
 import argparse
 import csv
-from io import StringIO
-from functools import lru_cache
-import tomllib
 import json
+import sys
+import tomllib
+from functools import lru_cache
+from io import StringIO
 from pathlib import Path
-from sequence_sources import assemble
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'sequences'))
+from sequence_sources import assemble
 BEGIN = "<!-- BEGIN GENERATED FIGHTER INDEX -->"
 END = "<!-- END GENERATED FIGHTER INDEX -->"
 NAMES = {

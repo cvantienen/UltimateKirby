@@ -12,6 +12,7 @@
       <h1>Game Logger</h1>
       <button id="sources-toggle" aria-expanded="true" aria-controls="sources">☰ Settings</button>
       <nav aria-label="Game Logger sections"><a href="#telemetry">Playback</a><a href="#fighter-details">Fighters</a><a href="#native-reads">Native reads</a><a href="#timeline">Timeline</a><a href="#recording-overview">Overview</a></nav>
+      <output id="record-light">Not recording</output>
       <button id="record-toggle" disabled>Start recording</button>
     </header>
     <main>
@@ -73,7 +74,7 @@
             <label><input id="show-trails" type="checkbox" checked /> Trails</label>
             <label><input id="smooth-playback" type="checkbox" checked /> Smooth positions</label>
             <label><input id="show-backdrop" type="checkbox" checked /> Stage background</label>
-            <label><input id="show-overlay" type="checkbox" checked /> Legacy overlay</label>
+            <label><input id="show-overlay" type="checkbox" checked /> Assist overlay</label>
           </fieldset>
           <div id="fighter-filters" class="controls" aria-label="Fighter visibility"></div>
           <div class="controls">
@@ -88,6 +89,7 @@
       <article>
         <p id="status" role="status">Connect to a Switch or open a recording in Settings.</p>
         <div class="review-grid">
+          <div class="playback-stack">
           <section id="telemetry" aria-label="Game playback">
             <div class="panel-heading"><h2 id="view-title">Playback</h2><output id="clock">0.000s</output></div>
             <canvas id="arena" width="800" height="450" role="img"
@@ -116,14 +118,17 @@
             <div id="sample-stats" class="metrics" aria-label="Current sample statistics">No sample</div>
             <p id="sample-quality"></p>
           </section>
+          <p id="scene-status"></p>
           <section id="inspector">
             <div class="panel-heading"><h2>Live data</h2><label><input type="checkbox" id="raw-format" /> Raw</label><button id="hold-raw" aria-pressed="false">Freeze data</button></div>
             <input type="search" id="raw-search" aria-label="Filter raw data" placeholder="Filter fields, IDs or values…" />
             <pre id="raw" tabindex="0">No sample</pre>
             <p id="sample-checksum" class="shortcut-help"></p>
           </section>
+          </div>
+          <div class="observation-stack">
           <details id="fighter-details" open><summary>Fighters &amp; objects · game inputs, not physical buttons</summary><div id="fighters"></div><div id="objects"></div></details>
-          <details id="native-reads"><summary>Native reads and geometry</summary><div id="queries">No sample</div></details>
+          <details id="native-reads" open><summary>Native reads and geometry</summary><p>Geometry and platform passthrough remain unknown unless explicitly observed.</p><div id="queries">No sample</div></details>
           <section id="timeline">
             <div class="panel-heading"><h2>Event timeline</h2><output id="event-page">0 events</output></div>
             <select id="event-type" aria-label="Filter events" data-buttons>
@@ -144,10 +149,10 @@
               <section><h3>Capture losses</h3><div id="losses">No sample</div></section>
             </div>
           </section>
+          </div>
         </div>
         <section id="recording-overview">
           <h2>Game overview</h2>
-          <p id="scene-status"></p>
           <div id="match-result" class="match-result">Load a recording to view the match outcome.</div>
           <div id="summary">No recording loaded</div>
           <h3>Capture warnings <span id="warning-count" class="badge">0</span></h3>

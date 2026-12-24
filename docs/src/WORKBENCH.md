@@ -5,7 +5,7 @@ Run `python3 tools/workbench.py` from the repository root. Python 3.11+ supplies
 | Task | Where to go |
 | --- | --- |
 | Edit a fighter | **Edit & transfer** → choose the individual TOML file, review the diff, and save |
-| Package or install | **Build & releases** → build the Standard pair or deploy to the selected MCP server |
+| Package or install | **Build & releases** → build the Standard pair or deploy via MCP or FTP |
 | Transfer configuration | **Edit & transfer** → choose direction and scope, preview, then confirm |
 | Analyze a recording | **Game Logger** → connect live, replay `.kbtm` or import `.bin` |
 
@@ -15,7 +15,7 @@ Run `python3 tools/workbench.py --web --offline-smoke` for the local UI smoke te
 
 In **Build & upload**, choose **FTP · enter IP address** for anonymous FTP (port `5000` by default), or select a named FTP or Switch MCP server. **All MCP servers** excludes FTP. Both methods use the same Standard build. If `templates.toml` is absent from the package, uploads preserve existing Switch templates and continue with any selected fighter files.
 
-Workbench reads stdio entries under `mcpServers` in `~/.copilot/mcp-config.json`. It recognizes `switch`, `switch1`, `switch2`, and names beginning with `switch-` or `switch_`. Choose a distinct name for each console and check the selected name before deploying.
+Workbench reads enabled stdio entries under `mcpServers` (or `servers` if `mcpServers` is absent) in `~/.copilot/mcp-config.json`. Use `switch`, `switch` followed by digits, or `switch-` or `switch_` followed by letters, digits, hyphens or underscores. Choose a distinct name for each console and check the selected name before deploying.
 
 To use another file, set `KIRBY_SWITCH_MCP_CONFIG` to the path of a trusted JSON file outside the checkout before starting Workbench. The entries specify local commands to launch, so use only configurations you trust.
 
@@ -31,7 +31,18 @@ The worker does not depend on a Training or battle callback to receive requests.
 
 ## Configuration transfers
 
-For non-live deployments, MCP checks the foreground application and refuses writes while a game is running. [Optional FTP](BUILD.md#optional-ftp-fallback) requires explicit device selection and confirmation that Smash is closed; it is never included in All MCP servers. Confirming deployment includes cleanup of that transaction’s temporary SD files. The release action uses packaged TOMLs from `deployment/Standard/`; use the transfer page for unbuilt source edits. A console marked unavailable is retried automatically. Check that the console is awake and reachable and that another client is not occupying the device connection. Close Smash before writing device files. Select the named MCP server for the intended Switch, check the transfer direction, and review which files will be replaced. Importing from the Switch updates local files; sending files to the Switch can overwrite saved recipes. Keep a backup before confirming.
+Close Smash, select the intended destination and confirm readiness under **Build & releases**. MCP checks the foreground application. [FTP](BUILD.md#optional-ftp-fallback) cannot check game status and must be selected individually. Keep backups enabled.
+
+| Goal | Action | Configuration source |
+| --- | --- | --- |
+| Send saved edits without installing plugins | **Edit & transfer** → select direction and scope → preview → confirm | The selected folder or matching TOML files. Choose **Computer** as the source to send local edits. Reversing direction overwrites local files. |
+| Build and install both plugins | **Build + Upload** | A fresh package built from `deployment/ultimate/kirby_assist/` |
+| Install an existing build | **Upload built** | `deployment/Standard/ultimate/kirby_assist/`, even if you edited the source since building |
+| Check installed plugins | **Verify installed** | No configuration checks or writes |
+
+Both upload actions preserve configuration by default. Select fighter files, templates, or both **before each upload**. Selected files replace whole TOMLs, including saved overrides. A missing packaged `templates.toml` leaves the Switch copy unchanged. The readiness and replacement boxes reset after submission, even if the operation later stops. **Build only** never writes to the Switch.
+
+Check the upload log for **Plugins only** or the package path and counts of changed and identical files. These counts describe the comparison before writing, not proof of success. If a recipe still looks old, preview a transfer from **Computer** to the Switch to compare the saved source with the destination without writing. If the console is unavailable, check that it is awake, reachable and not occupied by another client.
 
 The local configuration lives in `deployment/ultimate/kirby_assist/`, not the generated [Standard package](BUILD.md#install-or-transfer). Transfer fighter files (`fighters/*.toml`) and optional `templates.toml`, not settings or appearance. [Migrate older recipes](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) before transferring. Validate local files without writing:
 
@@ -42,6 +53,12 @@ python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 
 ## Game Logger
 
+The default save folder is `../<checkout>-workbench-state/battle-logs/` relative to the checkout. Settings shows the actual folder, including `--state-dir` or `KIRBY_ASSIST_STATE_DIR` overrides. The header shows **REC** and the sample count while writing `game-<id>.kbtm`. Watching alone uses an in-memory preview. A clip includes current scene/menu context for replay, not earlier fighter frames. Stopping before any new observation discards the empty clip.
+
+On wide screens, scroll through fighter values and expanded native reads beside playback. **Freeze data** holds only the searchable field list, not playback or recording. With no filter, **Raw** displays a complete JSON sample ready to copy. During recording, stop or disconnect before switching sources. Downloads retain the clip’s filename.
+
+**Follow** tracks playback and manual seeks. Paging through events pauses following without pausing playback. Check **Follow** to resume tracking, or **Find playhead** to locate the current sample once. Opening another recording turns Follow back on.
+
 - **Live TCP telemetry**: Enable [Telemetry](TELEMETRY.md) on a trusted LAN. Enter the Switch’s private IPv4 address and choose **Connect** to view without saving. The query count tracks distinct registered query types seen since connection, not a percentage of game coverage. Choose **Start recording** to create a `.kbtm` in the computer’s Workbench state folder under `battle-logs/`. **Stop recording** saves the clip without disconnecting. Download the latest clip before starting another or reconnecting; earlier files remain on the computer. Disconnect or peer closure also finalizes a recording. Recording stops at 4 GiB or one million samples. Choose **Disconnect** before starting another receiver.
 - **Save query coverage**: Download a JSON list of observed and unobserved battle query names for the whole live connection, including time outside recorded clips. Unobserved queries may require a different fighter, object or situation. This is not proof of a failed read.
 - **Replay .kbtm**: Choose a local [stream archive](TELEMETRY.md) (up to 4 GiB and one million samples). After indexing, play or seek by time. No console or frame extraction is needed.
@@ -51,8 +68,12 @@ Local `.bin` imports are deduplicated by SHA-256 in `battle-logs/` under Workben
 
 ## Local files and backups
 
-Workbench state defaults to a sibling folder named `<checkout>-workbench-state/`. Build history points to the output files. It does not keep an extra NRO per run. Backups go directly in the checkout’s parent directory, not in Workbench state or the generated SD layout. See [Build and release](BUILD.md) for the backup location and how to skip a source backup.
+Workbench uses `--state-dir` first, then `KIRBY_ASSIST_STATE_DIR`, then a sibling folder named `<checkout>-workbench-state/` beside the checkout selected by `--project`. Existing files are not moved. To reuse an earlier state folder, pass its path with `--state-dir`.
+
+Build history points to the output files. It does not keep an extra NRO per run. Backups go directly in the checkout’s parent directory, not in Workbench state or the generated SD layout. See [Build and release](BUILD.md) for the backup location and how to skip a source backup.
+
+An error naming `.preferences-…` means Workbench failed to save local preferences before uploading. Workbench recreates missing state and log folders, but cannot restore deleted history. Keep the state folder writable and exclude it from cleanup while Workbench is running. Restart Workbench after updating, then retry Upload with the desired configuration replacements checked.
 
 ## Network boundaries
 
-Workbench and MkDocs use local HTTP. Plugin and TOML transfers use the selected Switch MCP server over stdio. Live Editor (TCP 42421) and Game Logger (read-only TCP 42420) use separate connections. Neither uses the retired UDP broker.
+Workbench and MkDocs use local HTTP. Plugin and TOML transfers use a named MCP server over stdio or explicitly selected FTP. Direct FTP by IP is for release operations; use a named FTP device for **Edit & transfer**. After restarting, reselect FTP rather than relying on a saved target. Live Editor (TCP 42421) and Game Logger (read-only TCP 42420) use separate connections.

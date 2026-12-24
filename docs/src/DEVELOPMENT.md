@@ -100,7 +100,7 @@ python3 -m venv .venv-docs
 .venv-docs/bin/python -m pip install -r docs/requirements-docs.txt
 ```
 
-Run these local checks after editing:
+Run these local checks after editing. Use Python 3.11+ for Workbench and its tests; a MkDocs environment with an older Python can build the site but cannot run those tools. In a development environment with pytest and Node.js, check upload and destination behavior with `python3 -m pytest -q tools/tests/workbench/test_workbench_gui.py -k 'upload or destination or verify_does_not'`.
 
 ```sh
 .venv-docs/bin/python -m mkdocs build --strict -f docs/mkdocs.yml
@@ -108,7 +108,7 @@ python3 tools/maintenance/update_fighter_docs.py --check
 .venv-docs/bin/python tools/maintenance/update_cheatsheets.py --check
 ```
 
-The fighter generator needs Python 3.11+ and reads the registered TOML files and canonical stats. The recipe and override exports omit retired counter bindings and counter/reflector settings, not manual recipes or native facts. Rebuild the reference tables and the standalone syntax sheet by omitting `--check`. Keep authored fighter notes outside the generated roster markers. Publish only reviewed changes and request external uploads or pushes separately.
+The fighter generator needs Python 3.11+ and reads the registered TOML files and canonical stats. The recipe and override exports omit both counter bindings and retired counter/reflector settings, not manual recipes or native facts. Rebuild the reference tables and the standalone syntax sheet by omitting `--check`. Keep authored fighter notes outside the generated roster markers. Publish only reviewed changes and request external uploads or pushes separately.
 
 ## Reader boundary
 

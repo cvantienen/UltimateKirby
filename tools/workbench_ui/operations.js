@@ -34,8 +34,7 @@ function updateServers(next) {
     };
     for (const [id, initial] of Object.entries(defaults)) {
       const select = $(id);
-      let selected = servers ? select.value : initial;
-      if (!servers && isFtp(initial)) selected = id === "destination" ? grouped[0] || "" : "";
+      const selected = servers ? select.value : isFtp(initial) ? "" : initial;
       select.replaceChildren(id === "target"
         ? new Option("Choose FTP or Switch MCP", "")
         : new Option("Computer", "local"));
@@ -51,8 +50,12 @@ function updateServers(next) {
       }
       if (editor) select.add(new Option("Live Editor · TCP", "live"));
       if (id === "destination" && grouped.length) select.add(new Option("All MCP servers", "both"));
-      select.value = selected === "all" && !grouped.length ? "" : selected;
-      if (!select.value && servers) select.dispatchEvent(new Event("input"));
+      select.value = selected;
+      if (select.selectedIndex < 0) {
+        if (id !== "target") select.add(new Option("Choose an endpoint", ""));
+        select.value = "";
+      }
+      if (servers && !select.value && selected) select.dispatchEvent(new Event("input"));
     }
     if (servers) invalidate();
   }
@@ -128,7 +131,7 @@ function syncLoadedFighter() {
   $("fighterField").hidden = false;
   $("fighter").value = editorFighter;
   invalidate();
-  navigateWorkspace("sequences");
+  tab("sequences");
 }
 $("srcVersion").textContent = "source " + INITIAL.version;
 $("projectRoot").textContent = INITIAL.project_root;
@@ -327,14 +330,15 @@ async function run(action, extra = {}) {
       const devices = request.target === "direct" ? [`FTP ${request.ftp_host}:${request.ftp_port}`]
         : request.target === "all" ? mcpNames() : [request.target];
       const selected = [
-        ["replaceFighters", "all local fighter TOMLs"],
+        ["replaceFighters", "all packaged fighter TOMLs"],
         ["replaceConfig", "templates.toml if packaged (otherwise unchanged)"],
       ]
         .filter(([id]) => $(id).checked)
         .map(([, label]) => label);
       if (
         !confirm(
-          `Upload and verify Standard ${request.version} (libkirby_assist.nro + libgame_reader.nro) on ${devices.join(", ")}? Temporary transaction files will be removed.\n\n` +
+          (action === "ship" ? "Build a fresh package. " : "Use the existing package without rebuilding. ") +
+            `Upload and verify Standard ${request.version} (libkirby_assist.nro + libgame_reader.nro) on ${devices.join(", ")}? Temporary transaction files will be removed.\n\n` +
             (selected.length
               ? "Then REPLACE from deployment/Standard: " +
                 selected.join(", ") +
@@ -695,9 +699,6 @@ $("editorText").addEventListener("input", () => {
   editorInvalidate();
   SequenceEditor.fromText();
 });
-function tab(name) {
-  navigateWorkspace(name);
-}
 function shippedCards(target_el, shipped) {
   target_el.replaceChildren();
   for (const target of Object.keys(servers)) {
@@ -832,6 +833,7 @@ async function refresh() {
     drawHistory(state.history, state.shipped);
     updateHome(state);
   } catch (e) {
+    if (runPending || lanBusy || generation !== stateGeneration) return;
     busy = true;
     operationControls();
     $("status").textContent = "Workbench unavailable · operation state unknown";
@@ -849,6 +851,7 @@ async function closeApp() {
     return;
   try {
     await api("/api/close", {});
+    stateGeneration++;
     $("status").textContent = "Workbench closed. You can close this tab.";
     clearInterval(timer);
     for (const button of document.querySelectorAll("button"))

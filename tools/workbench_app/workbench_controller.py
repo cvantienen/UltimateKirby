@@ -13,7 +13,6 @@ import sequence_sources as sources
 import sequence_transfer as transfer
 import tool_paths
 import switch_mcp
-import workbench
 from workbench import HELPERS, helper, version
 
 
@@ -197,7 +196,7 @@ class Controller:
             source = self.endpoint(data.get('source'), data.get('source_file'))
             target = data.get('destination')
             if target == 'both' and source.kind != 'local':
-                raise ValueError('Choose Computer as the source when syncing both Switches')
+                raise ValueError('Choose Computer as the source when syncing to All MCP servers')
             destinations = [self.endpoint(name, data.get('destination_file'))
                             for name in (self.app.targets() if target == 'both' else (target,))]
             fighter = str(data.get('fighter', '')).strip() or None

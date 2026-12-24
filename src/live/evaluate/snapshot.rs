@@ -102,6 +102,9 @@ pub(super) fn resolve_observation_setup(
         .map(|menu| menu.settings(Some(fighter_kind), &config.assist))
         .unwrap_or_else(|| settings_for_fighter(Some(fighter_kind), config.assist));
     let mut config = Config { assist, ..config };
+    if state.delivery.evaluated_snapshot.is_some_and(|last| last.generation == snapshot.generation && last.local == snapshot.local) {
+        config.sequence_input_delay_frames = state.delivery.delay.effective(config.sequence_input_delay_frames);
+    }
     if let Some(menu) = state.presentation.settings_menu.as_ref() {
         let [di, sdi] = menu.damage_sticks(fighter_kind, [config.auto_di.enabled, config.auto_sdi]);
         config.auto_di.enabled = di;

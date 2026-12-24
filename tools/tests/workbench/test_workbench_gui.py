@@ -95,7 +95,7 @@ class GuiTests(unittest.TestCase):
             except BaseException as error:
                 failures.append(error)
         with patch.object(gui.webbrowser, 'open', side_effect=urls.put), \
-             patch.object(gui, 'version', return_value='1.2.3'), \
+             patch.object(workbench, 'version', return_value='1.2.3'), \
              contextlib.redirect_stdout(io.StringIO()):
             thread = threading.Thread(target=serve)
             thread.start()
@@ -208,6 +208,21 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(list(state['shipped']), ['switch2'])
 
     @unittest.skipUnless(shutil.which('node'), 'Node required for browser JavaScript regression')
+    def test_saved_ftp_destination_never_redirects_to_mcp(self):
+        script = Path(workbench.__file__).parent / 'workbench_ui/operations.js'
+        subprocess.run(['node', '-e', '''
+            const assert = require('node:assert/strict');
+            const source = require('node:fs').readFileSync(process.argv[1], 'utf8');
+            const fields = {};
+            const context = {
+                INITIAL: {destination: 'ftp-desk', servers: {'switch1': 'Ready', 'ftp-desk': 'Configured'}},
+                $: id => fields[id] ??= {options: [{}], add() {}, append() {}, replaceChildren() {}, addEventListener() {}},
+                Option: class {}, document: {createElement: () => ({append() {}})},
+            };
+            require('node:vm').runInNewContext(source.slice(0, source.indexOf('$("syncScope").value')), context);
+            assert.equal(fields.destination.value, '');
+        ''', str(script)], check=True)
+
     def test_idle_gui_shutdown_releases_workbench_after_browser_disappears(self):
         closed = []
         last_activity = [0]
@@ -294,6 +309,30 @@ class GuiTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'boolean'):
                 self.gui.perform({'action': 'build', 'version': '2.2.5', 'backup': 'false'})
             build.assert_not_called()
+
+    def test_config_upload_recovers_missing_state_directory(self):
+        history = self.app.history
+        (history.directory / 'logs').rmdir()
+        history.directory.rmdir()
+        device = self.app.servers.devices['switch2']
+        device.require_closed = lambda: None
+        package = self.root / 'Standard'
+        fighters = package / 'ultimate/kirby_assist/fighters'
+        fighters.mkdir(parents=True)
+        (fighters / 'kirby.toml').write_text('[kirby.settings]\n')
+        device.read = lambda path, limit: None
+        with patch.object(workbench.tool_paths, 'release_root', return_value=package), \
+             patch.object(workbench.deployment, 'upload_payloads', return_value=[]), \
+             patch.object(workbench.deployment, 'deploy', return_value=None), \
+             patch.object(workbench.transfer, 'commit', return_value={}) as commit:
+            self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2',
+                              'ready': True, 'replace_fighters': True, 'replace_config': True})
+        self.assertEqual(list(commit.call_args.args[0].source_files), ['fighters/kirby.toml'])
+        log = Path(history.rows()[-1]['log']).read_text()
+        self.assertIn(str(fighters.parent), log)
+        self.assertIn('1 changed, 0 identical', log)
+        self.assertEqual(json.loads(self.app.preferences_path.read_text())['gui_target'], 'switch2')
+        self.assertEqual(history.rows()[-1]['status'], 'success')
 
     def test_upload_passes_only_checked_replacement_parts(self):
         for parts in (('fighters',), ('config',), ('fighters', 'config')):

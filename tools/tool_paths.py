@@ -56,9 +56,9 @@ def validate_nro(data: bytes, name: str = "Plugin") -> None:
 
 
 try:
-    import tomllib
+    import tomllib as tomllib
 except ModuleNotFoundError:
-    import tomli as tomllib
+    import tomli as tomllib  # noqa: F401 - re-exported for older bundled Python runtimes
 
 TOOLS_ROOT = Path(__file__).resolve().parent
 for folder in ("workbench_app", "release", "sequences", "maintenance"):
@@ -68,9 +68,10 @@ for folder in ("workbench_app", "release", "sequences", "maintenance"):
 
 HELPER_FOLDERS = {
     "build.py": "release",
-    "sequence_sources.py": "sequences",
     "sequence_validation.py": "sequences",
+    "sequence_sources.py": "sequences",
 }
+
 
 def helper_path(root: Path, name: str) -> Path:
     return root / HELPER_FOLDERS[name] / name

@@ -122,14 +122,20 @@ impl Probe {
     }
 }
 
-/// Reuse the caller's scratch storage. Reject any count that exceeds the actual reply.
+// Wire layout: a little-endian u32 count followed by (id, generation) pairs.
+const SOURCE_BYTES: usize = 8;
+const MAX_SOURCES: usize = (crate::codec::MAX_BYTES - 4) / SOURCE_BYTES;
+
+/// Validate the complete reply before reusing the caller's scratch storage.
 pub fn decode_sources(bytes: &[u8], out: &mut Vec<crate::objects::ProjectileKey>) -> Option<()> {
-    let count = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-    if count > (crate::codec::MAX_BYTES - 4) / 8 || bytes.len() != 4 + count * 8 {
+    let (header, payload) = bytes.split_first_chunk::<4>()?;
+    let count = u32::from_le_bytes(*header) as usize;
+    let (pairs, tail) = payload.as_chunks::<SOURCE_BYTES>();
+    if count > MAX_SOURCES || pairs.len() != count || !tail.is_empty() {
         return None;
     }
     out.clear();
-    for pair in bytes[4..].chunks_exact(8) {
+    for pair in pairs {
         out.push(crate::objects::ProjectileKey {
             id: u32::from_le_bytes(pair[..4].try_into().ok()?),
             generation: u32::from_le_bytes(pair[4..].try_into().ok()?),
@@ -139,13 +145,14 @@ pub fn decode_sources(bytes: &[u8], out: &mut Vec<crate::objects::ProjectileKey>
 }
 
 pub fn encode_sources(keys: &[crate::objects::ProjectileKey], out: &mut [u8]) -> Option<usize> {
-    if keys.len() > (crate::codec::MAX_BYTES - 4) / 8 {
+    if keys.len() > MAX_SOURCES {
         return None;
     }
-    let size = 4 + keys.len() * 8;
+    let size = 4 + keys.len() * SOURCE_BYTES;
     let bytes = out.get_mut(..size)?;
     bytes[..4].copy_from_slice(&(keys.len() as u32).to_le_bytes());
-    for (key, pair) in keys.iter().zip(bytes[4..].chunks_exact_mut(8)) {
+    let (pairs, _) = bytes[4..].as_chunks_mut::<SOURCE_BYTES>();
+    for (key, pair) in keys.iter().zip(pairs) {
         pair[..4].copy_from_slice(&key.id.to_le_bytes());
         pair[4..].copy_from_slice(&key.generation.to_le_bytes());
     }
@@ -189,6 +196,11 @@ mod tests {
         encode_sources(&keys, &mut buf).unwrap();
         assert!(decode_sources(&buf[..11], &mut target).is_none());
         decode_sources(&buf, &mut target).unwrap();
+        assert_eq!(target, keys);
+        let mut trailing = buf.to_vec();
+        trailing.push(0);
+        assert!(decode_sources(&trailing, &mut target).is_none());
+        assert!(decode_sources(&u32::MAX.to_le_bytes(), &mut target).is_none());
         assert_eq!(target, keys);
         decode_sources(&[0; 4], &mut target).unwrap();
         assert!(target.is_empty());

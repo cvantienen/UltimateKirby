@@ -100,6 +100,18 @@ test("persistent tool navigation remembers pages without starting operations", (
   assert.equal(requests, 0);
   w.close();
 });
+test("a late failed refresh cannot replace the closed Workbench status", async t => {
+  let rejectRefresh;
+  const w = dashboard({fetch: url => url === '/api/state'
+    ? new Promise((_, reject) => { rejectRefresh = reject; })
+    : Promise.resolve({ok:true, json:async () => ({})})});
+  t.after(() => w.close());
+  await w.closeApp();
+  rejectRefresh(new Error('server stopped'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(w.document.getElementById('status').textContent, /Workbench closed/);
+});
+
 test("home activity shows recent outcomes as safe text and clears stale records", () => {
   const w = dashboard(), d = w.document;
   const history = Array.from({length: 4}, (_, index) => ({
@@ -223,6 +235,11 @@ test("automatic reactions are editable but never offered as manual slots", () =>
   distance.value = "15";
   distance.oninput();
   assert.equal(w.document.getElementById("editorText").value, draft.replace(":12:", ":15:"));
+  const undo = w.document.getElementById("sequenceUndo");
+  assert.equal(undo.hidden, false);
+  undo.click();
+  assert.equal(w.document.getElementById("editorText").value, draft);
+  assert.equal(w.document.getElementById("sequenceUndo").hidden, true);
   w.close();
 });
 
@@ -421,7 +438,7 @@ test("server changes refresh named choices, readiness and history without losing
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(get("target").value, "lab");
   assert.equal(get("ready").checked, false);
-  assert.deepEqual(choices("target"), ["all", "lab", "studio"]);
+  assert.deepEqual(choices("target"), ["", "direct", "all", "lab", "studio"]);
   assert.deepEqual(choices("source"), ["local", "lab", "studio"]);
   assert.deepEqual(choices("editorEndpoint"), [...choices("source"), "live"]);
   assert.deepEqual(choices("destination"), ["local", "lab", "studio", "both"]);
@@ -468,7 +485,8 @@ test("offline refresh keeps remote actions disabled and only exposes local helpe
 test("all-server upload excludes FTP and respects the backup opt-out", async () => {
   const w = dashboard({initial: {destination: "ftp-lab", servers: {"ftp-lab": "Configured (FTP)", silent: "Ready", diagnostic: "Unavailable", lab: "Ready"}}}), d = w.document;
   d.getElementById("ready").checked = true;
-  assert.equal(d.getElementById("destination").value, "silent");
+  assert.equal(d.getElementById("destination").value, "");
+  assert.equal(d.getElementById("destination").selectedOptions[0].textContent, "Choose an endpoint");
   d.getElementById("createBackup").checked = false;
   d.getElementById("replaceFighters").checked = true;
   let prompt, request;

@@ -6,37 +6,54 @@ use crate::shared::observations::gameplay;
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum IncomingAssessment {
     Clear,
-    ObservedGeometry { source: Option<u32>, time: Option<f32>, hit: bool },
-    PredictedStrike { source: u32, time: f32 },
-    CatalogEstimate { source: Option<u32>, time: Option<f32> },
-    WarningOnly { source: Option<u32>, requires_guard: bool },
+    ObservedGeometry {
+        source: Option<u32>,
+        time: Option<f32>,
+        hit: bool,
+    },
+    PredictedStrike {
+        source: u32,
+        time: f32,
+    },
+    CatalogEstimate {
+        source: Option<u32>,
+        time: Option<f32>,
+    },
+    WarningOnly {
+        source: Option<u32>,
+        requires_guard: bool,
+    },
 }
 
 impl IncomingAssessment {
     /// Prefer the earliest credible contact, breaking ties with measured geometry.
     pub fn merge(self, candidate: Self) -> Self {
         let rank = |value: Self| match value {
-            Self::ObservedGeometry { time: Some(time), hit: true, .. }
-                if time.is_finite() && time >= 0. => (4, -time, true),
+            Self::ObservedGeometry {
+                time: Some(time),
+                hit: true,
+                ..
+            } if time.is_finite() && time >= 0. => (4, -time, true),
             value if value.requires_guard() => (2, 0., false),
             Self::ObservedGeometry { .. } => (1, 0., false),
             _ => (0, 0., false),
         };
-        if rank(candidate) > rank(self) { candidate } else { self }
+        if rank(candidate) > rank(self) {
+            candidate
+        } else {
+            self
+        }
     }
 
     /// Allow four frames plus delivery delay. Root proximity alone never starts guard.
     pub fn imminent(self, delay: f32) -> bool {
-        let time = match self {
-            Self::ObservedGeometry { hit: true, time: Some(time), .. } => time,
-            _ => return false,
-        };
-        (0.0..=12.).contains(&delay) && (0.0..=delay + 4.).contains(&time)
+        self.contact_within(delay, 4.)
     }
 
     /// Only measured contacts can trigger a timed response.
     pub fn contact_within(self, delay: f32, lead: f32) -> bool {
-        (0.0..=12.).contains(&delay) && (0.0..=120.).contains(&lead)
+        (0.0..=12.).contains(&delay)
+            && (0.0..=120.).contains(&lead)
             && matches!(self, Self::ObservedGeometry { hit: true, time: Some(t), .. }
                 if (0.0..=delay + lead).contains(&t))
     }
@@ -63,14 +80,121 @@ impl IncomingAssessment {
     pub fn contact(self) -> Option<gameplay::ContactEstimate> {
         use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
         match self {
-            Self::ObservedGeometry { time: Some(time), hit: true, .. } =>
-                ContactEstimate::new(time, ContactConfidence::ObservedGeometry),
+            Self::ObservedGeometry {
+                time: Some(time),
+                hit: true,
+                ..
+            } => ContactEstimate::new(time, ContactConfidence::ObservedGeometry),
             _ => None,
         }
     }
 }
 
 pub use crate::shared::observations::projectile_geometry::Hitbox;
+use crate::shared::observations::{
+    projectile_geometry::{body_contact, BodyBounds},
+    trajectory::Motion,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct CounterMove {
+    pub source: u32,
+    pub kind: i32,
+    pub status: i32,
+    pub motion: u64,
+    pub facing: f32,
+    pub scale: f32,
+    pub situation: i32,
+    pub defender_situation: i32,
+}
+
+pub struct CounterSample {
+    pub key: CounterMove,
+    pub first: f32,
+    pub frame: f32,
+    pub root: Motion,
+    pub depth: f32,
+    pub hits: Vec<Hitbox>,
+}
+
+#[derive(Default)]
+pub struct CounterFrame {
+    pub defender: Option<(Motion, BodyBounds)>,
+    pub attacks: Vec<CounterSample>,
+}
+
+pub const COUNTER_LOOKAHEAD_FRAMES: f32 = 19.;
+
+#[derive(Default)]
+pub struct CounterHistory(Vec<(CounterMove, Vec<Hitbox>)>);
+
+impl CounterHistory {
+    const CAPACITY: usize = 64;
+
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    // Store first-active-frame capsules relative to the attacker, not the stage.
+    fn remember(&mut self, attack: &CounterSample) {
+        let [root_x, root_y] = attack.root.position;
+        let relative = |[x, y, z]: [f32; 3]| [x - root_x, y - root_y, z - attack.depth];
+        let hits = attack
+            .hits
+            .iter()
+            .map(|hit| Hitbox {
+                start: relative(hit.start),
+                end: relative(hit.end),
+                radius: hit.radius,
+                velocity: [0.; 2],
+            })
+            .collect();
+        self.0.retain(|(key, _)| *key != attack.key);
+        if self.0.len() == Self::CAPACITY {
+            self.0.remove(0);
+        }
+        self.0.push((attack.key, hits));
+    }
+
+    pub fn observe(&mut self, frame: &CounterFrame) -> Option<(u32, f32)> {
+        let mut earliest = None;
+        for attack in &frame.attacks {
+            let time = attack.first - attack.frame;
+            if !attack.hits.is_empty() {
+                if time == 0. {
+                    self.remember(attack);
+                }
+                continue;
+            }
+            if time == 0. || !(0.0..=COUNTER_LOOKAHEAD_FRAMES).contains(&time) {
+                continue;
+            }
+            let Some((defender, body)) = frame.defender else {
+                continue;
+            };
+            let Some((_, hits)) = self.0.iter().find(|(key, _)| *key == attack.key) else {
+                continue;
+            };
+            let Some([x, y]) = attack.root.offset_to(defender, time) else {
+                continue;
+            };
+            let origin = [
+                x + body.origin[0] - defender.position[0],
+                y + body.origin[1] - defender.position[1],
+                body.origin[2] - attack.depth,
+            ];
+            // Test contact at activation, never sweep a future hit through startup.
+            let contacts = hits.iter().any(|hit| {
+                body_contact(*hit, origin, [0.; 2], body.dimensions, 0., [None; 2]).is_some()
+            });
+            if contacts && earliest.is_none_or(|(_, previous)| time < previous) {
+                earliest = Some((attack.key.source, time));
+            }
+        }
+        earliest
+    }
+}
+
 /// How many frames to look ahead to shield against incoming attacks.
 pub const LOOKAHEAD_FRAMES: f32 = 10.0;
 /// How many frames to hold before letting go of the shield.
@@ -81,14 +205,34 @@ pub struct Envelope {
     pub forecast: f32,
 }
 impl Default for Envelope {
-    fn default() -> Self { Self::BASE }
+    fn default() -> Self {
+        Self::BASE
+    }
 }
 impl Envelope {
-    pub const BASE: Self = Self { forecast: LOOKAHEAD_FRAMES };
+    pub const BASE: Self = Self {
+        forecast: LOOKAHEAD_FRAMES,
+    };
+
+    pub fn with_delivery_delay(self, delay: f32) -> Self {
+        if self.forecast > 0. && (0.0..=12.).contains(&delay) {
+            Self {
+                forecast: self.forecast + delay,
+            }
+        } else {
+            self
+        }
+    }
 }
 
 /// Predict whether an opponent's attack will become active within the forecast window.
-pub fn referenced_imminent_attack_with(kind: i32, motion: u64, frame: f32, rate: f32, forecast: f32) -> bool {
+pub fn referenced_imminent_attack_with(
+    kind: i32,
+    motion: u64,
+    frame: f32,
+    rate: f32,
+    forecast: f32,
+) -> bool {
     if !frame.is_finite()
         || frame < 0.0
         || !rate.is_finite()
@@ -98,13 +242,16 @@ pub fn referenced_imminent_attack_with(kind: i32, motion: u64, frame: f32, rate:
     {
         return false;
     }
-    crate::fighters::fighter_data::fighter(kind).and_then(|p| p.move_for_motion(motion)).is_some_and(|m| {
-        m.has_damage_data() && {
-            m.active.iter().any(|w| {
-                frame < f32::from(w.last) + 1. && ((f32::from(w.first) - frame) / rate).max(0.) <= forecast
-            })
-        }
-    })
+    crate::fighters::fighter_data::fighter(kind)
+        .and_then(|p| p.move_for_motion(motion))
+        .is_some_and(|m| {
+            m.has_damage_data() && {
+                m.active.iter().any(|w| {
+                    frame < f32::from(w.last) + 1.
+                        && ((f32::from(w.first) - frame) / rate).max(0.) <= forecast
+                })
+            }
+        })
 }
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -152,14 +299,30 @@ impl Runtime {
     /// Return immediate threat priority separately from the lingering shield input.
     pub fn sample_guard(&mut self, input: GuardSample<'_>) -> bool {
         use crate::fighters::native_states::{GUARD, GUARD_DAMAGE, GUARD_ON};
-        use crate::shared::native_input::{ASSIST_BUTTONS, MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_ZR};
-        let GuardSample { eligible, ready, threat, context, stopped, manual_shield, hold, enemy } = input;
-        let status = super::out_of_shield::shield_action_status(context.status, context.shield_stun_frames);
+        use crate::shared::native_input::{
+            ASSIST_BUTTONS, MAPPER_LEFT_STICK_DIRECTIONS, MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_ZR,
+        };
+        let GuardSample {
+            eligible,
+            ready,
+            threat,
+            context,
+            stopped,
+            manual_shield,
+            hold,
+            enemy,
+        } = input;
+        let status =
+            super::out_of_shield::shield_action_status(context.status, context.shield_stun_frames);
         let hand_back = !threat && !stopped && status != GUARD_DAMAGE && manual_shield;
         let eligible = eligible && !hand_back;
         let ready = eligible && ready;
         let clock = GuardClock {
-            status, motion: context.motion_kind, frame: context.motion_frame, rate: context.motion_rate, stopped,
+            status,
+            motion: context.motion_kind,
+            frame: context.motion_frame,
+            rate: context.motion_rate,
+            stopped,
         };
         let enemy = enemy.filter(|_| ready && matches!(status, GUARD_ON | GUARD));
         self.evaluate(|guard| {
@@ -169,7 +332,9 @@ impl Runtime {
             gameplay::ControllerOutput {
                 consume_trigger: true,
                 requested: MAPPER_ZR,
-                owned: ASSIST_BUTTONS | MAPPER_LEFT_STICK_DIRECTIONS | MAPPER_RIGHT_STICK_DIRECTIONS,
+                owned: ASSIST_BUTTONS
+                    | MAPPER_LEFT_STICK_DIRECTIONS
+                    | MAPPER_RIGHT_STICK_DIRECTIONS,
                 stick: Some([0., 0.]),
                 native_short_hop: false,
             }
@@ -187,7 +352,13 @@ impl GuardHold {
     }
 
     pub const fn new() -> Self {
-        Self { previous: None, previous_enemy: None, remaining: 0., stalled_updates: 0, ready: false }
+        Self {
+            previous: None,
+            previous_enemy: None,
+            remaining: 0.,
+            stalled_updates: 0,
+            ready: false,
+        }
     }
 
     /// Called once per accepted fighter snapshot, never per controller poll.
@@ -203,7 +374,13 @@ impl GuardHold {
         self.sample_with_duration(eligible, threat, c, HOLD_FRAMES)
     }
     /// Samples a caller-supplied shield-tail duration in native frames.
-    pub fn sample_with_duration(&mut self, eligible: bool, threat: bool, c: GuardClock, hold: f32) -> bool {
+    pub fn sample_with_duration(
+        &mut self,
+        eligible: bool,
+        threat: bool,
+        c: GuardClock,
+        hold: f32,
+    ) -> bool {
         self.sample_inner(eligible, threat, c, hold, None, false)
     }
     /// Samples a shield tail using a progressing copied opponent clock.
@@ -259,11 +436,16 @@ impl GuardHold {
         if threat || c.stopped {
             self.stalled_updates = 0;
         }
-        let stationary_guard =
-            source_aware && c.rate == 0. && crate::assistance::out_of_shield::ground_grab_state(c.status);
+        let stationary_guard = source_aware
+            && c.rate == 0.
+            && crate::assistance::out_of_shield::ground_grab_state(c.status);
         // Normalize only the copied clock; the opponent supplies elapsed time
         // while the native guard pose has zero playback rate.
-        let c = if stationary_guard { GuardClock { rate: 1., ..c } } else { c };
+        let c = if stationary_guard {
+            GuardClock { rate: 1., ..c }
+        } else {
+            c
+        };
         let valid = c.motion != crate::shared::timing::NO_MOTION_KIND
             && c.frame.is_finite()
             && c.frame >= 0.0
@@ -288,7 +470,9 @@ impl GuardHold {
         } else {
             self.previous.map_or(0.0, |p| {
                 crate::shared::timing::motion_progress(
-                    Some(crate::shared::timing::MotionStamp::new(p.status, p.motion, p.frame, p.rate)),
+                    Some(crate::shared::timing::MotionStamp::new(
+                        p.status, p.motion, p.frame, p.rate,
+                    )),
                     crate::shared::timing::MotionStamp::new(c.status, c.motion, c.frame, c.rate),
                 )
                 .elapsed(0.0, 1.0)
@@ -315,7 +499,9 @@ impl GuardHold {
             let previous = self
                 .previous_enemy
                 .filter(|(old, _)| *old == id)
-                .map(|(_, p)| crate::shared::timing::MotionStamp::new(p.status, p.motion, p.frame, p.rate));
+                .map(|(_, p)| {
+                    crate::shared::timing::MotionStamp::new(p.status, p.motion, p.frame, p.rate)
+                });
             crate::shared::timing::motion_progress(
                 previous,
                 crate::shared::timing::MotionStamp::new(e.status, e.motion, e.frame, e.rate),
@@ -347,10 +533,15 @@ impl GuardHold {
         self.previous = Some(c);
         if elapsed > 0. {
             self.stalled_updates = 0;
-        } else if !threat && !c.stopped && f32::from(self.stalled_updates) >= self.remaining.max(1.) {
+        } else if !threat && !c.stopped && f32::from(self.stalled_updates) >= self.remaining.max(1.)
+        {
             self.remaining = 0.;
         }
-        self.remaining = if threat { hold } else { (self.remaining - elapsed).max(0.0) };
+        self.remaining = if threat {
+            hold
+        } else {
+            (self.remaining - elapsed).max(0.0)
+        };
         if !threat && self.remaining == 0. {
             self.previous_enemy = None;
         }

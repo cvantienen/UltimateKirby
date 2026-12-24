@@ -36,7 +36,14 @@ pub(super) fn refresh_selected_fighter(index: i32) {
                 .combat
                 .ledge
                 .policy()
-                .and_then(LedgeTrap::observation_target),
+                .and_then(LedgeTrap::observation_target)
+                .or_else(|| state.delivery.ledge_hint.filter(|&id| {
+                    use kirby_assist_core::fighters::native_states::status;
+                    needs.observe_ledge && !needs.file_ledge_timeline && base.actors.iter().any(|f| {
+                        f.present == 1 && f.id == id && f.stable_combat_pose()
+                            && (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&f.status)
+                    })
+                })),
             state
                 .presentation
                 .settings_menu
@@ -66,13 +73,9 @@ pub(super) fn refresh_selected_fighter(index: i32) {
         preview,
     };
     let result = game::snapshot(request);
-    let Some(response) = result.filter(|_| game::complete()) else {
+    let Some((response, counter)) = result.filter(|_| game::complete()) else {
         game::invalidate();
-        if let Ok(mut state) = STATE.try_lock() {
-            if publication.accepts_at(&state, sequence) {
-                state.interrupt_report();
-            }
-        }
+        // The mapper handles this missed poll once, after checking the route.
         return;
     };
     policy.floor_history = response.floor_history;
@@ -95,6 +98,7 @@ pub(super) fn refresh_selected_fighter(index: i32) {
             observation_sequence: sequence,
         },
         facts: response.facts,
+        counter: Some(&counter),
     };
     if let Ok(mut state) = STATE.try_lock() {
         decisions::evaluate(

@@ -333,8 +333,8 @@ BODY
 
     def test_collection_requires_matching_sample_and_revalidated_route(self):
         source = 'src/reader_client/acquisition/mod.rs'
-        admission = section(source, '    let (baseline,local_status,fighter_kind)', '    let reads = frame::FrameReads')
-        validation = section(source, '    if current != baseline', '    Some(Response')
+        admission = section(source, '    let (baseline, local_status, fighter_kind)', '    let reads = frame::FrameReads')
+        validation = section(source, '    if current != baseline', '    let response = Response')
         harness = r'''
 use std::cell::Cell;
 struct Fighter {status:i32,kind:i32}
@@ -377,7 +377,7 @@ fn collect(generation:u64,update:u64,object_id:u32,index:i32,current:u64,route:u
         run_harness(harness)
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/live/evaluate.rs', '    let Some(response) = result.filter(',
+        block = section('src/live/evaluate.rs', '    let Some((response, counter)) = result.filter(',
                         '    policy.floor_history = response.floor_history;')
         capture = section('src/reader_client/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
                           '    let incoming = collected.ledge.guard_assessment;')
@@ -394,18 +394,20 @@ mod game {
  pub fn complete()->bool { VALID.get() }
  pub fn invalidate() { VALID.set(false); }
 }
-fn collect_observations(_: &()) {}
-fn collect()->Option<()> { let capture=(); CAPTURE Some(collected) }
-fn observe(sequence:u64, result:Option<()>) { let publication=Publication; BLOCK }
+struct Collected { ledge: () }
+fn collect_observations(_: &()) -> Collected { Collected { ledge: () } }
+fn counter_frame(_: &(), _: &()) {}
+fn collect()->Option<()> { let capture=(); CAPTURE Some(collected.ledge) }
+fn observe(sequence:u64, result:Option<((),())>) { let publication=Publication; BLOCK }
 #[test] fn stale_failure_preserves_newer_work(){
  game::invalidate();
  assert_eq!(collect(),None);
  for (sequence, available, fresh, cancelled) in [
-    (1,false,true,false), (2,true,true,false), (2,true,false,true), (2,false,true,true)
+    (1,false,true,false), (2,true,true,false), (2,true,false,false), (2,false,true,false)
  ] {
     STATE.lock().unwrap().cancelled=false;
     game::VALID.set(fresh);
-    observe(sequence,available.then_some(()));
+    observe(sequence,available.then_some(((),())));
     assert_eq!(game::complete(),available && fresh);
     assert_eq!(STATE.lock().unwrap().cancelled,cancelled);
  }
@@ -444,23 +446,28 @@ struct Session;
 impl Session { fn accepts(&self, ticket: u32) -> bool { ticket == 7 } }
 struct Route { session: Session, mapping_index: Option<i32> }
 struct State { session_route: Route, interrupted: bool }
-impl State { fn interrupt_report(&mut self) { self.interrupted = true; } }
+impl State {
+ fn miss_snapshot(&mut self) { self.interrupted = true; }
+ fn interrupt_report(&mut self) { panic!("valid route must not be interrupted"); }
+}
 mod controller { pub fn connected(_: ()) -> i32 { 1 } }
 mod game {
  use std::cell::Cell;
  thread_local! { pub static COMPLETE: Cell<bool> = const { Cell::new(false) }; }
  pub fn complete() -> bool { COMPLETE.get() }
 }
-fn compose_overlay(_: &mut State, frame: &u32, prep: &mut u32) { *prep = *frame; }
+struct Prep { physical: u32, menu_consumed: u32 }
+fn compose_overlay(_: &mut State, frame: &u32, prep: &mut Prep) { prep.physical = *frame; }
 #[test] fn invalid_capture_never_writes_an_overlay() {
  for complete in [false, true] {
   game::COMPLETE.set(complete);
   let (session_ticket, index, controller) = (7, 0, ());
   let mut state = State { session_route: Route { session: Session, mapping_index: Some(index) }, interrupted: false };
-  let frame = 2; let mut prep = 1;
+  let frame = 2; let mut prep = Prep { physical: 1, menu_consumed: 1 };
   BLOCK
   assert_eq!(state.interrupted, !complete);
-  assert_eq!(prep, if complete { 2 } else { 1 });
+  assert_eq!(prep.menu_consumed, u32::from(complete));
+  assert_eq!(prep.physical, if complete { 2 } else { 1 });
  }
 }
 '''.replace('BLOCK', block)
@@ -932,9 +939,9 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool, defense_
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
         armed = section('src/reader_client/acquisition/collection.rs',
-                        '        let guard_armed =', '        if guard_armed {')
+                        '        let guard_armed =', '        if guard_armed || counter_ready {')
         ready = section('src/reader_client/acquisition/collection.rs',
-                        '            guard_ready =', '            guard_assessment =')
+                        '            guard_ready =', '            let mut envelope = capture.defense_envelope();')
         for original, local in [('needs.', ''), ('capture.tech_obs.clatter', 'clatter'),
                                 ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
                                 ('capture.reads', 'reads'), ('capture.object', 'object')]:
@@ -984,17 +991,23 @@ fn collect(observe_spacing: bool, observe_guard: bool, shield_available: bool, c
         self.assertNotIn('collect_reflect', collection)
         damage = section('src/reader_client/acquisition/collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
+        eligible = section('crates/kirby_assist_core/src/assistance/survival.rs',
+                           '        pub fn eligible(', '        /// Missing geometry')
         harness = r'''
 use std::cell::Cell;
 thread_local! { static GEOMETRY: Cell<usize> = const { Cell::new(0) }; }
 struct Policy { damage_geometry: Option<()> }
-struct Facts { damage_stop: bool }
 struct Config { auto_sdi: bool }
-struct CaptureContext {
- policy: Policy, reads: (), object: (),
- own: Facts, config: Config,
-}
-struct Sdi { remaining: u64, damage_percent: f32 }
+struct CaptureContext { policy: Policy, reads: (), object: (), config: Config }
+#[derive(Clone, Copy)]
+struct Sdi { remaining: u64, damage_percent: f32, damage_stop: bool, input_delay: f32 }
+mod kirby_assist_core { pub mod assistance { pub mod survival { pub mod combat_assist {
+ use crate::Sdi as SdiContext;
+ const MAX_DAMAGE_STOP_DI_FRAMES: u64 = 120;
+ fn launch_di_window(_: f32) -> Option<u64> { Some(2) }
+ pub struct SdiState;
+ impl SdiState { ELIGIBILITY }
+}}}}
 mod damage { pub fn observe(_: (), _: (), _:super::Sdi, _: Option<()>, di: bool)
  -> (Option<()>, Option<()>, Option<()>) {
  super::GEOMETRY.with(|n| n.set(n.get() + 1)); (Some(()), Some(()), di.then_some(())) } }
@@ -1002,11 +1015,9 @@ fn collect(di: bool, sdi: bool, percent: f32) {
  let capture = CaptureContext {
   policy:Policy{damage_geometry:None},
   reads:(), object:(), config:Config{auto_sdi:sdi},
-  own:Facts{damage_stop:true},
  };
  let di_context = di.then_some(());
- let launch_window = Some(2);
- let sdi_context = Sdi { remaining: 4, damage_percent: percent };
+ let sdi_context = Sdi { remaining: 4, damage_percent: percent, damage_stop: true, input_delay: 0. };
  DAMAGE_BLOCK
  assert_eq!(damage_geometry.is_some(), di || sdi_enabled);
  assert_eq!(damage_safety.is_some(), di || sdi_enabled);
@@ -1015,14 +1026,14 @@ fn collect(di: bool, sdi: bool, percent: f32) {
 #[test] fn inactive_modes_skip_scans_but_active_modes_keep_them() {
  for bits in 0..4 {
   let (di,sdi)=(bits&1!=0,bits&2!=0);
-  for percent in [0., 60., 60.01, f32::NAN] {
+  for percent in [-1., 0., 60., 60.01, f32::NAN, f32::INFINITY] {
    GEOMETRY.with(|n| n.set(0));
    collect(di,sdi,percent);
-   GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && (0.0..=60.0).contains(&percent)))));
+   GEOMETRY.with(|n| assert_eq!(n.get(), usize::from(di || (sdi && percent.is_finite() && percent >= 0.))));
   }
  }
 }
-'''.replace('DAMAGE_BLOCK', damage)
+'''.replace('DAMAGE_BLOCK', damage).replace('ELIGIBILITY', eligible)
         run_harness(harness)
 
     def test_sdi_mapper_uses_safety_without_di_trajectory(self):
@@ -1032,7 +1043,7 @@ fn collect(di: bool, sdi: bool, percent: f32) {
         harness = r'''
 #[derive(Clone,Copy)]struct Settings{enabled:bool}
 struct Config{auto_di:Settings,auto_sdi:bool,sequence_input_delay_frames:u8}
-#[derive(Clone,Copy)]struct Context{object:u32}
+#[derive(Clone,Copy)]struct Context{object:u32,input_delay:f32}
 #[derive(Clone,Copy)]struct Trajectory{position:[f32;2],blast:()}
 impl Trajectory{fn valid(&self)->bool{true}}
 mod kirby_assist_core{pub mod config{pub const AUTO_DAMAGE_STICK_ENABLED:bool=true;}
@@ -1051,7 +1062,7 @@ struct State{presentation:Presentation,session_route:Route,survival:Survival,del
 struct DamageStickSample{di_stick:Option<[f32;2]>,sdi_stick:Option<[f32;2]>,damage_stick:Option<[f32;2]>}
 BODY
 #[test]fn sdi_without_di_and_disabled_or_losing_modes(){
- let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{observed_object:Some(7),fighter_kind:None},survival:Survival{sdi_context:Some(Context{object:7}),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
+ let mut state=State{presentation:Presentation{settings_menu:None},session_route:Route{observed_object:Some(7),fighter_kind:None},survival:Survival{sdi_context:Some(Context{object:7,input_delay:0.}),damage_safety:Some(([0.;2],())),..Default::default()},delivery:Delivery{last_mapped_stick:None}};
  let mut config=Config{auto_di:Settings{enabled:false},auto_sdi:true,sequence_input_delay_frames:0};
  assert_eq!(sample_damage_sticks(&mut state,&config,true,true,None,[0.;2]).damage_stick,Some([1.,0.]));
  state.session_route.observed_object=Some(8);

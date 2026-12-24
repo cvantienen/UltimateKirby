@@ -6,24 +6,21 @@ Active sequence replacement requires a prepared plan and explicit confirmation.
 """
 from __future__ import annotations
 
-import sys as _tool_sys
-from pathlib import Path as _ToolPath
-_tool_sys.path.insert(0, str(_ToolPath(__file__).resolve().parents[1]))
-import tool_paths
-
 import json
 import re
-from pathlib import Path
 import secrets
 import shutil
+import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs, unquote
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import tool_paths
 import sequence_sources as sources
-from workbench import DEFAULT_FILE, HELPERS, version
 import workbench
 from workbench_controller import Controller
 
@@ -115,6 +112,47 @@ def battle_definition(ui_root, name):
     return json.loads(catalog.read_text())[name]
 
 
+def initial_state(app):
+    preferences = app.preferences
+    servers = app.servers.status.copy()
+    default_target = next((name for name in servers if not name.startswith('ftp-')), 'local')
+    source = preferences.get('gui_source', 'local')
+    destination = preferences.get('gui_destination', default_target)
+    fighter = preferences.get('gui_fighter', '')
+    repo = sources.SOURCE.parent
+
+    def endpoint_file(key, endpoint):
+        default = str(workbench.DEFAULT_FILE) if endpoint == 'local' else workbench.transfer.ACTIVE
+        return preferences.get(key) or default
+
+    return {
+        'offline_smoke': app.offline_smoke,
+        'version': workbench.version() or 'Project not selected',
+        'project_root': str(workbench.PROJECT_ROOT),
+        'cargo_home': preferences.get('cargo_home', ''),
+        'target': preferences.get('gui_target', ''),
+        'file': preferences.get('sequences', str(workbench.DEFAULT_FILE)),
+        'ftp_host': preferences.get('ftp_host', ''),
+        'ftp_port': preferences.get('ftp_port', 5000),
+        'source': source,
+        'destination': destination,
+        'source_file': endpoint_file('gui_source_file', source),
+        'destination_file': endpoint_file('gui_destination_file', destination),
+        'fighter': fighter,
+        'scope': preferences.get('gui_scope', 'fighter' if fighter else 'all'),
+        'repo': str(repo),
+        'fighters': sorted(p.stem for p in (repo / 'fighters').glob('*.toml')),
+        'editor_endpoint': preferences.get('gui_editor_endpoint', 'local'),
+        'editor_file': preferences.get('gui_editor_file', str(repo / 'fighters/kirby.toml')),
+        'editor_fighter': preferences.get('gui_editor_fighter', ''),
+        'servers': servers,
+        'docs_url': app.docs_url,
+        'docs_error': None if app.docs_url else 'Install docs/requirements-docs.txt and restart Workbench.',
+        'lan_editor': app.lan_editor_state(),
+        'helpers': list(workbench.HELPERS),
+    }
+
+
 def launch(app):
     controller = Controller(app)
     from workbench_battle import BattleLogs, MAX_BYTES, MAX_REPORT_BYTES
@@ -124,22 +162,7 @@ def launch(app):
     token = secrets.token_hex(32)
     ui_root = tool_paths.resource_root()
     html = (ui_root / 'workbench_ui' / 'index.html').read_text().replace('__TOKEN__', json.dumps(token))
-    initial = {'offline_smoke': app.offline_smoke, 'version': version() or 'Project not selected', 'project_root': str(workbench.PROJECT_ROOT), 'cargo_home': app.preferences.get('cargo_home', ''),
-               'target': app.preferences.get('gui_target', ''), 'file': app.preferences.get('sequences', str(DEFAULT_FILE)),
-               'ftp_host': app.preferences.get('ftp_host', ''), 'ftp_port': app.preferences.get('ftp_port', 5000),
-               'source': app.preferences.get('gui_source', 'local'), 'destination': app.preferences.get('gui_destination', next((n for n in app.servers.status if not n.startswith('ftp-')), 'local')),
-               'source_file': app.preferences.get('gui_source_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_source', 'local') == 'local' else workbench.transfer.ACTIVE),
-               'destination_file': app.preferences.get('gui_destination_file') or (str(DEFAULT_FILE) if app.preferences.get('gui_destination', next((n for n in app.servers.status if not n.startswith('ftp-')), 'local')) == 'local' else workbench.transfer.ACTIVE),
-               'fighter': app.preferences.get('gui_fighter', ''),
-               'scope': app.preferences.get('gui_scope', 'fighter' if app.preferences.get('gui_fighter') else 'all'),
-               'repo': str(sources.SOURCE.parent),
-               'fighters': sorted(p.stem for p in (sources.SOURCE.parent / 'fighters').glob('*.toml')),
-               'editor_endpoint': app.preferences.get('gui_editor_endpoint', 'local'),
-               'editor_file': app.preferences.get('gui_editor_file', str(sources.SOURCE.parent / 'fighters/kirby.toml')),
-               'editor_fighter': app.preferences.get('gui_editor_fighter', ''),
-               'servers': app.servers.status.copy(), 'docs_url': app.docs_url,
-               'docs_error': None if app.docs_url else 'Install docs/requirements-docs.txt and restart Workbench.',
-               'lan_editor': app.lan_editor_state(), 'helpers': list(HELPERS)}
+    initial = initial_state(app)
     html = html.replace('__INITIAL__', json.dumps(initial).replace('<', '\\u003c'))
 
     last_activity = [time.monotonic()]

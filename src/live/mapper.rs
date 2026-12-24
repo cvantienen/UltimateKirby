@@ -76,7 +76,9 @@ pub(super) unsafe fn prepare_poll(
         if CONFIG.get().is_some_and(|config| {
             config.controls.enabled && RUNTIME_ENABLED.load(Ordering::Acquire)
         }) {
-            runtime::suspend_unsampled_controller(wrapper, index, master_switch::player());
+            if runtime::suspend_unsampled_controller(wrapper, index, master_switch::player()) {
+                return Poll::Pass;
+            }
         }
         return menu();
     }
@@ -154,9 +156,13 @@ unsafe fn prepare_mapper_overlay(
         if state.session_route.session.accepts(session_ticket)
             && state.session_route.mapping_index == Some(index)
             && controller::connected(controller) != 0
-            && game::complete()
         {
-            compose_overlay(&mut state, &frame, &mut prep);
+            if game::complete() {
+                compose_overlay(&mut state, &frame, &mut prep);
+            } else {
+                state.miss_snapshot();
+                prep.menu_consumed = 0;
+            }
         } else {
             state.interrupt_report();
         }
@@ -174,16 +180,15 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         .associated_object
         .filter(|object| state.session_route.observed_object == Some(*object))
     else {
-        state.interrupt_report();
+        state.miss_snapshot();
+        prep.menu_consumed = 0;
         state.delivery.trace.skip(Rejection::Unknown);
         return;
     };
     let gate = poll_gate(state, frame);
     if !gate.fresh || !gate.manual_scope {
-        let transition = if gate.manual_scope && state.combat.tilt_turn.pending_down_tilt()
+        let transition = if gate.manual_scope
             && state.delivery.evaluated_tick == state.delivery.raw_tick.checked_sub(1)
-            && frame.physical.held == 0
-            && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2)
         {
             use kirby_assist_core::fighters::native_states::{situation, status};
             game::with_current(|sample, _| {
@@ -195,12 +200,16 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
                     || !matches!(sample.status, status::WAIT..=status::WALK_BRAKE
                         | status::TURN | status::SQUAT..=status::SQUAT_RV)
                     || sample.changing != 1 {return None;}
-                (sample.has_next==1).then_some(sample.next_status)
+                let tilt = state.combat.tilt_turn.pending_down_tilt() && frame.physical.held == 0
+                    && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2);
+                (sample.has_next == 1 && (tilt || sample.next_status == status::JUMP_SQUAT))
+                    .then_some(sample.next_status)
             }).flatten()
         } else {
             None
         };
         state.interrupt_transition(transition);
+        prep.menu_consumed = 0;
         state.delivery.trace.skip(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted });
         return;
     }
@@ -333,10 +342,15 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     let session_ticket = live_match_ticket()?;
     // The menu runs before policy evaluation. Bind it to this poll's
     // verified fighter, including the first poll after a respawn or swap.
-    let (local,kind)=game::with_current(|sample,_|(sample.local,sample.kind))?;
+    let (local, kind, generation) = game::with_current(|s, _| (s.local, s.kind, s.generation))?;
     {
         let mut state = STATE.try_lock().ok()?;
         state.interrupt_if_pending(&INTERRUPT_PENDING);
+        if let Some(last) = state.delivery.evaluated_snapshot {
+            let delta = generation.wrapping_sub(last.generation);
+            if delta > i64::MAX as u64 { return None; }
+            if delta != 0 { state.cancel(); }
+        }
         if !state.publish_reader_route(index, session_ticket, local, kind, Instant::now()) {
             return None;
         }

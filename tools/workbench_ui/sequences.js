@@ -180,6 +180,7 @@ const SequenceEditor = (() => {
     $("editorText").value = text;
     editorInvalidate();
     if (redraw) render();
+    else $("sequenceUndo").hidden = false;
   }
   function steps(t) {
     const saved = canonical.get(t.id);
@@ -474,7 +475,6 @@ const SequenceEditor = (() => {
         const update = (v) => {
           const current = sections(draft()).find((s) => s.id === group.id);
           commit(patch(draft(), current, { [key]: v }), false);
-          $("sequenceUndo").hidden = !undo;
         };
         if (typeof value === "boolean") toggle(grid, title(key), value, update);
         else if (Number.isFinite(value)) number(grid, title(key), value, "", "", update, "any");
@@ -547,7 +547,6 @@ const SequenceEditor = (() => {
     function change(key, value, redraw = false) {
       const current = tables(draft()).find((a) => a.id === t.id);
       commit(patch(draft(), current, { [key]: value }), redraw);
-      if (!redraw) undoButton.hidden = !undo;
     }
     const undoButton = button(toolbar, "Undo edit", () => {
       const old = undo;

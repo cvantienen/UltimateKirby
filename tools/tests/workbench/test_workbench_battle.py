@@ -2033,9 +2033,13 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             assert [p.elapsed_us for p in packets[:3]] == [0, 0, 16667]
             second = viewer.perform(dict(operation='start_recording', **session))
             assert second['filename'] != saved['filename']
+            assert second['record_samples'] == 0 and second['record_directory'] == str(tmp_path)
+            assert viewer.perform(dict(operation='start_recording', **session))['filename'] == second['filename']
+            peer.sendall(envelope(4, 9))
+            assert poll(9)['record_samples'] == 0
             viewer.perform(dict(operation='disconnect', **session))
             assert (tmp_path / saved['filename']).read_bytes() == clip
-            assert [p.kind for p in envelopes(io.BytesIO((tmp_path / second['filename']).read_bytes()))] == [1, 5]
+            assert not (tmp_path / second['filename']).exists()
             first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(clip).decode()))
             frame = viewer.perform(dict(operation='seek', index=2, token=first['token']))
             assert frame['row']['fighters'] and frame['menu']['page'] == 'Ledge'
@@ -2045,6 +2049,40 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             result = viewer.perform(dict(operation='seek', index=4, token=first['token']))
             assert result['winner'] == 2 and result['row'] is None
         finally:
+            viewer.close()
+
+
+def test_game_logger_start_during_decode_excludes_pending_frame(tmp_path):
+    import socket
+    import threading
+    from workbench_telemetry import Telemetry
+
+    viewer = Telemetry(SimpleNamespace(directory=tmp_path, words={}), offline=False)
+    peer, receiver = socket.socketpair()
+    decoding, resume = threading.Event(), threading.Event()
+    decode_frame = viewer._decode
+
+    def delayed_decode(*args):
+        decoding.set()
+        assert resume.wait(2)
+        return decode_frame(*args)
+
+    with peer, receiver, patch('workbench_telemetry.require_direct_lan_route'), \
+            patch.object(socket, 'create_connection', return_value=receiver), \
+            patch.object(viewer, '_decode', delayed_decode):
+        try:
+            session = viewer.perform(dict(operation='connect', host='192.168.1.10'))
+            peer.sendall(envelope(1) + envelope(2, 1, live_frame(), 7))
+            assert decoding.wait(2)
+            viewer.perform(dict(operation='start_recording', **session))
+            resume.set()
+            peer.shutdown(socket.SHUT_WR)
+            viewer.worker.join(2)
+            state = viewer.perform(dict(operation='poll', **session))
+            assert state['status'] == 'Closed' and state['frames'] == 1
+            assert not state['filename'] and not list(tmp_path.glob('*.kbtm'))
+        finally:
+            resume.set()
             viewer.close()
 
 

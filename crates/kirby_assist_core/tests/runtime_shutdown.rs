@@ -929,8 +929,23 @@ fn missing_sample_revokes_only_the_configured_controller() {
     poll(1, 1, 0);
     assert!(runtime::feature_activity_allowed());
     assert!(STATE.lock().unwrap().session_route.session.accepts(ticket));
+    {
+        let mut state = STATE.lock().unwrap();
+        assert!(state.publish_reader_route(0, ticket, 7, 15, Instant::now()));
+        state.delivery.evaluated_snapshot = Some(kirby_assist_core::shared::observations::observation::SnapshotId {
+            local: 7, generation: 1, update: 9,
+        });
+    }
     poll(0, 0, 1);
     assert!(!runtime::feature_activity_allowed());
+    {
+        let state = STATE.lock().unwrap();
+        assert!(state.session_route.session.accepts(ticket));
+        assert!(state.session_route.current_human(0, Instant::now(), SESSION_OBSERVATION_GAP).is_none());
+        assert!(state.delivery.request_seen.is_none());
+    }
+    poll(0, 0, 1);
+    assert!(!STATE.lock().unwrap().session_route.session.accepts(ticket));
     assert!(STATE.lock().unwrap().presentation.menu_battle_active);
     poll(0, 0, 0);
     assert_clean(ticket);

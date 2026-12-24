@@ -171,7 +171,7 @@ actions = "short_hop:1"
 default = true
 ```
 
-A button recipe can set `while_held = true` to repeat its tape. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, or `"l_mode_swap"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older `ledge_assist` and `turbo_teabag` entries still load. `counter_hold` and `counter_toggle` are retired and inert. A manual `actions = "down_special:4"` recipe still works. [Controls](CONTROLS.md#controller-layouts)
+A button recipe can set `while_held = true` to repeat its tape. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, or `"l_mode_swap"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older `ledge_assist` and `turbo_teabag` entries still load. A saved `counter_hold` binding works only on Lucina’s Y while held. `counter_toggle` is inactive. A manual `actions = "down_special:4"` recipe still works. [Controls](CONTROLS.md#controller-layouts)
 
 Put generic recipe starters in optional `templates.toml`. Use **Actions → Use sequence or template** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
 
@@ -205,7 +205,7 @@ The reaction tokens are `off`, `auto_roll`, `auto_spot_dodge`, `auto_air_dodge`,
 
 ## Fighter setting bounds
 
-Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Legacy `counter_*` and `reflect_*` settings still parse but have no effect. Check [settings](SETTINGS_REFERENCE.md#fighter-overrides) for defaults and selector numbers.
+Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Delete retired `counter_*` and `reflect_*` fighter settings before loading; the parser rejects them. Check [settings](SETTINGS_REFERENCE.md#fighter-overrides) for defaults and selector numbers.
 
 | Fighter key | Accepted range | Purpose |
 | --- | --- | --- |

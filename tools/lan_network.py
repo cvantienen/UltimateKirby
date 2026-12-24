@@ -8,11 +8,13 @@ import subprocess
 import sys
 
 
+PRIVATE_NETWORKS = tuple(map(ipaddress.IPv4Network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')))
+
+
 def private_ipv4(value):
     try:
         address = ipaddress.IPv4Address(value.strip())
-        if not any(address in ipaddress.IPv4Network(network) for network in
-                   ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+        if not any(address in network for network in PRIVATE_NETWORKS):
             raise ValueError('Not RFC1918')
         return str(address)
     except (ValueError, AttributeError):

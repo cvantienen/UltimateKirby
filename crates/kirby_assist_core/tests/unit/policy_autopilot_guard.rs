@@ -18,6 +18,26 @@ fn threat_seen_during_guard_lockout_is_retained_until_ready() {
 }
 
 #[test]
+fn delayed_scan_reaches_measured_contact_without_advancing_the_trigger() {
+    use crate::shared::observations::projectile_geometry::body_contact;
+    let scan = |forecast, delay| {
+        let center = [12., 1., 0.];
+        let hit = Hitbox { start: center, end: center, radius: 1., velocity: [-1., 0.] };
+        let horizon = Envelope { forecast }.with_delivery_delay(delay).forecast;
+        body_contact(hit, [0.; 3], [0.; 2], [1., 2., 1.], horizon, [None; 2])
+    };
+    assert_eq!(scan(5., 0.), None);
+    assert_eq!(scan(0., 12.), None);
+    let time = scan(5., 6.);
+    assert_eq!(time, Some(10.));
+    let threat = IncomingAssessment::ObservedGeometry { source: Some(2), time, hit: true };
+    assert!(threat.imminent(6.));
+    assert!(!threat.imminent(5.));
+    assert!(!threat.contact_within(6., 1.));
+    assert!(threat.contact_within(9., 1.));
+}
+
+#[test]
 fn legacy_estimates_never_override_a_real_contact() {
     use IncomingAssessment::*;
     let measured = ObservedGeometry { source: Some(3), time: Some(5.), hit: true };

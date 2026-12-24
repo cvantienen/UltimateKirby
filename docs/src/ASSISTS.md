@@ -8,7 +8,7 @@ A switch enables an eligibility check. The fighter, target, saved recipe, and cu
 | --- | --- |
 | **Ledge trap** | Select Ledge mode with the default R3 switch and hold L. A qualifying ledge event selects Neutral, Jump, Roll, Attack, or Drop from the current fighter's saved choices. Ledge shielding uses its own grounded threat checks |
 | **Auto Spacing & Attack** | Select Spacing with R3 and hold L. Uses a tracked target, spacing thresholds, and known directional attack data. Movement uses native walk thresholds and probes the floor in the proposed direction. Auto-shield has its own switch |
-| **Lucina Auto Counter** | Hold physical Y with Lucina’s saved `counter_hold` binding. Auto Shield and Auto Spacing pause for the hold and resume on release. Counter requests Down+B only for a measured incoming fighter strike timed for frame-six startup plus configured delay. Safety and grab avoidance retain priority. |
+| **Lucina Auto Counter** | Hold physical Y with Lucina’s saved `counter_hold` binding. Auto Shield and Auto Spacing pause until release. Counter requests Down+B for measured fighter contact or a matching learned startup projected to overlap in six to seven frames plus effective delay. Safety and grab avoidance retain priority. |
 | **Ledge trump** | Assign the built-in to a fighter button and use it near the ledge when the native route is eligible. Down on the D-pad only invokes it if assigned |
 | **Turbo t-bag** | Retained saved built-in. Alternates Down and release on local mapper updates, with optional facing creep |
 
@@ -39,9 +39,15 @@ While holding Spacing or Turbo, attack, special, grab, shield or jump pauses new
 
 Holding Ledge or Spacing blocks new automatic punishes and character follow-ups, not safety, defensive shielding or grab avoidance.
 
+Shield and spacing add the effective controller delay (0–12 frames) to a positive `shield_forecast`. Zero checks current overlap only. For example, with a five-frame forecast and six frames of delay, the scan reaches 11 frames, but grounded defense reacts only within 10 frames and aerial spacing within seven. Known attack lifetimes still limit the scan. Delays above 12 disable these timed threat checks.
+
 Spacing can repeat an attack after the mapper reports the press, the button releases and the native clock advances. It checks transition readiness, projected separation, vulnerability and known active frames. Neither a mapped press nor an estimated contact guarantees a hit.
 
-Offline and online matches use the same decision paths and configured input delay. Network delay and missing observations can still change when an input arrives. Only fresh local-player snapshots authorize assistance. Missing optional geometry or recovery clocks suppress dependent predictions; stale identity, routing or failed transport still block the entire report. Install the updated reader and Assist together for shape and surface support.
+**Effective input delay:** In offline and online matches, perform three separate manual jumps from a standstill. Assist measures how many normal-speed idle animation frames pass between each mapped jump and the last idle frame before confirmed jump startup. If the last three samples are within two frames of each other, Assist uses their median (0–12 frames) or `sequence_input_delay_frames`, whichever is higher. Otherwise it uses the configured value. This estimates input delay, not network ping. Duplicate polls add no frames. Interrupted attempts are discarded.
+
+**Counter learning:** While playing Lucina, Assist can remember up to 64 first-active-frame attack shapes from this match, even with Y released. Startup prediction requires a matching opponent object, fighter, motion, status, facing, scale and ground/air situations, normal playback speed, measured defender bounds, and projected overlap. Unseen attacks still need live contact evidence. A change in speed, direction or pose can invalidate the prediction.
+
+**Observation gaps:** A missed gameplay poll passes physical input through and cancels playback. Safe tracking, including learned geometry and confirmed timing samples, can survive one miss. A fresh local snapshot must revalidate the route and target before any new action. A second miss, changed fighter or expired session clears tracking. No old controller report is replayed. Spacing keeps full control during its required attack release.
 
 ## Reaction rules
 

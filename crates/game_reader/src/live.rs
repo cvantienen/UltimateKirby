@@ -46,7 +46,7 @@ unsafe extern "C" fn exchange(
     match op {
         api::FACT if subscriber_active() && MAPPING_CALLBACK.load(Ordering::Acquire) => {
             return bridge::decode(input)
-                .and_then(|request| facts::read(request,output))
+                .and_then(|request| facts::read(request, output))
                 .unwrap_or(0);
         }
         api::STATUS => {
@@ -94,17 +94,22 @@ unsafe extern "C" fn exchange(
             }
         }
         api::CONTROLLERS => {
-            let pads: [Option<u64>; 8] = std::array::from_fn(|i| game::hid::selected_hid_buttons(i as u32));
+            let pads: [Option<u64>; 8] =
+                std::array::from_fn(|i| game::hid::selected_hid_buttons(i as u32));
             return bridge::encode(&pads, output).unwrap_or(0);
         }
-        api::SELECT_PLAYER => {
-            let Some(player) = bridge::decode::<u32>(input).filter(|p| *p < 8) else { return 0 };
-            if game::hid::selected_hid_buttons(player).is_none() { return 0; }
+        api::SELECT_PLAYER | api::HID => {
+            let Some(player) = bridge::decode::<u32>(input).filter(|p| *p < 8) else {
+                return 0;
+            };
+            let buttons = game::hid::selected_hid_buttons(player);
+            if op == api::HID {
+                return bridge::encode(&buttons, output).unwrap_or(0);
+            }
+            if buttons.is_none() {
+                return 0;
+            }
             PLAYER.store(player, Ordering::Release);
-        }
-        api::HID => {
-            let Some(player)=bridge::decode::<u32>(input).filter(|p|*p<8) else{return 0};
-            return bridge::encode(&game::hid::selected_hid_buttons(player),output).unwrap_or(0);
         }
         _ => return 0,
     }
@@ -156,7 +161,10 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Ba
                     out.links = actor.capture_links.map(u8::from);
                     out.scale = actor.additional.scale.unwrap_or(f32::NAN);
                     out.motion_end = actor.additional.motion_end.unwrap_or(f32::NAN);
-                    out.shield = actor.additional.shield.map_or([f32::NAN;2], |v| [v.current,v.maximum]);
+                    out.shield = actor
+                        .additional
+                        .shield
+                        .map_or([f32::NAN; 2], |v| [v.current, v.maximum]);
                     out.motion = actor.motion;
                     out.frame = actor.frame;
                     out.rate = actor.rate;
@@ -195,10 +203,10 @@ struct Mapping {
     output: *mut c_void,
     wrapper: *mut c_void,
     arg: bool,
-    pad:*mut controller::Controller,
-    physical:api::Report,
-    proposed:*const api::Report,
-    mapped:*mut api::MappedInputs,
+    pad: *mut controller::Controller,
+    physical: api::Report,
+    proposed: *const api::Report,
+    mapped: *mut api::MappedInputs,
 }
 unsafe extern "C" fn invoke(ctx: *mut c_void) {
     let m = &mut *ctx.cast::<Mapping>();
@@ -212,9 +220,15 @@ unsafe extern "C" fn invoke(ctx: *mut c_void) {
         if overlay {
             (*m.pad).apply_report(m.physical);
         }
-        if !m.mapped.is_null(){
-            let mapped=controller::mapped_inputs(m.output);
-            *m.mapped=api::MappedInputs{buttons:mapped.buttons,left_x:mapped.left_x,left_y:mapped.left_y,right_x:mapped.right_x,right_y:mapped.right_y};
+        if !m.mapped.is_null() {
+            let mapped = controller::mapped_inputs(m.output);
+            *m.mapped = api::MappedInputs {
+                buttons: mapped.buttons,
+                left_x: mapped.left_x,
+                left_y: mapped.left_y,
+                right_x: mapped.right_x,
+                right_y: mapped.right_y,
+            };
         }
     }
 }
@@ -253,14 +267,29 @@ unsafe fn map_controls(
             .and_then(|r| game::sample_mapper(wrapper, index, r));
         let base = baseline(index, sample.as_ref());
         let _lease = game::SampleLease::install(sample);
-        let pad=controller::local_controller(wrapper,index).unwrap_or(std::ptr::null_mut());
-        let physical=pad.as_ref().map(controller::Controller::report).unwrap_or_default();
-        let mut proposed=physical;
-        let mut result=api::MappedInputs::default();
-        let mapped=if !output.is_null() && output.cast::<controller::MappedInputs>().is_aligned(){std::ptr::addr_of_mut!(result)}else{std::ptr::null_mut()};
-        let report=if pad.is_null(){std::ptr::null_mut()}else{std::ptr::addr_of_mut!(proposed)};
+        let pad = controller::local_controller(wrapper, index).unwrap_or(std::ptr::null_mut());
+        let physical = pad
+            .as_ref()
+            .map(controller::Controller::report)
+            .unwrap_or_default();
+        let mut proposed = physical;
+        let mut result = api::MappedInputs::default();
+        let mapped = if !output.is_null() && output.cast::<controller::MappedInputs>().is_aligned()
+        {
+            std::ptr::addr_of_mut!(result)
+        } else {
+            std::ptr::null_mut()
+        };
+        let report = if pad.is_null() {
+            std::ptr::null_mut()
+        } else {
+            std::ptr::addr_of_mut!(proposed)
+        };
         let mut mapping = Mapping {
-            pad,physical,proposed:report,mapped,
+            pad,
+            physical,
+            proposed: report,
+            mapped,
             call: Some(original!()),
             mappings,
             index,
@@ -347,8 +376,7 @@ pub unsafe extern "C" fn game_reader_subscribe_v6(
     version: u32,
     callback: api::Mapper,
 ) -> Option<api::Exchange> {
-    if version != api::VERSION || !REGISTERED.load(Ordering::Acquire)
-    {
+    if version != api::VERSION || !REGISTERED.load(Ordering::Acquire) {
         return None;
     }
     SUBSCRIBER.set(callback).ok()?;
@@ -375,7 +403,12 @@ fn common(info: &skyline::nro::NroInfo<'_>) {
     game::scene::init();
     game::init_collision_readers();
     game::transport::set_enabled(crate::config::tcp_enabled());
-    unsafe { attack_sources::install(); }
+    unsafe {
+        attack_sources::install();
+    }
     skyline::install_hooks!(observe_commands, map_controls);
-    println!("[game_reader] native ready, tcp={}", game::transport::status().enabled);
+    println!(
+        "[game_reader] native ready, tcp={}",
+        game::transport::status().enabled
+    );
 }

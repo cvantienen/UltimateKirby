@@ -27,15 +27,13 @@ import deployment
 import switch_mcp
 import workbench_history
 from live_editor import LiveEditor
-from workbench_history import History, ROOT, STATE, command
+from workbench_history import History, ROOT, command, state_directory
 
 TOOLS_DIR = tool_paths.resource_root()
 PROJECT_ROOT = ROOT
 DEFAULT_FILE = ROOT / "deployment/ultimate/kirby_assist"
 
-HELPERS = ("build.py", "sequence_validation.py",
-           "sequence_sources.py")
-# Configuration files are independent of the build and plugin upload.
+HELPERS = tuple(tool_paths.HELPER_FOLDERS)
 
 
 def version():
@@ -71,7 +69,8 @@ class Workbench:
                 self.preferences = {}
 
     def save_preferences(self):
-        descriptor, name = tempfile.mkstemp(prefix='.preferences-', dir=self.history.directory)
+        self.preferences_path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(prefix='.preferences-', dir=self.preferences_path.parent)
         temp = Path(name)
         try:
             with os.fdopen(descriptor, 'w') as handle:
@@ -157,13 +156,18 @@ class Workbench:
             plans = dict(zip(targets, transfer.prepare_many(source, destinations, parts=config_parts)))
         failures = []
         for device in devices:
-            def publish():
-                if device.name in plans and device.name.startswith('ftp-'):
-                    return device.deploy_with_config(payloads, plans[device.name], backup=backup)
+            def publish(device=device):
+                plan = plans.get(device.name)
+                if plan is not None:
+                    print(f'{device.name}: {plan.source.label()} — {plan.description}')
+                    if device.name.startswith('ftp-'):
+                        return device.deploy_with_config(payloads, plan, backup=backup)
+                elif not verify:
+                    print(f'{device.name}: Plugins only; fighter files and templates will not be replaced.')
                 snapshot = deployment.deploy(device, payloads, verify=verify, backup=backup)
                 result = {'backup': snapshot, 'verified': True}
-                if device.name in plans:
-                    result['configuration'] = transfer.commit(plans[device.name], backup=backup)
+                if plan is not None:
+                    result['configuration'] = transfer.commit(plan, backup=backup)
                 return result
             try:
                 self.history.perform('verify' if verify else 'upload',
@@ -212,9 +216,9 @@ def session_lock(directory):
 
 
 def main():
-    global PROJECT_ROOT, ROOT, STATE, DEFAULT_FILE
+    global PROJECT_ROOT, ROOT, DEFAULT_FILE
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--state-dir", type=Path, default=STATE, help="local history/preferences directory")
+    parser.add_argument("--state-dir", type=Path, help="local history/preferences directory")
     parser.add_argument("--history", action="store_true", help="show history and exit; no build or device operations")
     parser.add_argument("--gui", "--web", dest="gui", action="store_true", help="launch the browser GUI (default)")
     parser.add_argument("--project", type=Path, help="UltimateKirby project checkout to operate on")
@@ -222,12 +226,8 @@ def main():
                         help='allow local UI and Game Logger playback only; block operations and device connections')
     args = parser.parse_args()
     try:
-        interface = 'history' if args.history else 'web'
-        configured_state = Path(os.environ.get("KIRBY_ASSIST_STATE_DIR", STATE)).expanduser().resolve()
-        state_dir = args.state_dir.expanduser().resolve() if args.state_dir.expanduser().resolve() != STATE else configured_state
-        project = args.project.expanduser().resolve() if args.project else Path(os.environ.get("KIRBY_ASSIST_PROJECT_ROOT", PROJECT_ROOT)).expanduser().resolve()
-        if args.project and args.state_dir == STATE and 'KIRBY_ASSIST_STATE_DIR' not in os.environ:
-            state_dir = project.parent / (project.name + '-workbench-state')
+        project = args.project.expanduser().resolve() if args.project else tool_paths.project_root()
+        state_dir = state_directory(project, args.state_dir)
         manifest = project / "Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/fighters").is_dir():
             raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
@@ -240,8 +240,6 @@ def main():
         workbench_history.ROOT = project
         os.environ["KIRBY_ASSIST_PROJECT_ROOT"] = str(project)
         os.environ["KIRBY_ASSIST_STATE_DIR"] = str(state_dir)
-        workbench_history.STATE = state_dir
-        workbench_history.TOOLS_DIR = TOOLS_DIR
         sources.ROOT = project
         sources.SOURCE = DEFAULT_FILE / "templates.toml"
         import sequence_validation
@@ -252,7 +250,7 @@ def main():
         build.RELEASE_SUMMARY_NAME = f"RELEASE_SUMMARY-{build.RELEASE_VERSION}.txt"
         with session_lock(state_dir):
             app = Workbench(History(state_dir), offline_smoke=args.offline_smoke)
-            if interface == 'history':
+            if args.history:
                 app.show_history()
             else:
                 from workbench_gui import launch
