@@ -243,13 +243,15 @@ pub(super) fn request(job: Job, available: bool) -> String {
     if let Some(operation) = *TEST_OPERATION.lock().unwrap_or_else(|e| e.into_inner()) {
         return request_with(job, available, operation);
     }
-    request_with(job, available, write)
+    request_with(job, available, |job| write_fighter(job.kind, |path, temp, backup| {
+        write_recipe_paths(job, path, temp, backup)
+    }))
 }
-// Host adapter regressions exercise real Y input/worker/completion routing
-// without accessing an SD path. Absent from production builds.
 #[cfg(test)]
+type TestOperation = fn(&Job) -> Result<bool, String>;
 /// Allows tests to substitute filesystem operations without touching the SD path.
-pub(super) static TEST_OPERATION: Mutex<Option<fn(&Job) -> Result<bool, String>>> = Mutex::new(None);
+#[cfg(test)]
+pub(super) static TEST_OPERATION: Mutex<Option<TestOperation>> = Mutex::new(None);
 /// Applies the save validation and worker path with an injectable operation.
 fn request_with(job: Job, available: bool, operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static) -> String {
     if job.tuning.is_none() && !job.delete {
@@ -318,19 +320,18 @@ fn spawn_worker(
 }
 
 /// Publish the validated catalog only after verifying the saved bytes.
-fn write(job: &Job) -> Result<bool, String> {
-    let (path, temp, backup) = fighter_paths(job.kind)?;
-    let (catalog, changed) = write_recipe_paths(job, &path, &temp, &backup)?;
-    publish_catalog(job.kind, catalog);
-    Ok(changed)
-}
-
-fn publish_catalog(kind: i32, catalog: Catalog) {
+fn write_fighter(
+    kind: i32,
+    commit: impl FnOnce(&Path, &Path, &Path) -> Result<(Catalog, bool), String>,
+) -> Result<bool, String> {
+    let (path, temp, backup) = fighter_paths(kind)?;
+    let (catalog, changed) = commit(&path, &temp, &backup)?;
     if let Some(saved) = super::super::SEQUENCES.get() {
         let mut library = saved.lock().unwrap_or_else(|e| e.into_inner());
         library.replace_fighter(kind, catalog);
         kirby_assist_core::fighters::fighter_data::publish_reach(kind, library.tuning.get(&kind));
     }
+    Ok(changed)
 }
 /// Recover an interrupted save, then read the live file and apply `update`.
 fn read_updated(
@@ -483,10 +484,7 @@ fn write_batch_paths(jobs: &[Job], path: &Path, temp: &Path, backup: &Path)
 
 pub(super) fn request_batch(jobs: std::sync::Arc<Vec<Job>>, available: bool) -> Result<(), String> {
     start_worker(jobs.first().ok_or("No edits")?.clone(), available, move |first| {
-        let (path, temp, backup) = fighter_paths(first.kind)?;
-        let (catalog, changed) = write_batch_paths(&jobs, &path, &temp, &backup)?;
-        publish_catalog(first.kind, catalog);
-        Ok(changed)
+        write_fighter(first.kind, |path, temp, backup| write_batch_paths(&jobs, path, temp, backup))
     })
 }
 /// Rejects a commit when the live file changed since its initial read.
@@ -499,7 +497,6 @@ fn ensure_unchanged(path: &Path, original: &str) -> Result<(), String> {
 }
 /// Write through an already opened file, close the native handle, then read the
 /// bytes back before any rename or later step relies on them.
-/// Flushes, closes, and verifies a complete file before it can be renamed.
 pub(super) fn write_verified(
     mut file: fs::File,
     path: &Path,
@@ -522,7 +519,6 @@ pub(super) fn write_verified(
 }
 /// Replace the live file with `updated`, keeping a verified backup of `original`.
 /// Returns false, touching no file, when the update changes nothing.
-/// Coordinates backup, temporary-file verification, and rollback-safe replacement.
 #[cfg(test)]
 fn commit_paths(
     path: &Path,
@@ -625,6 +621,7 @@ fn publish_file(
         // Skyline's Switch std backend tests create and create_new separately:
         // create_new alone returns raw FS result 514 for a missing file.
         .create(true)
+        .truncate(false)
         .create_new(true)
         .open(temp)
         .map_err(|e| format!("Cannot create save temporary file: {e}"))?;
@@ -786,10 +783,13 @@ owned_menu_tests! { save;
     mod tests;
 }
 
+pub(super) fn preferences_temp(path: &Path) -> PathBuf {
+    path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()))
+}
+
 /// Shared verified replacement for appearance preferences. Fighter commits add
 /// semantic no-op detection and a durable user backup before replacement.
 pub(super) fn commit_preferences(path: &Path, updated: &str, original: Option<&str>) -> Result<(), String> {
     ensure_parent_directory(path)?;
-    let temp = path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()));
-    publish_file(path, &temp, original, updated, None)
+    publish_file(path, &preferences_temp(path), original, updated, None)
 }

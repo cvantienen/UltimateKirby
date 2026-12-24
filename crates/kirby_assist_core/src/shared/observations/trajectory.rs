@@ -242,7 +242,7 @@ mod tests {
         for situation in [AIR, crate::fighters::native_states::situation::CLIFF, -1] {
             let target = Opponent { situation, ..Default::default() };
             assert_eq!(Motion::contact_offset(&player, &target, 1.), None);
-            assert_eq!(crate::policies::auto_spacing::proximity_entry(player, target, 1., [5., 5.]), None);
+            assert_eq!(crate::assistance::auto_spacing::proximity_entry(player, target, 1., [5., 5.]), None);
         }
     }
 

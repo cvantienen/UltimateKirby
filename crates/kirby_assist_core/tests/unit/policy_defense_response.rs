@@ -111,7 +111,7 @@ fn lead_and_delivery_delay_share_bounded_prediction_window() {
 
 #[test]
 fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
-    use crate::policies::counter::{Config, incoming_contact_with_air};
+    use crate::assistance::counter::{Config, incoming_contact_with_air};
     let body = Config {
         startup: 1.0,
         input_delay: 3.0,
@@ -120,7 +120,7 @@ fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
         height: 8.0,
         half_depth: 2.0,
     };
-    let attack = crate::policies::autopilot_guard::Hitbox {
+    let attack = crate::assistance::autopilot_guard::Hitbox {
         start: [5.0, 4.0, 0.0],
         end: [5.0, 4.0, 0.0],
         radius: 1.0,
@@ -135,7 +135,7 @@ fn valid_scaled_bodies_predict_real_contacts_not_root_distance() {
         incoming_contact_with_air(large, [0.0; 3], [0.0; 2], attack, 4.0, [None; 2]),
         Some(0.0)
     );
-    let approaching = crate::policies::autopilot_guard::Hitbox {
+    let approaching = crate::assistance::autopilot_guard::Hitbox {
         velocity: [-1.0, 0.0],
         ..attack
     };

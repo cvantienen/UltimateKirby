@@ -1,7 +1,7 @@
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_ZR};
-use kirby_assist_core::policies::spot_dodge::{Context, ESCAPE, SpotDodge, Target, contact};
+use kirby_assist_core::assistance::spot_dodge::{Context, ESCAPE, SpotDodge, Target, contact};
 fn context(frame: f32) -> Context {
     Context {
         object: 1,
@@ -41,7 +41,7 @@ fn roster(t: Target) -> [Option<Target>; 8] {
 #[test]
 fn grab_defense_considers_the_last_native_fighter_slot() {
     use kirby_assist_core::fighters::fighter_tuning;
-    use kirby_assist_core::policies::spot_dodge::GrabTargets;
+    use kirby_assist_core::assistance::spot_dodge::GrabTargets;
 
     let mut targets: GrabTargets = std::array::from_fn(|slot| Some(Target {
         id: slot as u32 + 2,
@@ -63,8 +63,8 @@ fn grab_defense_considers_the_last_native_fighter_slot() {
 }
 #[test]
 fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
-    use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::assistance::auto_spacing::{Config, Spacing};
     use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
     use kirby_assist_core::fighters::native_states::{situation, status};
     let mut ownership = ActionOwnership::new();
@@ -116,14 +116,14 @@ fn spacing_attack_yields_to_delivered_grab_dodge_then_releases_in_place() {
 #[test]
 fn enlarged_grab_reach_is_used_in_world_units() {
     let large = Target { position: [75., 0.], reach: 80., ..target() };
-    assert!(kirby_assist_core::policies::spot_dodge::contact(context(0.), large).is_some());
+    assert!(kirby_assist_core::assistance::spot_dodge::contact(context(0.), large).is_some());
     let regular = Target { reach: 40., ..large };
-    assert!(kirby_assist_core::policies::spot_dodge::contact(context(0.), regular).is_none());
+    assert!(kirby_assist_core::assistance::spot_dodge::contact(context(0.), regular).is_none());
 }
 
 #[test]
 fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() {
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
     let mut ownership = ActionOwnership::new();
     let intent = |owner| Intent { owner, present: true, committed: true };
     ownership.set_counter_hold(true);
@@ -150,7 +150,7 @@ fn held_counter_grab_defense_requires_native_readiness_and_returns_to_counter() 
 
 #[test]
 fn duplicate_delivery_poll_preserves_guard_until_native_progress() {
-    use kirby_assist_core::policies::spot_dodge::{delivery_lookahead, Runtime};
+    use kirby_assist_core::assistance::spot_dodge::{delivery_lookahead, Runtime};
     for invalid in [f32::NAN, f32::INFINITY, -1., 9.] {
         let horizon = delivery_lookahead(invalid, 6);
         assert_eq!(SpotDodge::default().sample_with_lookahead(
@@ -570,7 +570,7 @@ fn constant_mode_defaults_on_and_can_be_disabled_in_config() {
             .auto_spot_dodge
     );
     assert!(LiveConfig::parse("auto_spot_dodge=wrong").is_err());
-    assert!(kirby_assist_core::central_config::parse(include_str!(
+    assert!(kirby_assist_core::config::document::parse(include_str!(
         "../../../deployment/ultimate/kirby_assist/configs.toml"
     ))
     .is_ok());
@@ -753,7 +753,7 @@ fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
 
 #[test]
 fn rounded_grab_padding_rejects_diagonal_corners_but_keeps_continuous_entry() {
-    use kirby_assist_core::policies::spot_dodge::contact_with_shape;
+    use kirby_assist_core::assistance::spot_dodge::contact_with_shape;
     let t = Target { frame: 6., position: [0., 0.], facing: 1., reach: 12., ..target() };
     for x in [-2.5, 14.5] {
         let c = Context { position: [x, 7.], ..context(0.) };
@@ -1199,7 +1199,7 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
 
 #[test]
 fn native_collection_requires_ground_escape_and_rejects_jump_startup() {
-    use kirby_assist_core::policies::spot_dodge::{native_ready, observation_status};
+    use kirby_assist_core::assistance::spot_dodge::{native_ready, observation_status};
     use kirby_assist_core::fighters::native_states::{status, GUARD, GUARD_ON};
     assert!(!observation_status(status::JUMP_SQUAT, false));
     assert!(!observation_status(ESCAPE, false));
@@ -1243,7 +1243,7 @@ fn weak_down_roll_and_physical_jump_or_grab_packets_do_not_consume_the_warning()
         (MAPPED_GUARD | MAPPED_JUMP_MINI, 0, -127, false),
         (0, 0, -127, false),
     ] {
-        let mut runtime = kirby_assist_core::policies::spot_dodge::Runtime::new();
+        let mut runtime = kirby_assist_core::assistance::spot_dodge::Runtime::new();
         runtime.evaluate(|spot| spot.sample(true, context(0.), roster(target())));
         runtime.acknowledge_dodge(
             0, mapped_spot_dodge_delivered(buttons, x, y), None, Some((0, target().id)),
@@ -1290,7 +1290,7 @@ fn a_new_grab_rearms_even_while_the_previous_delivery_is_waiting() {
 
 #[test]
 fn runtime_held_defense_retains_request_but_full_preemption_clears_it() {
-    use kirby_assist_core::policies::spot_dodge::Runtime;
+    use kirby_assist_core::assistance::spot_dodge::Runtime;
     let mut runtime = Runtime::new();
     runtime.evaluate(|policy| policy.sample(true, context(2.), roster(target())));
     let output = runtime.output();
@@ -1322,7 +1322,7 @@ fn replay_recent_dodge_retains_full_warning_for_new_grab() {
 
 #[test]
 fn measured_grabs_override_estimates_and_expire_at_the_active_window_end() {
-    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
     let mut grab = Target { frame: 6., forecast: NoContact, ..target() };
     assert_eq!(contact(context(1.), grab), None);
     grab.position = [200., 0.];
@@ -1338,7 +1338,7 @@ fn measured_grabs_override_estimates_and_expire_at_the_active_window_end() {
 #[test]
 fn stationary_live_grab_overlap_needs_no_forward_projection() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::spot_dodge::GrabForecast;
+    use kirby_assist_core::assistance::spot_dodge::GrabForecast;
     for status in [status::WAIT, status::GUARD_ON, status::GUARD] {
         let own = Context { status, ..context(1.) };
         let grab = Target { frame: 6., rate: 0., forecast: GrabForecast::Contact(0.), ..target() };
@@ -1351,7 +1351,7 @@ fn stationary_live_grab_overlap_needs_no_forward_projection() {
 
 #[test]
 fn observed_grab_overlap_overrides_catalog_expiry_only_for_current_contact() {
-    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
     let mut grab = Target { frame: 8., forecast: Contact(0.), ..target() };
     let mut dodge = SpotDodge::default();
     assert_eq!(dodge.sample(true, context(1.), roster(grab)).requested, MAPPER_ZR);
@@ -1363,7 +1363,7 @@ fn observed_grab_overlap_overrides_catalog_expiry_only_for_current_contact() {
 
 #[test]
 fn grab_startup_uses_measured_center_and_never_masks_a_live_grab() {
-    use kirby_assist_core::policies::spot_dodge::{startup_geometry, GrabForecast, GrabTargets};
+    use kirby_assist_core::assistance::spot_dodge::{startup_geometry, GrabForecast, GrabTargets};
     use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
     let mut targets = GrabTargets::default();
     targets[0] = Some(target());
@@ -1390,7 +1390,7 @@ mod delay;
 
 #[test]
 fn delayed_dodge_only_unlocks_the_punish_on_observed_escape() {
-    use kirby_assist_core::policies::spot_dodge::delivery_lookahead;
+    use kirby_assist_core::assistance::spot_dodge::delivery_lookahead;
     for link in delay::links() {
         let mut dodge = SpotDodge::default();
         let mut released = false;

@@ -3,8 +3,17 @@ use crate::config::settings::AssistSettings;
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::manual_controls::DPAD_RIGHT;
-use crate::policies::ledge_trap::DPAD_DOWN;
+use crate::assistance::ledge_trap::DPAD_DOWN;
 use crate::settings_menu::{MENU_STICK_CLICK, MenuSelection};
+
+fn sequence_with_actions(actions: &[Action]) -> Sequence {
+    let mut sequence = Sequence {
+        len: actions.len().try_into().unwrap(),
+        ..Default::default()
+    };
+    sequence.actions[..actions.len()].copy_from_slice(actions);
+    sequence
+}
 
 #[test]
 fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
@@ -162,7 +171,7 @@ fn copy_menu_can_template_a_button_into_ledge_without_changing_source_or_name() 
     let before = menu.editor.as_ref().unwrap().compiled((0, 0)).unwrap();
     tap(&mut menu, &options, MAPPER_A);
     for _ in 0..7 {
-        tap(&mut menu, &options, crate::policies::ledge_trap::DPAD_DOWN);
+        tap(&mut menu, &options, crate::assistance::ledge_trap::DPAD_DOWN);
     }
     tap(&mut menu, &options, MAPPER_A);
     assert!(menu.recipe_panel(&options).header.join(" ").contains("COPY RECIPE"));
@@ -460,9 +469,7 @@ fn schedule_shows_input_frames_with_one_based_recognition_and_preserves_recipe()
 }
 #[test]
 fn manual_takeover_hold_has_variable_timing_and_no_exact_completion() {
-    let mut source = Sequence::default();
-    source.len = 2;
-    source.actions[..2].copy_from_slice(&[key(MAPPER_ZR, 0., 0., 0), key(MAPPER_A, 0., 0., 4)]);
+    let source = sequence_with_actions(&[key(MAPPER_ZR, 0., 0., 0), key(MAPPER_A, 0., 0., 4)]);
     let recipe = Recipe::new(source);
     assert_eq!(schedule_summary(&recipe), (4, true));
     let panel = recipe_panel(&recipe, &fields(&recipe), None, false);
@@ -496,9 +503,7 @@ fn imported_input_is_descriptive_and_can_be_reselected_after_cycling() {
         frames: 19,
         relative: false,
     };
-    let mut source = Sequence::default();
-    source.len = 1;
-    source.actions[0] = action;
+    let source = sequence_with_actions(&[action]);
     let mut editor = RecipeEditor::default();
     let key = (0, 0);
     editor.ensure(key, source);
@@ -547,8 +552,7 @@ fn wait_inside_facing_branch_remains_in_that_branch() {
 
 #[test]
 fn full_recipe_with_waits_can_open_and_compile_without_overflow() {
-    let mut sequence = Sequence::default();
-    sequence.len = MAX_ACTIONS as u8;
+    let mut sequence = Sequence { len: MAX_ACTIONS as u8, ..Default::default() };
     for (i, action) in sequence.actions.iter_mut().enumerate() {
         *action = if i % 2 == 0 {
             Action::Wait(255)
@@ -562,12 +566,12 @@ fn full_recipe_with_waits_can_open_and_compile_without_overflow() {
 
 #[test]
 fn conditional_range_choices_keep_distinct_names_and_controls() {
-    let mut source = Sequence::default();
-    source.len = 4;
-    source.actions[3] = Action::Range(RangeCheck::FighterGrabRangeInstant);
-    source.actions[0] = Action::Range(RangeCheck::FighterGrabRange);
-    source.actions[1] = Action::Range(RangeCheck::Verify(17.));
-    source.actions[2] = Action::ShieldUntilBlock(60);
+    let source = sequence_with_actions(&[
+        Action::Range(RangeCheck::FighterGrabRange),
+        Action::Range(RangeCheck::Verify(17.)),
+        Action::ShieldUntilBlock(60),
+        Action::Range(RangeCheck::FighterGrabRangeInstant),
+    ]);
     let r = Recipe::new(source);
     assert_eq!(action_name(&r, 0), "Check fighter grab reach");
     assert_eq!(action_name(&r, 1), "Check opponent distance");
@@ -581,9 +585,7 @@ fn conditional_range_choices_keep_distinct_names_and_controls() {
 }
 #[test]
 fn button_hold_duration_changes_only_the_input_hold() {
-    let mut source = Sequence::default();
-    source.len = 1;
-    source.actions[0] = key(MAPPER_B, 0., 0., 4);
+    let source = sequence_with_actions(&[key(MAPPER_B, 0., 0., 4)]);
     let mut editor = RecipeEditor::default();
     let key = (0, 0);
     editor.ensure(key, source);
@@ -795,9 +797,7 @@ fn recipe_editor_numeric_hold_accelerates_and_release_resets() {
 }
 #[test]
 fn recipe_editor_file_waits_become_delays_without_losing_frames() {
-    let mut source = Sequence::default();
-    source.len = 4;
-    source.actions[..4].copy_from_slice(&[
+    let source = sequence_with_actions(&[
         Action::Wait(255),
         Action::Wait(4),
         key(MAPPER_A, 0., 0., 1),
@@ -921,8 +921,7 @@ fn recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots() {
         e.compiled((0, 0)).unwrap().actions[0],
         Action::Approach { strength: 0.95, .. }
     ));
-    let mut full = Sequence::default();
-    full.len = MAX_ACTIONS as u8;
+    let mut full = Sequence { len: MAX_ACTIONS as u8, ..Default::default() };
     full.actions.fill(key(MAPPER_A, 0., 0., 1));
     e.ensure((0, 1), full);
     e.cursor = 2;
@@ -934,13 +933,13 @@ fn recipe_editor_movement_bounds_and_expansion_limit_keep_valid_snapshots() {
 fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
     use crate::config::settings::AssistSettings;
     use crate::fighters::fighter_profiles::presets::PresetSlot;
-    use crate::policies::ledge_trap::LedgeTrap;
+    use crate::assistance::ledge_trap::LedgeTrap;
     use crate::shared::native_input::{ButtonTrace, MapperButtonOverlay};
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
-    let mut source = Sequence::default();
-    source.len = 2;
-    source.actions[0] = key(MAPPER_A, 0., 0., 4);
-    source.actions[1] = key(MAPPER_B, 0., 0., 4);
+    let source = sequence_with_actions(&[
+        key(MAPPER_A, 0., 0., 4),
+        key(MAPPER_B, 0., 0., 4),
+    ]);
     let mut editor = RecipeEditor::default();
     let recipe = (PresetSlot::X as usize, 0);
     editor.ensure(recipe, source);
@@ -948,8 +947,7 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
     for _ in 4..60 {
         assert!(editor.adjust(recipe, true));
     }
-    let mut settings = AssistSettings::default();
-    settings.enabled = true;
+    let mut settings = AssistSettings { enabled: true, ..Default::default() };
     settings.sequence_overrides[PresetSlot::X as usize] = editor.compiled(recipe);
     let mut trap = LedgeTrap::default();
     trap.request_preview(PresetSlot::X);
@@ -1013,9 +1011,7 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
 #[test]
 fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
     use crate::settings_menu::{PanelField, PanelWidget};
-    let mut sequence = Sequence::default();
-    sequence.len = 1;
-    sequence.actions[0] = Action::Check { condition: Condition::EnemyWithin, value: 17., wait: 6 };
+    let mut sequence = sequence_with_actions(&[Action::Check { condition: Condition::EnemyWithin, value: 17., wait: 6 }]);
     let recipe = Recipe::new(sequence);
     let panel = recipe_panel(&recipe, &fields(&recipe), Some(Field::Duration(0)), false);
     let i = panel.focus.unwrap();
@@ -1025,8 +1021,7 @@ fn semantic_editor_fields_preserve_compact_units_and_reaction_values() {
     });
     assert!(panel.body[i].contains("[Check wait limit (0 = require now): 6f]"));
 
-    let mut sequence = sequence;
-    sequence.reaction.trigger = crate::policies::reaction_rules::Trigger::AutoRoll;
+    sequence.reaction.trigger = crate::assistance::reaction_rules::Trigger::AutoRoll;
     sequence.reaction.max = 31.;
     sequence.reaction.height = 12.;
     let recipe = Recipe::new(sequence);
@@ -1115,9 +1110,7 @@ fn tap_and_sequence_settings_survive_save_and_reload() {
 #[test]
 fn every_preset_has_unique_labeled_fields_that_respond_to_edits() {
     for &(name, action) in PRESETS {
-        let mut sequence = Sequence::default();
-        sequence.len = 1;
-        sequence.actions[0] = action;
+        let sequence = sequence_with_actions(&[action]);
         let recipe = Recipe::new(sequence);
         let fs = fields(&recipe);
         for (index, &field) in fs.iter().enumerate() {

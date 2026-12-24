@@ -1,11 +1,11 @@
 mod support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::manual_controls::{ManualOverlay, ManualTakeover, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
-use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
+use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -223,7 +223,7 @@ fn only_native_shield_states_use_standing_catch_readiness() {
     assert!(!automatic_grab_ready(status::GUARD_ON, |term| term
         == transition_terms::CONT_CATCH_DASH));
     assert!(
-        !kirby_assist_core::policies::out_of_shield::automatic_grab_ready_with_shield(
+        !kirby_assist_core::assistance::out_of_shield::automatic_grab_ready_with_shield(
             status::GUARD,
             false,
             |_| true

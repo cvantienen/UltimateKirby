@@ -3,6 +3,8 @@
 //! These values are copied between automation policies and the live adapter.
 //! They contain no game pointers and do not write native fighter state.
 
+use crate::shared::timing::playback_valid;
+
 /// Maximum number of animation forecast frames considered for timing calculations.
 const FORECAST_FRAMES: std::ops::RangeInclusive<f32> = 0.0..=120.0;
 
@@ -22,7 +24,7 @@ pub struct MotionTiming {
 /// Convert an animation-frame deadline into game-frame time.
 /// Invalid or past deadlines remain unknown instead of being treated as ready.
 pub fn frames_until(frame: f32, deadline: f32, rate: f32) -> Option<f32> {
-    if !frame.is_finite() || frame < 0.0 || !deadline.is_finite() || !rate.is_finite() || rate <= 0.0 {
+    if !playback_valid(frame, rate) || !deadline.is_finite() {
         return None;
     }
     let remaining = (deadline - frame) / rate;
@@ -162,7 +164,7 @@ impl AirPhysics {
 
 /// Return time to the earlier animation end or native cancel deadline.
 pub fn recovery_frames(frame: f32, end: f32, cancel: f32, rate: f32) -> Option<f32> {
-    if !frame.is_finite() || frame < 0.0 || !rate.is_finite() || rate <= 0.0 {
+    if !playback_valid(frame, rate) {
         return None;
     }
     let remaining = |deadline: f32| {

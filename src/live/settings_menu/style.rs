@@ -4,6 +4,20 @@ use imgui_api::bindings::*;
 
 use std::ffi::CStr;
 
+/// Overlays never take focus, receive input or persist window settings.
+pub(super) fn overlay_flags(auto_resize: bool) -> i32 {
+    let mut flags = ImGuiWindowFlags_NoDecoration
+        | ImGuiWindowFlags_NoScrollbar
+        | ImGuiWindowFlags_NoSavedSettings
+        | ImGuiWindowFlags_NoInputs
+        | ImGuiWindowFlags_NoFocusOnAppearing
+        | ImGuiWindowFlags_NoBringToFrontOnFocus;
+    if auto_resize {
+        flags |= ImGuiWindowFlags_AlwaysAutoResize;
+    }
+    flags as _
+}
+
 // The render-scoped copy never touches shared menu state or allocates.
 pub(super) mod palette {
     use super::{color, ImVec4_c};
@@ -62,14 +76,7 @@ pub(super) unsafe fn draw_battle_hud(
     igPushFont(std::ptr::null_mut(), (13.0 * scale).round());
     igPushStyleColor_Vec4(ImGuiCol_Text as _, color(rgb.0, rgb.1, rgb.2, 1.0));
     igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(1.0));
-    let flags = ImGuiWindowFlags_NoDecoration
-        | ImGuiWindowFlags_NoScrollbar
-        | ImGuiWindowFlags_AlwaysAutoResize
-        | ImGuiWindowFlags_NoSavedSettings
-        | ImGuiWindowFlags_NoInputs
-        | ImGuiWindowFlags_NoFocusOnAppearing
-        | ImGuiWindowFlags_NoBringToFrontOnFocus;
-    if igBegin(c"##battle_l_mode".as_ptr(), std::ptr::null_mut(), flags as _) {
+    if igBegin(c"##battle_l_mode".as_ptr(), std::ptr::null_mut(), overlay_flags(true)) {
         let height = igGetTextLineHeightWithSpacing();
         let p = igGetCursorScreenPos();
         ImDrawList_AddCircleFilled(igGetWindowDrawList(),

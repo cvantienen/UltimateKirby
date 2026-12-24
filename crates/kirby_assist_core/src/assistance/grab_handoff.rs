@@ -1,8 +1,8 @@
 //! Mapper receipt shared by ledge/button tapes, automatic responses and manual
 //! Catch. Never turn a delivered Grab into a competing Special/throw packet.
-use crate::shared::controller::action_owner::{native_grab_active, Intent, Owner};
+use crate::assistance::controller::action_owner::{native_grab_active, Intent, Owner};
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
-use crate::policies::ledge_trap::sequence_interrupted;
+use crate::assistance::ledge_trap::sequence_interrupted;
 use crate::shared::timing::NativeAttempt;
 use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, MAPPER_ZR};
 #[derive(Default)]
@@ -10,7 +10,7 @@ pub struct GrabHandoff {
     pending: bool,
     target: Option<u32>,
     owner: Option<Owner>,
-    delivery: crate::policies::move_input::DeliveryBudget,
+    delivery: crate::assistance::move_input::DeliveryBudget,
     previous_request: bool,
     previous_catch: bool,
     native_clock: NativeAttempt,
@@ -33,7 +33,7 @@ impl GrabHandoff {
             pending: false,
             target: None,
             owner: None,
-            delivery: crate::policies::move_input::DeliveryBudget::new(),
+            delivery: crate::assistance::move_input::DeliveryBudget::new(),
             previous_request: false,
             previous_catch: false,
             native_clock: NativeAttempt::new(),
@@ -105,7 +105,7 @@ impl GrabHandoff {
             self.clear_receipt();
         } else if self.pending {
             self.native_clock.advance_pause(c, None, u16::MAX);
-            if self.native_clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
+            if self.native_clock.elapsed() >= crate::assistance::move_input::ACCEPTANCE_TIMEOUT {
                 self.clear_receipt();
             }
         }
@@ -139,7 +139,7 @@ impl GrabHandoff {
             None,
             u16::MAX,
         );
-        if self.enemy_clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
+        if self.enemy_clock.elapsed() >= crate::assistance::move_input::ACCEPTANCE_TIMEOUT {
             self.clear_receipt();
         }
     }
@@ -160,7 +160,7 @@ impl GrabHandoff {
         let mut blocked = 0;
         if self.pending {
             for i in intents {
-                if !crate::shared::controller::mode_rules::ModeRules::permits_grab_wait(i.owner, self.owner) {
+                if !crate::assistance::controller::mode_rules::ModeRules::permits_grab_wait(i.owner, self.owner) {
                     if i.present { blocked |= 1 << i.owner as u8; }
                     i.present = false;
                 }

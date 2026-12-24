@@ -90,9 +90,9 @@ pub fn update_named(
 }
 
 fn apply_recipe(
-    document: &mut Value, catalog: &Catalog, kind: i32, slot: PresetSlot, choice: &str,
-    sequence: &Sequence, allow_new: bool, name: Option<&str>,
+    document: &mut Value, catalog: &Catalog, kind: i32, edit: &RecipeEdit<'_>,
 ) -> Result<(), String> {
+    let RecipeEdit { slot, choice, sequence, allow_new, name } = *edit;
     recipes::validate_recipe(choice, sequence)?;
     let existing = catalog.entry(kind, slot, choice);
     if existing.is_none() && !allow_new {
@@ -160,7 +160,7 @@ pub fn update_batch(
         if edits[..i].iter().any(|old| old.slot == edit.slot && old.choice == edit.choice) {
             return Err("Duplicate recipe in save group".into());
         }
-        apply_recipe(&mut document, &catalog, kind, edit.slot, edit.choice, edit.sequence, edit.allow_new, edit.name)?;
+        apply_recipe(&mut document, &catalog, kind, edit)?;
     }
     if let Some(value) = tuning {
         apply_tuning(&mut document, kind, value)?;

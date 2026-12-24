@@ -1,5 +1,8 @@
 //! Compile the production read-only adapter and its real ABI prefix on the host.
 #![allow(dead_code, unexpected_cfgs)]
+#[path = "support/stable_objects.rs"]
+mod stable_objects;
+use stable_objects::StableObjects;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
@@ -8,7 +11,7 @@ use std::cell::{Cell, RefCell};
 #[path = "../../../src/game_reader/native.rs"]
 mod abi;
 thread_local! {
-    static OBJECTS:RefCell<Vec<Box<game_reader::Object>>>=const{RefCell::new(Vec::new())};
+    static OBJECTS:RefCell<StableObjects<game_reader::Object>>=const{RefCell::new(Vec::new())};
     static READS:Cell<usize>=const{Cell::new(0)};
     static GEOMETRY:Cell<usize>=const{Cell::new(0)};
     static JOINTS:Cell<usize>=const{Cell::new(0)};
@@ -313,7 +316,7 @@ use defense::{counter, reflect};
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::fighters::game_and_watch::{self, Config, ReflectionTargets};
 use kirby_assist_core::fighters::native_states::{situation, status};
-use kirby_assist_core::policies::counter as counter_policy;
+use kirby_assist_core::assistance::counter as counter_policy;
 
 fn observe_counter(own: &mut game_reader::Object) -> (
     counter_policy::Config, counter_policy::Context, Option<counter_policy::Threat>,
@@ -457,7 +460,7 @@ fn projectile_classification_uses_copied_information() {
 
 #[test]
 fn counter_pose_tracking_rearms_same_move_after_recovery_while_own_special_is_locked() {
-    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::assistance::counter::Counter;
     let mut own = reset();
     counter_enemy(|_| {});
     let mut policy = Counter::new();
@@ -582,7 +585,7 @@ fn active_or_unverified_bucket_prevents_a_second_special() {
 
 #[test]
 fn counter_normal_attacks_do_not_depend_on_unverified_capability_bytes() {
-    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::assistance::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     for reflectable in [0, 1, 255] {
         for (height, mask, expected) in [(0., situation::ATTACK_GROUND_MASK, true),
@@ -656,7 +659,7 @@ fn full_roster_counter_scan_inspects_every_attack_and_keeps_close_contact() {
         {
             assert_eq!(threat.unwrap().id, 22);
             assert_eq!(threat.unwrap().in_frames, 0.);
-            let output = kirby_assist_core::policies::counter::Counter::new().sample(
+            let output = kirby_assist_core::assistance::counter::Counter::new().sample(
                 true,
                 Some(counter_config()),
                 context,
@@ -739,7 +742,7 @@ fn counter_contact_respects_delay_approach_and_defender_situation() {
 }
 #[test]
 fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
-    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::assistance::counter::Counter;
     use kirby_assist_core::shared::native_input::{MAPPED_SPECIAL, MAPPER_B};
     for distant_root in [false, true] {
         let mut own = reset();
@@ -763,7 +766,7 @@ fn live_contact_delivers_down_b_without_root_distance_or_catalog_admission() {
 
 #[test]
 fn movement_prediction_reaches_counter_delivery_in_running_and_falling_states() {
-    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::assistance::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     for mode in 0..4 {
         let mut own = reset();

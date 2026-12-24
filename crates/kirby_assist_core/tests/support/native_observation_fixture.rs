@@ -1,6 +1,9 @@
 // Included once per test binary so the production modules share its crate root.
+#[path = "stable_objects.rs"]
+mod stable_objects;
+use stable_objects::StableObjects;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
 use kirby_assist_core::sequence_config::SequenceLibrary;
 use std::sync::{atomic::AtomicUsize, Mutex, OnceLock};
 #[path = "../../../../src/game_reader/reads/frame.rs"]
@@ -38,14 +41,14 @@ struct State {
     presentation: PresentationState,
 }
 struct CombatState {
-    ledge: kirby_assist_core::policies::ledge_trap::Runtime,
+    ledge: kirby_assist_core::assistance::ledge_trap::Runtime,
 }
 struct PresentationState {
     settings_menu: Option<Menu>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     combat: CombatState {
-        ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
+        ledge: kirby_assist_core::assistance::ledge_trap::Runtime::new(),
     },
     presentation: PresentationState {
         settings_menu: None,
@@ -98,7 +101,7 @@ thread_local! {
     static LINKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static LINK_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static INVALIDATE_GEOMETRY_ON_SCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static SOURCES: std::cell::RefCell<Vec<Box<Actor>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SOURCES: std::cell::RefCell<StableObjects<Actor>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 #[repr(C)]
 struct Actor {

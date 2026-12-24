@@ -1,6 +1,6 @@
 //! Admission, shield retention and native-delivery safety regressions.
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::assistance::defense_response::Response;
+use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
@@ -13,7 +13,7 @@ use support::{
 
 #[test]
 fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope as Scope;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope as Scope;
     for status in [
         kirby_assist_core::fighters::native_states::status::GUARD_OFF,
         kirby_assist_core::fighters::native_states::status::GUARD_DAMAGE,
@@ -139,7 +139,7 @@ fn busy_native_states_never_acquire_even_with_a_cancel_flag() {
 }
 #[test]
 fn ledge_suspension_and_capture_links_disable_all_search_and_follow() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope as Scope;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope as Scope;
     for (status, air) in [
         (0, 0),
         (kirby_assist_core::fighters::native_states::GUARD, 0),
@@ -357,7 +357,7 @@ fn unconfirmed_up_b_releases_on_shield_damage_stop_or_attack_recovery() {
 }
 #[test]
 fn captured_or_throwing_targets_cancel_punishes_but_grab_attempts_remain_defendable() {
-    use kirby_assist_core::policies::reaction_rules::automatic_target_available;
+    use kirby_assist_core::assistance::reaction_rules::automatic_target_available;
     for status in [
         kirby_assist_core::fighters::native_states::CATCH_PULL,
         kirby_assist_core::fighters::native_states::CATCH_DASH_PULL,
@@ -423,7 +423,7 @@ fn suspension_keeps_only_a_bounded_inert_grab_receipt() {
 
 #[test]
 fn ledge_suspension_cancels_native_grab_inputs_but_keeps_receipt_until_catch_or_expiry() {
-    use kirby_assist_core::policies::out_of_shield::OutOfShield;
+    use kirby_assist_core::assistance::out_of_shield::OutOfShield;
     for caught in [false, true] {
         let mut tool = OutOfShield::new();
         let mut context = support::shield_context(

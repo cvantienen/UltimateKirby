@@ -301,7 +301,7 @@ mod publisher {
         input(
             &mut m,
             p,
-            MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
+            MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN,
             false,
         );
         assert!(

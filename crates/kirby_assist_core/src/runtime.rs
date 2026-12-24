@@ -28,7 +28,7 @@ pub mod runtime_toggle {
         }
     }
 
-    pub const CHORD: u64 = (1 << 10) | (1 << 11);
+    pub const CHORD: u64 = crate::live_input::HID_PLUS | crate::live_input::HID_MINUS;
     const HOLD: Duration = Duration::from_millis(350);
     const RELEASE: Duration = Duration::from_millis(150);
     pub const fn toggle_blocked(enabled: bool, in_match: bool) -> bool {
@@ -46,21 +46,18 @@ pub mod runtime_toggle {
         }
         /// Clears the armed state and resets the hold and release timers.
         pub fn disarm(&mut self) {
-            self.armed = false;
-            self.held_since = None;
-            self.released_since = None;
-            self.last_sample = None;
+            *self = Self { armed: false, ..Self::new() };
         }
         pub fn sample(&mut self, buttons: u64, in_match: bool, now: Duration) -> bool {
+            if in_match {
+                self.disarm();
+                return false;
+            }
             if self.last_sample.is_some_and(|last| now < last) {
                 self.disarm();
             }
             self.last_sample = Some(now);
             let held = buttons & CHORD;
-            if in_match {
-                self.disarm();
-                return false;
-            }
             if held == 0 {
                 self.held_since = None;
                 let since = *self.released_since.get_or_insert(now);
@@ -187,7 +184,7 @@ pub mod training_test {
     //! complete controller back to Training for its own menus/save/record shortcuts.
     //! No Training-private state, virtual L press or reduced gameplay config.
     use crate::manual_controls::DPAD_UP;
-    use crate::policies::ledge_trap::DPAD_DOWN;
+    use crate::assistance::ledge_trap::DPAD_DOWN;
     use crate::settings_menu::{menu_toggle_pressed, monitor_chord};
     use crate::shared::native_input::{MAPPER_B, MAPPER_PLUS, MAPPER_ZL, MAPPER_ZR};
 
@@ -199,13 +196,13 @@ pub mod training_test {
     }
 
     /// Whether the whole controller belongs to Training this frame: a Training
-    /// shortcut is held, or an earlier handoff (`already`) has not been ended
+    /// shortcut is held, or an earlier handoff (`handoff_active`) has not been ended
     /// by a fresh Minus press.
-    pub fn passthrough(buttons: u32, pressed: u32, already: bool) -> bool {
+    pub fn passthrough(buttons: u32, pressed: u32, handoff_active: bool) -> bool {
         // Persist the handoff across releases: a Training menu/recording can stay
         // open after its shortcut is released. Fresh Minus resumes and toggles ours.
         shortcut(buttons, MAPPER_B | MAPPER_ZL | MAPPER_ZR)
-            || (already && !menu_toggle_pressed(buttons, pressed))
+            || (handoff_active && !menu_toggle_pressed(buttons, pressed))
     }
 
     /// Default ZL+Up/Down save/load is momentary. Menus, recording/playback and

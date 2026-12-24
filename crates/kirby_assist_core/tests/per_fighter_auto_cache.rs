@@ -44,7 +44,7 @@ unsafe impl std::alloc::GlobalAlloc for Counted {
 static ALLOCATOR: Counted = Counted;
 #[test]
 fn tracing_mapped_grabs_and_confirmations_does_not_allocate() {
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::assistance::controller::action_owner::Owner;
     use kirby_assist_core::shared::observations::observation::SnapshotId;
     use kirby_assist_core::shared::reliability::{
         ActionPhase, ClockDomain, DecisionRecord, DecisionTrace, ExpectedAction,

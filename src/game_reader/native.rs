@@ -40,7 +40,7 @@ pub type Object = c_void;
 /// Rejects null or misaligned native object addresses; does not prove liveness.
 #[inline]
 pub fn object_pointer_aligned(object: *const Object) -> bool {
-    !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+    !object.is_null() && object.cast::<usize>().is_aligned()
 }
 /// Byte offset of the battle-object ID in the pinned native layout.
 pub const BATTLE_OBJECT_ID_OFFSET_BYTES: usize = 8;
@@ -548,53 +548,6 @@ extern "C" {
     pub(crate) fn game_command_flags(object: *mut Object, category: i32) -> i32;
 }
 
-#[cfg(test)]
-mod geometry_copy_tests {
-    use super::*;
-
-    #[test]
-    fn kirby_raw_mask_is_recordable_without_authorizing_assistance() {
-        let mut copied: AttackGeometry = unsafe { std::mem::zeroed() };
-        copied.target_category = 0x3f;
-        copied.situation = 3;
-        copied.target_part = 0xff1f;
-        copied.properties_known = 1;
-        copied.reflectable = 1;
-        assert!(copied.recording_mask_variant());
-        assert!(!copied.valid_masks());
-        assert_eq!(attack_capabilities(&copied), None);
-        copied.target_lr = 2;
-        assert!(!copied.recording_mask_variant());
-        copied.target_lr = 0;
-        copied.target_part = 0xffff;
-        assert!(!copied.recording_mask_variant());
-        copied.target_part = 0x1f;
-        assert_eq!(attack_capabilities(&copied), Some((true, false)));
-    }
-
-    #[test]
-    fn copies_only_the_pinned_fields_without_inventing_capabilities() {
-        #[repr(C, align(8))]
-        struct Prefix([u8; 0x62]);
-        let mut prefix = Prefix([0xa5; 0x62]);
-        prefix.0[0..4].copy_from_slice(&1.25_f32.to_ne_bytes());
-        prefix.0[0x24..0x28].copy_from_slice(&3.5_f32.to_ne_bytes());
-        prefix.0[0x48..0x50].copy_from_slice(&0x123456789a_u64.to_ne_bytes());
-        prefix.0[0x50..0x56].copy_from_slice(&[0x3f, 0, 3, 1, 0x1d, 0]);
-        let copied = unsafe { copy_attack_geometry_prefix((&prefix as *const Prefix).cast()) };
-        assert_eq!(copied.x, 1.25);
-        assert_eq!(copied.size, 3.5);
-        assert_eq!(copied.node, 0x123456789a);
-        assert_eq!(copied.target_category, 0x3f);
-        assert_eq!(copied.situation, 3);
-        assert_eq!(copied.target_lr, 1);
-        assert_eq!(copied.target_part, 0x1d);
-        assert_eq!(copied.attribute, 0xa5a5a5a5a5a5a5a5);
-        assert_eq!(copied.sound_attribute, 0xa5);
-        assert_eq!(attack_capabilities(&copied), None);
-    }
-}
-
 // Read-only declarations matched to skyline-smash d2ca90d cpp.rs.
 #[repr(C)]
 pub struct Vector4 {
@@ -960,4 +913,51 @@ extern "C" {
     pub fn search_active(object: *mut Object, part: i32) -> bool;
     #[link_name = "\u{1}_ZN3app8lua_bind39AttackModule__is_infliction_status_implEPNS_26BattleObjectModuleAccessorEj"]
     pub fn contact_latched(object: *mut Object, mask: i32) -> bool;
+}
+
+#[cfg(test)]
+mod geometry_copy_tests {
+    use super::*;
+
+    #[test]
+    fn kirby_raw_mask_is_recordable_without_authorizing_assistance() {
+        let mut copied: AttackGeometry = unsafe { std::mem::zeroed() };
+        copied.target_category = 0x3f;
+        copied.situation = 3;
+        copied.target_part = 0xff1f;
+        copied.properties_known = 1;
+        copied.reflectable = 1;
+        assert!(copied.recording_mask_variant());
+        assert!(!copied.valid_masks());
+        assert_eq!(attack_capabilities(&copied), None);
+        copied.target_lr = 2;
+        assert!(!copied.recording_mask_variant());
+        copied.target_lr = 0;
+        copied.target_part = 0xffff;
+        assert!(!copied.recording_mask_variant());
+        copied.target_part = 0x1f;
+        assert_eq!(attack_capabilities(&copied), Some((true, false)));
+    }
+
+    #[test]
+    fn copies_only_the_pinned_fields_without_inventing_capabilities() {
+        #[repr(C, align(8))]
+        struct Prefix([u8; 0x62]);
+        let mut prefix = Prefix([0xa5; 0x62]);
+        prefix.0[0..4].copy_from_slice(&1.25_f32.to_ne_bytes());
+        prefix.0[0x24..0x28].copy_from_slice(&3.5_f32.to_ne_bytes());
+        prefix.0[0x48..0x50].copy_from_slice(&0x123456789a_u64.to_ne_bytes());
+        prefix.0[0x50..0x56].copy_from_slice(&[0x3f, 0, 3, 1, 0x1d, 0]);
+        let copied = unsafe { copy_attack_geometry_prefix((&prefix as *const Prefix).cast()) };
+        assert_eq!(copied.x, 1.25);
+        assert_eq!(copied.size, 3.5);
+        assert_eq!(copied.node, 0x123456789a);
+        assert_eq!(copied.target_category, 0x3f);
+        assert_eq!(copied.situation, 3);
+        assert_eq!(copied.target_lr, 1);
+        assert_eq!(copied.target_part, 0x1d);
+        assert_eq!(copied.attribute, 0xa5a5a5a5a5a5a5a5);
+        assert_eq!(copied.sound_attribute, 0xa5);
+        assert_eq!(attack_capabilities(&copied), None);
+    }
 }

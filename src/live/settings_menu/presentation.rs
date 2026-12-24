@@ -1,14 +1,6 @@
 #[cfg_attr(test, allow(unused_imports))]
 use super::*;
 
-/// Window flags shared by every overlay: never focused, clickable or persisted.
-const OVERLAY_FLAGS: i32 = (ImGuiWindowFlags_NoDecoration
-    | ImGuiWindowFlags_NoScrollbar
-    | ImGuiWindowFlags_AlwaysAutoResize
-    | ImGuiWindowFlags_NoSavedSettings
-    | ImGuiWindowFlags_NoInputs
-    | ImGuiWindowFlags_NoFocusOnAppearing
-    | ImGuiWindowFlags_NoBringToFrontOnFocus) as i32;
 unsafe fn measure_text(text: &CStr, width: f32) -> ImVec2_c {
     igCalcTextSize(text.as_ptr(), std::ptr::null(), false, width)
 }
@@ -272,7 +264,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     if igBegin(
         c"##saved_options".as_ptr(),
         std::ptr::null_mut(),
-        OVERLAY_FLAGS & !(ImGuiWindowFlags_AlwaysAutoResize as i32),
+        style::overlay_flags(false),
     ) {
         draw_card_contents(view, scale, log.as_deref());
     }
@@ -802,7 +794,7 @@ pub(super) unsafe fn draw_master_toast(scale: f32, enabled: bool, display: ImVec
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 12.0 * scale, 8.0 * scale);
     igPushStyleColor_Vec4(ImGuiCol_WindowBg as _, palette::surface(1.0));
     igPushStyleColor_Vec4(ImGuiCol_Text as _, if enabled { palette::success() } else { palette::muted() });
-    if igBegin(c"##kirby_assist_master".as_ptr(), std::ptr::null_mut(), OVERLAY_FLAGS) {
+    if igBegin(c"##kirby_assist_master".as_ptr(), std::ptr::null_mut(), style::overlay_flags(true)) {
         card_text(if enabled { c"Kirby Assist ON" } else { c"Kirby Assist OFF" });
     }
     igEnd();

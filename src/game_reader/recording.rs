@@ -373,7 +373,7 @@ impl Recording {
     }
 
     pub fn with_limits(payload_limit: usize, max_records: u64) -> Result<Self, RecordingError> {
-        if payload_limit < HEADER_LEN || payload_limit > MAX_PAYLOAD_LIMIT || max_records == 0 {
+        if !(HEADER_LEN..=MAX_PAYLOAD_LIMIT).contains(&payload_limit) || max_records == 0 {
             return Err(RecordingError::InvalidLimit);
         }
         let mut bytes = Vec::new();
@@ -634,6 +634,8 @@ impl Recording {
         self.attach_details(generation, update, queries, controllers, coverage, &[], GeometryCoverage::default())
     }
 
+    // Preserve the positional API for host callers; internally pass a single Details batch.
+    #[allow(clippy::too_many_arguments)]
     pub fn attach_details(
         &mut self, generation: u64, update: u64, queries: &[QueryObservation],
         controllers: &[ControllerObservation], coverage: Coverage,
@@ -713,7 +715,7 @@ impl Recording {
             self.note_full_drop();
             self.note_loss(LossObservation {
                 reason: LossReason::BufferExhaustion,
-                domain: u8::from(!queries.is_empty()) * 2 | u8::from(!geometry.is_empty()) * 8,
+                domain: (u8::from(!queries.is_empty()) * 2) | (u8::from(!geometry.is_empty()) * 8),
                 generation: Some(generation), updates: Some((update, update)), captured: None,
                 count: (queries.len() + geometry.len()) as u64, queries: queries.len() as u32,
                 controllers: 0, lower_bound: false,
@@ -828,9 +830,12 @@ impl Recording {
         let start = self.begin_extension();
         self.loss_count += 1;
         let known = bit_mask([loss.generation.is_some(), updates.is_some(), elapsed.is_some(), loss.lower_bound]);
-        wire::write_loss(&mut self.bytes, loss.reason as u8, loss.domain, known, 0, loss.count,
-            loss.generation.unwrap_or(0), updates.unwrap_or_default().into(),
-            elapsed.unwrap_or_default().into(), loss.queries, loss.controllers);
+        wire::LossRow {
+            reason: loss.reason as u8, domain: loss.domain, known, reserved: 0,
+            count: loss.count, generation: loss.generation.unwrap_or(0),
+            updates: updates.unwrap_or_default().into(), elapsed: elapsed.unwrap_or_default().into(),
+            queries: loss.queries, controllers: loss.controllers,
+        }.write(&mut self.bytes);
         self.finish_extension(start, wire::LOSS.encoded_len());
         self.finalize_header();
     }

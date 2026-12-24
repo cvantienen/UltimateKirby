@@ -1,10 +1,8 @@
 //! Shield-contact and actionable guard-proximity responses. Controller inputs only.
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 use crate::shared::observations::gameplay::ObservedOpponent as ObservedTarget;
-#[path = "out_of_shield/automatic.rs"]
 mod automatic;
-pub(super) use crate::policies::opening::Contact;
-#[path = "out_of_shield/simple.rs"]
+pub(super) use crate::assistance::opening::Contact;
 mod simple;
 pub use automatic::{AutomaticConfig, AutomaticLimits};
 
@@ -201,7 +199,7 @@ pub(super) fn target_within_range(origin: [f32; 2], target: [f32; 2], range: f32
         && range > 0.
         && height.is_finite()
         && height >= 0.
-        && crate::policies::move_input::finite_positions(origin, target)
+        && crate::assistance::move_input::finite_positions(origin, target)
         && (target[0] - origin[0]).abs() <= range
         && (target[1] - origin[1]).abs() <= height
 }
@@ -287,7 +285,7 @@ pub fn automatic_grab_target_status_with_shield(status: i32, shielded: bool) -> 
 /// Up-B may hit a vulnerable downed opponent that cannot be grabbed. Keep
 /// captures, ledge visits and noncombat states outside the ordinary OOS policy.
 pub fn automatic_shield_target_status(status: i32) -> bool {
-    crate::policies::reaction_rules::automatic_target_available(status)
+    crate::assistance::reaction_rules::automatic_target_available(status)
 }
 
 /// Keep guard for a direct OOS input, rather than requesting shield release and
@@ -358,7 +356,7 @@ pub struct Context {
 #[derive(Default)]
 pub struct OutOfShield {
     actor: Option<(u32, i32)>,
-    response: crate::policies::defense_response::Response,
+    response: crate::assistance::defense_response::Response,
     simple: simple::Grab,
     shield_up_b: simple::ShieldUpB,
     configured_response: bool,
@@ -375,7 +373,7 @@ impl OutOfShield {
     pub const fn new() -> Self {
         Self {
             actor: None,
-            response: crate::policies::defense_response::Response::new(),
+            response: crate::assistance::defense_response::Response::new(),
             simple: simple::Grab::new(),
             shield_up_b: simple::ShieldUpB::new(),
             configured_response: false,
@@ -457,6 +455,7 @@ impl OutOfShield {
     }
     /// The live adapter supplies this fighter's resolved standing/shield startup.
     /// No new delay: this only rejects projected misses before pressing Grab.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public out of shield API used by host tests and adapters")]
     pub fn sample_standing_grab_timed(
         &mut self,
         allowed: bool,
@@ -479,6 +478,7 @@ impl OutOfShield {
         )
     }
     /// Front vulnerable-target grab: direct neutral-axis R while shielding.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public out of shield API used by host tests and adapters")]
     pub fn sample_automatic(
         &mut self,
         allowed: bool,
@@ -564,6 +564,7 @@ impl Contact {
         (self.setup + self.startup.unwrap_or(0.)).max(0.001)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "preserve the shield policy signature used by host fixtures")]
     pub(super) fn valid(self, shield: Context, context: GameplayContext,
         enemy: Opponent, range: f32, height: f32, elapsed: f32, emitting: bool) -> bool {
         self.at_contacts(context.input_delay, elapsed, emitting, |frames| {

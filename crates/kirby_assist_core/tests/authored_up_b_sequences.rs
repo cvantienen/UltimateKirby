@@ -5,10 +5,10 @@ mod mapper_model;
 use mapper_model::{mapped_sequence_cstick};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::manual_controls::ManualTakeover;
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context as ShieldContext, OutOfShield};
-use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
+use kirby_assist_core::assistance::defense_response::Response;
+use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context as ShieldContext, OutOfShield};
+use kirby_assist_core::assistance::reaction_rules::{Engine, Resolved};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
@@ -105,9 +105,9 @@ fn fight_controls(h: &mut ManualTakeover, frame: u32) {
     h.sample(
         button,
         [
-            if frame % 2 == 0 { -1. } else { 1. },
+            if frame.is_multiple_of(2) { -1. } else { 1. },
             0.8,
-            if frame % 2 == 0 { 1. } else { -1. },
+            if frame.is_multiple_of(2) { 1. } else { -1. },
             -0.8,
         ],
     );
@@ -327,7 +327,7 @@ fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
             Some(enemy(1))
         )
         .owned,
-        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
     );
 }
 #[test]
@@ -441,7 +441,6 @@ fn authored_drift_owns_physical_buttons_and_sticks() {
             [-1., 1.],
             TurboOutput {
                 stick: out.stick,
-                ..Default::default()
             },
             0,
             out.requested,
@@ -556,22 +555,28 @@ fn delivered_shield_up_b_receipt_survives_shield_hitstop_until_native_confirmati
     assert_eq!(out.stick, Some([-1., 0.]));
     assert_eq!(out.owned, SEQUENCE_BUTTONS);
 }
-#[test]
-fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() {
-    let h = history();
-    let r = rules("auto_roll");
+
+fn start_roll_and_dodge(h: &ManualTakeover, r: &Resolved) -> (Engine, Response) {
     let mut engine = Engine::default();
     let mut response = Response::default();
     engine.sample_simple(
         true,
-        &r,
+        r,
         settings(),
-        context(0, &h),
+        context(0, h),
         target(enemy(0)),
         Some(enemy(0)),
     );
-    assert!(response.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
-    response.sample(true, settings(), context(0, &h), Some(enemy(0)));
+    assert!(response.start_up_b(recipe("auto_grab_dodged"), context(0, h), enemy(0)));
+    response.sample(true, settings(), context(0, h), Some(enemy(0)));
+    (engine, response)
+}
+
+#[test]
+fn delivered_roll_and_grab_dodge_receipts_survive_hitstop_without_resending_b() {
+    let h = history();
+    let r = rules("auto_roll");
+    let (mut engine, mut response) = start_roll_and_dodge(&h, &r);
     engine.mapped_up_special(0, 2);
     response.mapped_up_special(0, 2);
     let pause = GameplayContext {
@@ -656,18 +661,7 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
 fn all_late_confirmed_sequence_tails_keep_their_full_budget_after_hitstop() {
     let h = history();
     let r = rules("auto_roll");
-    let mut engine = Engine::default();
-    let mut response = Response::default();
-    engine.sample_simple(
-        true,
-        &r,
-        settings(),
-        context(0, &h),
-        target(enemy(0)),
-        Some(enemy(0)),
-    );
-    response.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0));
-    response.sample(true, settings(), context(0, &h), Some(enemy(0)));
+    let (mut engine, mut response) = start_roll_and_dodge(&h, &r);
     engine.mapped_up_special(0, 2);
     response.mapped_up_special(0, 2);
     for frame in 1..9 {
@@ -774,8 +768,8 @@ fn pending_receipt_never_survives_ledge_stop_damage_capture_target_loss_or_airbo
 }
 #[test]
 fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_inputs() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticObservationScope;
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope;
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
     for status in [
         kirby_assist_core::fighters::native_states::GUARD_ON,
         kirby_assist_core::fighters::native_states::GUARD,
@@ -850,18 +844,7 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
 fn rejected_mapper_packets_never_arm_late_tracking_and_wrong_target_receipts_are_ignored() {
     let h = history();
     let r = rules("auto_roll");
-    let mut engine = Engine::default();
-    let mut response = Response::default();
-    engine.sample_simple(
-        true,
-        &r,
-        settings(),
-        context(0, &h),
-        target(enemy(0)),
-        Some(enemy(0)),
-    );
-    response.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0));
-    response.sample(true, settings(), context(0, &h), Some(enemy(0)));
+    let (mut engine, mut response) = start_roll_and_dodge(&h, &r);
     let b = recipe("auto_shield_backup");
     let cfg = AutomaticConfig {
         backup: Some(&b),
@@ -899,18 +882,7 @@ fn receipt_expiry_is_mapper_bounded_but_native_confirmation_wins_at_the_deadline
     for confirms in [false, true] {
         let h = history();
         let r = rules("auto_roll");
-        let mut engine = Engine::default();
-        let mut response = Response::default();
-        engine.sample_simple(
-            true,
-            &r,
-            settings(),
-            context(0, &h),
-            target(enemy(0)),
-            Some(enemy(0)),
-        );
-        response.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0));
-        response.sample(true, settings(), context(0, &h), Some(enemy(0)));
+        let (mut engine, mut response) = start_roll_and_dodge(&h, &r);
         engine.mapped_up_special(0, 2);
         response.mapped_up_special(0, 2);
         for tick in 1..=23 {

@@ -54,7 +54,7 @@ impl<P> FighterRuntime<P> {
 fn down_special_output() -> ControllerOutput {
     ControllerOutput {
         requested: crate::shared::native_input::MAPPER_B,
-        owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
+        owned: crate::assistance::ledge_trap::SEQUENCE_BUTTONS,
         stick: Some([0., -1.]),
         ..Default::default()
     }

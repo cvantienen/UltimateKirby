@@ -138,7 +138,7 @@ mod trajectory {
         }
     }
 
-    /// Chooses the trajectory.
+    /// Select a launch direction using the observed blast-zone clearance.
     pub fn choose_trajectory(settings: Settings, context: Context, trajectory: Trajectory) -> Option<Decision> {
         if !trajectory.valid() {
             return None;
@@ -285,7 +285,7 @@ fn usable(settings: Settings, launch: [f32; 2]) -> bool {
         && settings.survival_speed.is_finite()
         && (0.1..=30.0).contains(&settings.survival_speed)
 }
-/// Gets choose if it is available.
+/// Choose a direction from launch and attacker information alone.
 pub fn choose(settings: Settings, context: Context) -> Option<Decision> {
     if !usable(settings, context.launch) || !context.outward.is_finite() {
         return None;
@@ -346,14 +346,26 @@ pub fn choose(settings: Settings, context: Context) -> Option<Decision> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct LaunchKey {
+    launch: [f32; 2],
+    outward: f32,
+    settings: Settings,
+}
+
+impl LaunchKey {
+    fn new(context: Context, settings: Settings) -> Self {
+        Self { launch: context.launch, outward: context.outward, settings }
+    }
+}
+
 #[derive(Default)]
 pub struct AutoDi {
     last: Option<(u32, u64)>,
-    key: Option<([f32; 2], f32, Settings)>,
+    fallback_key: Option<LaunchKey>,
     decision: Option<Decision>,
     manual: bool,
-    stage_key: Option<([f32; 2], f32, Settings, Trajectory)>,
-    stage_decision: Option<Decision>,
+    trajectory_cache: Option<(LaunchKey, Trajectory, Option<Decision>)>,
 }
 impl AutoDi {
     pub fn manual_override(&self) -> bool {
@@ -374,12 +386,15 @@ impl AutoDi {
         context: Context,
         trajectory: Trajectory,
     ) -> Option<Decision> {
-        let key = (context.launch, context.outward, settings, trajectory);
-        if self.stage_key != Some(key) {
-            self.stage_decision = choose_trajectory(settings, context, trajectory);
-            self.stage_key = Some(key);
+        let key = LaunchKey::new(context, settings);
+        if let Some((cached_key, stage, decision)) = self.trajectory_cache {
+            if key == cached_key && trajectory == stage {
+                return decision;
+            }
         }
-        self.stage_decision
+        let decision = choose_trajectory(settings, context, trajectory);
+        self.trajectory_cache = Some((key, trajectory, decision));
+        decision
     }
 
     fn observe_hit(&mut self, context: Context) {
@@ -421,7 +436,7 @@ impl AutoDi {
         };
         self.observe_hit(context);
         self.manual = false;
-        self.key = None;
+        self.fallback_key = None;
         self.decision = self.cached_trajectory_decision(settings, context, trajectory);
         self.decision.map(|d| d.stick)
     }
@@ -441,10 +456,10 @@ impl AutoDi {
         if self.manual {
             return None;
         }
-        let key = (context.launch, context.outward, settings);
-        if self.key != Some(key) {
+        let key = LaunchKey::new(context, settings);
+        if self.fallback_key != Some(key) {
             self.decision = choose(settings, context);
-            self.key = Some(key);
+            self.fallback_key = Some(key);
         }
         // Earlier hitstop belongs to SDI. Hold through the zero-count native
         // damage-stop release observation too: dropping the stick there can

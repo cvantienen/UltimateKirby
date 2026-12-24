@@ -49,6 +49,8 @@ Keep native status ownership in `data/fighter_states.tsv` and read-only ground m
 
 `recipe_buttons!` in `shared/input/native_input.rs` defines the gameplay button order, HID conversion, saved chord tokens and editor labels together. Keep menu-only controls outside that list. In `settings_menu.rs`, `menu_rows!` lists assists in display order; preserve their explicit IDs when reordering.
 
+Import policies from `kirby_assist_core::assistance`, including `assistance::controller` and `assistance::survival`. Use `config::document` for the shared configuration file. The former `policies`, `shared::{controller, survival}` and `central_config` re-exports have been removed.
+
 `assistance/controller.rs` owns admission, ranking and delivered-sequence protection. `fighters::capabilities` is the registry for specialized policies. Keep fighter-specific decisions in `fighters/`, with per-fighter switches in `data/fighter_settings.tsv`. Resolve tuning from the current fighter only. Held L modes block fresh offensive reactions. Spacing and Turbo yield to deliberate manual actions except for release obligations. Only safety, imminent grab avoidance or invalidation may end delivered playback early. A queued proposal is not proof of delivery.
 
 Reaction event acquisition and action delivery are separate. Preemption may release an acquired event only when its response delivered no action; reconsideration builds a new plan from current native facts, not a resumed old tape. Mapped action delivery or completed playback consumes the event, even if native move acceptance is not confirmed. Deferred delivery feedback must be reconciled before another policy update so contention cannot permit duplicate replay.
@@ -93,6 +95,8 @@ RUSTFLAGS='-Z unstable-options --cfg skyline_std_v3' cargo +skyline-v3 check --o
 ```
 
 Run the Standard check first to create the target file. The installed Skyline check command does not accept features, so the Diagnostic check invokes Cargo directly.
+
+Sequence syntax lives in `sequence_config/parser/actions.rs`; host migration uses `parser/legacy.rs`, while live saves use `toml_format/persist.rs`. Recording writers are generated from `tools/workbench_app/recording_sections.tsv`. Construct the corresponding named row and call `.write()`; the schema determines byte order, not the order of fields in the initializer.
 
 The `live_menu` and `per_fighter_auto_cache` host tests share `crates/kirby_assist_core/tests/support/menu_host.rs` but run in separate binaries. Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
 

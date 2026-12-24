@@ -9,7 +9,7 @@ mod hurtboxes;
 mod grabs;
 
 use hurtboxes::{Hurtbox, HurtboxSnapshot};
-use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, Hitbox, body_contact};
 
 fn fighter() -> HurtboxSnapshot {

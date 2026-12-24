@@ -1,5 +1,5 @@
 //! Dormant fighter definitions are compact; only a requested identity expands.
-use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
+use kirby_assist_core::assistance::reaction_rules::{Candidate, Resolved};
 use kirby_assist_core::fighters::{fighter_profiles::presets::PresetSlot, fighter_tuning::Tuning};
 use kirby_assist_core::sequence_config::{Catalog, MAX_ACTIONS, SequenceLibrary, layout, persist};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
@@ -126,7 +126,7 @@ fn replacing_one_fighter_retains_other_fighters_and_shared_templates() {
     use kirby_assist_core::sequence_config::toml_format::validate_owner;
 
     let templates = "[template.shared_wait]\nstart_delay=0\nactions='wait:1'\n";
-    let (_, mut merged) = kirby_assist_core::central_config::parse(templates).unwrap();
+    let (_, mut merged) = kirby_assist_core::config::document::parse(templates).unwrap();
     for fighter in ["kirby", "mario"] {
         let source = format!("[{fighter}.settings]\nauto_spacing_engagement_range=50\n\
                               [{fighter}.neutral.first]\nstart_delay=0\nactions='wait:2'\n");

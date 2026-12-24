@@ -67,7 +67,7 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
             automatic_start_allowed(status, situation::GROUND, false, false),
             "status {status}"
         );
-        assert!(crate::policies::spot_dodge::ground_status(status), "status {status}");
+        assert!(crate::assistance::spot_dodge::ground_status(status), "status {status}");
     }
     for status in [
         status::JUMP_SQUAT,
@@ -78,7 +78,7 @@ fn grounded_automatic_modes_recognize_transitions_without_admitting_lockouts() {
         status::FALL_SPECIAL,
     ] {
         assert!(!automatic_start_status(status), "status {status}");
-        assert!(!crate::policies::spot_dodge::ground_status(status), "status {status}");
+        assert!(!crate::assistance::spot_dodge::ground_status(status), "status {status}");
     }
     assert!(!automatic_start_allowed(
         status::FALL,

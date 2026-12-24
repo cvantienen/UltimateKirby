@@ -1,4 +1,4 @@
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::fighters::kirby::{TripContext, TripFollowup, TripTarget};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A};
@@ -34,7 +34,7 @@ fn competing_watches_follow_only_the_committed_actor() {
 
 #[test]
 fn movement_overlap_replays_turbo_ledge_spacing_and_out_of_shield() {
-    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    use kirby_assist_core::assistance::controller::action_owner::MovementProposals;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 
     let mut ownership = ActionOwnership::new();
@@ -104,7 +104,7 @@ fn movement_overlap_replays_turbo_ledge_spacing_and_out_of_shield() {
 
 #[test]
 fn rejected_shield_proposal_cannot_veto_held_movement() {
-    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    use kirby_assist_core::assistance::controller::action_owner::MovementProposals;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     for mode in [Owner::Spacing, Owner::Ledge] {
         let mut ownership = ActionOwnership::new();
@@ -125,11 +125,11 @@ fn rejected_shield_proposal_cannot_veto_held_movement() {
 
 #[test]
 fn safety_overlap_replays_button_ownership_from_the_selected_phase() {
-    use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
+    use kirby_assist_core::assistance::controller::action_owner::safety_output_with_deadline;
     use kirby_assist_core::shared::native_input::{
         MAPPER_RIGHT_STICK_DIRECTIONS, MAPPER_STICK_CLICKS, MAPPER_ZR, SEQUENCE_GUARD_INPUTS,
     };
-    use kirby_assist_core::shared::survival::tech_input::TechOutput;
+    use kirby_assist_core::assistance::survival::tech_input::TechOutput;
 
     let press = TechOutput {
         press: true,
@@ -301,8 +301,8 @@ fn counter_hold_preserves_native_safety_and_excludes_ordinary_owners() {
 
 #[test]
 fn native_survival_preempts_held_counter_without_acknowledging_losing_tech() {
-    use kirby_assist_core::shared::controller::action_owner::safety_output;
-    use kirby_assist_core::shared::survival::tech_input::TechOutput;
+    use kirby_assist_core::assistance::controller::action_owner::safety_output;
+    use kirby_assist_core::assistance::survival::tech_input::TechOutput;
     for (mash, di, sdi) in [
         (Some([1., 0.]), None, None),
         (None, Some([-1., 0.]), None),
@@ -466,20 +466,19 @@ fn safety_preemption_respects_presence_and_releases_the_old_reservation() {
 
 #[test]
 fn explicit_manual_tools_yield_to_auto_react_and_confirmed_followups() {
-    for manual in [Owner::Trump] {
-        let mut control = ActionOwnership::new();
-        control.select(true, &[intent(Owner::AutoReact, true)]);
-        assert_eq!(
-            control.select(true, &[intent(Owner::AutoReact, true), intent(manual, true)]),
-            Some(Owner::AutoReact)
-        );
-        let mut control = ActionOwnership::new();
-        control.select(true, &[intent(Owner::Trip, true)]);
-        assert_eq!(
-            control.select(true, &[intent(Owner::Trip, true), intent(manual, true)]),
-            Some(Owner::Trip)
-        );
-    }
+    let manual = Owner::Trump;
+    let mut control = ActionOwnership::new();
+    control.select(true, &[intent(Owner::AutoReact, true)]);
+    assert_eq!(
+        control.select(true, &[intent(Owner::AutoReact, true), intent(manual, true)]),
+        Some(Owner::AutoReact)
+    );
+    let mut control = ActionOwnership::new();
+    control.select(true, &[intent(Owner::Trip, true)]);
+    assert_eq!(
+        control.select(true, &[intent(Owner::Trip, true), intent(manual, true)]),
+        Some(Owner::Trip)
+    );
 }
 #[test]
 fn trip_fsmash_stick_and_a_remain_paired_when_no_timed_punish_is_present() {
@@ -688,7 +687,7 @@ fn priority_responses_take_over_only_lower_ranked_inputs_in_either_order() {
 
 #[test]
 fn lifecycle_plan_preserves_defensive_handoffs_without_retaining_unrelated_modes() {
-    use kirby_assist_core::shared::controller::mode_rules::LifecycleModes;
+    use kirby_assist_core::assistance::controller::mode_rules::LifecycleModes;
     let modes = LifecycleModes { spacing_held: true, counter_held: true, grab_dodge_enabled: true };
     let dodge = modes.preemption(Some(Owner::GrabDodge));
     assert!(dodge.keep_counter && !dodge.keep_spacing && dodge.keep_dodge_defense);
@@ -714,7 +713,7 @@ fn lifecycle_plan_preserves_defensive_handoffs_without_retaining_unrelated_modes
 
 #[test]
 fn held_mode_resolution_preserves_counter_spacing_and_custom_preview_precedence() {
-    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
+    use kirby_assist_core::assistance::controller::mode_rules::HeldModes;
     for counter in [false, true] {
         for spacing in [false, true] {
             for ledge in [false, true] {
@@ -752,7 +751,7 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
     let mut control = ActionOwnership::new();
     control.set_l_mode_hold(Some(Owner::Spacing));
     control.select(true, &[intent(Owner::Spacing, true)]);
-    let mut output = kirby_assist_core::policies::auto_spacing::Output::default();
+    let mut output = kirby_assist_core::assistance::auto_spacing::Output::default();
     output.controller.stick = Some([0.2, 0.]);
     assert!(!ActionOwnership::spacing_requested(true, output));
     output.controller.owned = MAPPER_A;
@@ -778,7 +777,7 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
 #[test]
 fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
     use kirby_assist_core::fighters::native_states::{situation, status};
-    use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+    use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
     use kirby_assist_core::shared::native_input::MAPPER_R;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 
@@ -808,7 +807,7 @@ fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
 
 #[test]
 fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
-    use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+    use kirby_assist_core::assistance::controller::action_owner::MovementProposals;
     for owner in [Owner::GrabDodge, Owner::AutoReact, Owner::OptionRead, Owner::OutOfShield,
         Owner::Defense, Owner::Safety] {
         let mut control = ActionOwnership::new();
@@ -867,7 +866,7 @@ fn held_modes_keep_defense_but_block_new_offense_until_released() {
 
 #[test]
 fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() {
-    use kirby_assist_core::shared::controller::mode_rules::HeldModes;
+    use kirby_assist_core::assistance::controller::mode_rules::HeldModes;
     let modes = HeldModes::resolve_committed_ledge(true, Some(Owner::Counter),
         true, false, true, false);
     assert!(modes.ledge_active);

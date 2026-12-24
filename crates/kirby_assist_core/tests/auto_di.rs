@@ -1,4 +1,4 @@
-use kirby_assist_core::shared::survival::auto_di::{
+use kirby_assist_core::assistance::survival::auto_di::{
     AutoDi, Context, Mode, Reason, Settings, choose, predicted_launch,
 };
 fn context(remaining: u64) -> Context {
@@ -12,7 +12,7 @@ fn context(remaining: u64) -> Context {
 }
 #[test]
 fn disabled_preferences_block_direct_di_and_sdi() {
-    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
     let settings = Settings { enabled: false, ..Settings::default() };
     let c = context(3);
     assert!(choose(settings, c).is_none());
@@ -250,7 +250,7 @@ fn config_supports_disabling_and_mode_selection_and_rejects_invalid_thresholds()
         assert!(LiveConfig::parse(&format!("auto_di_survival_speed={value}")).is_err());
     }
     assert!(LiveConfig::parse("auto_di_mode=unknown").is_err());
-    assert!(kirby_assist_core::central_config::parse(include_str!(
+    assert!(kirby_assist_core::config::document::parse(include_str!(
         "../../../deployment/ultimate/kirby_assist/configs.toml"
     ))
     .is_ok());
@@ -334,7 +334,7 @@ fn survival_and_legacy_adaptive_never_choose_a_modeled_lsi_speed_boost() {
 
 #[test]
 fn sdi_never_falls_back_to_outward_input_in_final_di_frames() {
-    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
     let mut sdi = SdiState::default();
     let mut di = AutoDi::default();
     for remaining in [3, 2, 1] {
@@ -365,7 +365,7 @@ fn sdi_never_falls_back_to_outward_input_in_final_di_frames() {
 
 #[test]
 fn a_partially_held_manual_stick_also_overrides_di_and_sdi() {
-    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
     let mut di = AutoDi::default();
     assert_eq!(di.sample(Settings::default(), context(3), [-0.3, 0.]), None);
     assert!(di.manual_override());

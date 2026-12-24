@@ -1,6 +1,6 @@
 //! One-shot run-off ledge trump. Inputs only; native ledge catch ends ownership.
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext};
-use crate::policies::ledge_trap::{finite2, CLIFF_CATCH_MOVE, CLIFF_WAIT};
+use crate::assistance::ledge_trap::{finite2, CLIFF_CATCH_MOVE, CLIFF_WAIT};
 use crate::shared::native_input::ASSIST_BUTTONS;
 use crate::fighters::native_states::situation;
 use crate::fighters::native_states::status::FALL;

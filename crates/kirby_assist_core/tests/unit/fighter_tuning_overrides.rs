@@ -61,7 +61,7 @@ fn saved_overrides_are_per_fighter_and_preserve_recipes() {
     let catalog = Catalog::parse(&output).unwrap();
     assert_eq!(catalog.len(), 2);
     assert_eq!(catalog.tuning.get(&5), Some(&tuning));
-    assert!(catalog.tuning.get(&6).is_none());
+    assert!(!catalog.tuning.contains_key(&6));
     let recipe = catalog
         .find(
             5,

@@ -155,7 +155,7 @@ fn appearance_save_repairs_invalid_fields_and_preserves_extensions() {
     std::fs::write(&path, "[settings]\nauto_tech=true\n[menu]\nscale='large'\nobsolete=true\nshow_help=false\nfuture={value=7}\n").unwrap();
     save_value(path.to_str().unwrap(), Appearance::default()).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(kirby_assist_core::central_config::appearance(&saved).unwrap(), Appearance::default());
+    assert_eq!(kirby_assist_core::config::document::appearance(&saved).unwrap(), Appearance::default());
     let value: toml::Value = saved.parse().unwrap();
     assert_eq!(value["settings"]["auto_tech"].as_bool(), Some(true));
     assert_eq!(value["menu"]["future"]["value"].as_integer(), Some(7));
@@ -174,12 +174,12 @@ fn appearance_save_creates_missing_directory_and_replaces_shorter_file_exactly()
     };
     save_value(name, first).unwrap();
     assert_eq!(
-        kirby_assist_core::central_config::appearance(&read_bounded(name).unwrap()).unwrap(),
+        kirby_assist_core::config::document::appearance(&read_bounded(name).unwrap()).unwrap(),
         first
     );
     let next = Appearance::default();
     save_value(name, next).unwrap();
-    assert_eq!(kirby_assist_core::central_config::appearance(&read_bounded(name).unwrap()).unwrap(), next);
+    assert_eq!(kirby_assist_core::config::document::appearance(&read_bounded(name).unwrap()).unwrap(), next);
     assert!(!path.with_file_name("configs.toml.tmp").exists());
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -199,7 +199,7 @@ fn atomic_preferences_replace_previous_settings_and_round_trip() {
     };
     save_value(name, expected).unwrap();
     assert_eq!(
-        kirby_assist_core::central_config::appearance(&std::fs::read_to_string(&path).unwrap()).unwrap(),
+        kirby_assist_core::config::document::appearance(&std::fs::read_to_string(&path).unwrap()).unwrap(),
         expected
     );
     assert!(!directory.join("configs.toml.tmp").exists());
@@ -221,11 +221,11 @@ fn queued_appearance_save_merges_latest_external_settings_and_templates() {
     process_pending();
     assert_eq!(poll(value).as_deref(), Some("Appearance saved"));
     let source = std::fs::read_to_string(&path).unwrap();
-    let (config, catalog) = kirby_assist_core::central_config::parse(&source).unwrap();
+    let (config, catalog) = kirby_assist_core::config::document::parse(&source).unwrap();
     assert!(config.controls.auto_tech);
     assert_eq!(catalog.templates.len(), 1);
     assert!(source.contains("metadata"));
-    assert_eq!(kirby_assist_core::central_config::appearance(&source).unwrap(), value);
+    assert_eq!(kirby_assist_core::config::document::appearance(&source).unwrap(), value);
     std::fs::remove_dir_all(directory).unwrap();
 }
 
@@ -237,7 +237,7 @@ fn atomic_save_refuses_external_edits_after_merge() {
     let path = directory.join("configs.toml");
     let original = "[settings]\nauto_tech=false\n";
     let latest = "[settings]\nauto_tech=true\n";
-    let text = kirby_assist_core::central_config::with_appearance(original, Appearance::default()).unwrap();
+    let text = kirby_assist_core::config::document::with_appearance(original, Appearance::default()).unwrap();
     std::fs::write(&path, latest).unwrap();
     assert!(write_atomic(path.to_str().unwrap(), &text, Some(original)).unwrap_err().contains("changed"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), latest);
@@ -321,6 +321,6 @@ fn appearance_first_save_recovers_verified_temporary_and_cleans_stale_rollback()
     recover(path.to_str().unwrap()).unwrap();
     assert!(!rollback.exists());
     save_value(path.to_str().unwrap(), Appearance::default()).unwrap();
-    assert!(kirby_assist_core::central_config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().0.controls.auto_tech);
+    assert!(kirby_assist_core::config::document::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().0.controls.auto_tech);
     std::fs::remove_dir_all(directory).unwrap();
 }

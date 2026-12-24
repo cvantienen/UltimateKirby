@@ -42,7 +42,7 @@ fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {
 
 fn parse_document(source: &str, owner: &str) -> Result<Catalog, String> {
     match owner {
-        "config" => kirby_assist_core::central_config::parse(source).map(|(_, catalog)| catalog),
+        "config" => kirby_assist_core::config::document::parse(source).map(|(_, catalog)| catalog),
         fighter => Catalog::parse_fighter_toml(source, fighter),
     }
 }

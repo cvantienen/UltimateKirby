@@ -1,21 +1,21 @@
 //! Shared defensive eligibility, geometry helpers and event-triggered responses. No native calls or scans.
 use crate::fighters::native_states::{self, situation};
 use crate::config::settings::AssistSettings;
-use crate::policies::ledge_trap::InputTimeline;
-use crate::policies::move_input::{finite_positions, DeliveryBudget, UpBFlow};
-use crate::policies::reaction_rules::{
+use crate::assistance::ledge_trap::InputTimeline;
+use crate::assistance::move_input::{finite_positions, DeliveryBudget, UpBFlow};
+use crate::assistance::reaction_rules::{
     automatic_follow_target_available, automatic_plan, sample_automatic_plan, starts_direct_up_b,
     PlaybackStep,
 };
 use crate::sequence_config::Sequence;
-use crate::shared::controller::action_owner::native_grab_active;
+use crate::assistance::controller::action_owner::native_grab_active;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 
 pub fn native_allowed(kind: i32, status: i32, situation: i32, captured: bool, allowed: bool) -> bool {
     allowed
         && !captured
         && matches!(situation, situation::GROUND | situation::AIR)
-        && !crate::shared::controller::action_owner::native_grab_active(status)
+        && !crate::assistance::controller::action_owner::native_grab_active(status)
         && !native_states::fighter_sequence_interrupted(kind, status)
 }
 
@@ -43,9 +43,9 @@ pub fn defense_horizon(lead_frames: f32, input_delay: f32) -> Option<f32> {
 
 /// Scale a root-relative body estimate without treating size changes as immunity.
 pub fn scaled_body(
-    mut body: crate::policies::counter::Config,
+    mut body: crate::assistance::counter::Config,
     scale: f32,
-) -> Option<crate::policies::counter::Config> {
+) -> Option<crate::assistance::counter::Config> {
     [body.half_width, body.height, body.half_depth] =
         crate::shared::observations::projectile_geometry::scaled_body_dimensions(
             [body.half_width, body.height, body.half_depth],
@@ -60,7 +60,7 @@ mod defense_helper_tests;
 
 /// A mapped grab can wait through hitstop, but ends on native catch or interruption.
 pub(super) fn can_wait_for_grab(context: GameplayContext, status: i32) -> bool {
-    context.gameplay && crate::policies::grab_handoff::GrabHandoff::can_queue(status, context.situation)
+    context.gameplay && crate::assistance::grab_handoff::GrabHandoff::can_queue(status, context.situation)
 }
 
 #[derive(Default)]
@@ -74,7 +74,7 @@ impl Response {
     pub const fn new() -> Self {
         Self { plan: None, target: None, up_b: UpBFlow::new(), grab_delivery: DeliveryBudget::new() }
     }
-    crate::policies::reaction_rules::playback_accessors!(automatic_up_b);
+    crate::assistance::reaction_rules::playback_accessors!(automatic_up_b);
 
     pub fn configured_committed(&self) -> bool {
         self.target.is_some()
@@ -127,9 +127,9 @@ impl Response {
             && context.situation == situation::GROUND
             && !context.stopped
             && context.can_act
-            && (crate::policies::reaction_rules::automatic_start_status(context.status)
+            && (crate::assistance::reaction_rules::automatic_start_status(context.status)
                 || context.status == native_states::ESCAPE)
-            && crate::policies::reaction_rules::automatic_target_available(enemy.status)
+            && crate::assistance::reaction_rules::automatic_target_available(enemy.status)
             && !native_grab_active(context.status)
     }
     /// A direct special must be the first input and immediately available.
@@ -152,7 +152,7 @@ impl Response {
         direct: bool,
     ) -> bool {
         if !Self::can_begin(context, enemy)
-            || !direct && crate::policies::ledge_trap::sequence_interrupted(context.status)
+            || !direct && crate::assistance::ledge_trap::sequence_interrupted(context.status)
         {
             return false;
         }

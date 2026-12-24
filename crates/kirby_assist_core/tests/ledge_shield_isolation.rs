@@ -1,13 +1,13 @@
 //! Ledge ownership, literal shield timing, and first-legal-frame shield grabs.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::policies::grab_handoff::GrabHandoff;
-use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
+use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::{
     ControllerOutput, GameplayContext, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 fn c(status: i32, frame: f32) -> GameplayContext {
     support::actionable_context(frame, status)

@@ -42,7 +42,7 @@ fn sample_mapper_posture(
     gate: &PollGate,
     manual_context: Option<ManualContext>,
 ) -> PostureSample {
-    use kirby_assist_core::policies::posture::Posture;
+    use kirby_assist_core::assistance::posture::Posture;
 
     let Some(context) = manual_context.filter(|_| gate.fresh && gate.manual_scope) else {
         state.combat.tilt_turn = Default::default();
@@ -111,7 +111,7 @@ pub(super) fn sample_damage_sticks(
     let di_enabled = di_enabled && manual_scope && fresh;
     let di_stick = if let Some(context) = survival.di_context.filter(|c| di_enabled && Some(c.object) == local) {
         survival.di.get_or_insert_with(Default::default).sample_launch(
-            kirby_assist_core::shared::survival::auto_di::Settings { enabled: true, ..config.auto_di },
+            kirby_assist_core::assistance::survival::auto_di::Settings { enabled: true, ..config.auto_di },
             context,
             survival.damage_trajectory,
             f32::from(config.sequence_input_delay_frames),
@@ -229,7 +229,7 @@ pub(super) fn sample_tools(state: &mut State, frame: &OverlayFrame, gate: &PollG
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kirby_assist_core::shared::survival::{auto_di::BlastZone, combat_assist::SdiContext};
+    use kirby_assist_core::assistance::survival::{auto_di::BlastZone, combat_assist::SdiContext};
 
     #[test]
     fn temporary_safety_takeover_cannot_refund_an_sdi_flick() {

@@ -346,25 +346,24 @@ mod tests {
     }
     #[test]
     fn damage_still_cancels_the_confirm() {
-        for changed in [FairContext {
+        let changed = FairContext {
             status: crate::fighters::native_states::status::DAMAGE_FLY,
             motion: 5,
             frame: 0.0,
             ..fair(10.0)
-        }] {
-            let mut tool = FairFollowup::default();
-            tool.sample(true, fair(10.0));
-            assert_eq!(tool.sample(true, changed).requested, 0);
-            assert!(!tool.queued);
-            let ground = FairContext {
-                grounded: true,
-                status: crate::fighters::native_states::status::WAIT,
-                motion: 6,
-                frame: 1.0,
-                hit_now: false,
-                ..changed
-            };
-            assert_eq!(tool.sample(true, ground).owned, 0);
-        }
+        };
+        let mut tool = FairFollowup::default();
+        tool.sample(true, fair(10.0));
+        assert_eq!(tool.sample(true, changed).requested, 0);
+        assert!(!tool.queued);
+        let ground = FairContext {
+            grounded: true,
+            status: crate::fighters::native_states::status::WAIT,
+            motion: 6,
+            frame: 1.0,
+            hit_now: false,
+            ..changed
+        };
+        assert_eq!(tool.sample(true, ground).owned, 0);
     }
 }

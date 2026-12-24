@@ -2,18 +2,16 @@
 //!
 //! This code runs during startup or an explicit save, never in the frame loop.
 use super::*;
-#[path = "actions.rs"]
 mod actions;
 use crate::config::button_bindings::{Activation, Builtin, Mode, ModeBinding};
 use crate::config::fighter::Tuning;
-use crate::policies::reaction_rules::Rule;
+use crate::assistance::reaction_rules::Rule;
 use actions::parse_actions;
 pub use actions::validate_facing_blocks;
 pub(crate) use actions::facing_branches;
 use std::collections::BTreeMap;
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
-#[path = "legacy.rs"]
 pub(super) mod legacy;
 
 #[derive(Clone, Copy)]
@@ -443,7 +441,7 @@ impl Catalog {
         let mut simple_events = std::collections::BTreeSet::new();
         for entry in &self.entries {
             validate_facing_blocks(entry.sequence.actions())?;
-            crate::policies::reaction_rules::validate_response(entry.sequence)?;
+            crate::assistance::reaction_rules::validate_response(entry.sequence)?;
             let reaction = entry.sequence.reaction;
             if let Some(event) = reaction.trigger.simple() {
                 if !simple_events.insert((entry.fighter_kind, event)) {

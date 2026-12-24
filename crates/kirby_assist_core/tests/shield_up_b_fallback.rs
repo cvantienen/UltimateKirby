@@ -4,13 +4,13 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
-use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -94,7 +94,7 @@ fn explicit_backup() -> AutomaticConfig<'static> {
         Catalog::parse("[bowser.auto_react.grab]\nstart_delay=0\nreaction=auto_shield_grab:22:24\nactions=input:r:0:0:4\n").unwrap().entries()[0].sequence
     })),backup:Some(BACKUP.get_or_init(||{
         Catalog::parse("[bowser.auto_react.backup]\nstart_delay=0\nreaction=auto_shield_backup:22:24\nactions=up_special:4\n").unwrap().entries()[0].sequence
-    })),..Default::default()}
+    })),}
 }
 #[test]
 fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observation() {
@@ -383,7 +383,6 @@ fn fallback_reaches_without_stale_grab_cstick_or_tap_jump_input() {
         [-1., -1.],
         TurboOutput {
             stick: out.stick,
-            ..Default::default()
         },
         0,
         out.requested,
@@ -566,7 +565,7 @@ fn supplied_bowser_dodge_sequences_keep_independent_authored_drift_durations() {
 
 #[test]
 fn runtime_suspension_clears_output_but_preserves_delivered_grab_receipt() {
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let mut runtime = Runtime::new();
     runtime.evaluate(|policy| sample(policy, true, c(1.), lc(1.), targets(8.)));
     assert_ne!(runtime.output().requested & MAPPER_R, 0);
@@ -583,7 +582,7 @@ fn runtime_suspension_clears_output_but_preserves_delivered_grab_receipt() {
 #[test]
 fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     for (actions, x, button) in [
         ("up_special:1", -8., MAPPER_B),
         ("up_special:1,wait:2", -8., MAPPER_B),

@@ -2,7 +2,7 @@
 //! No native writes or queued attacks.
 use crate::fighters::native_states::{self, situation, status};
 use crate::config::fighter::{self as tuning, Tuning};
-use crate::policies::move_input::DeliveryBudget;
+use crate::assistance::move_input::DeliveryBudget;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::observations::projectile_geometry::Hitbox;
 use crate::shared::timing::{AnimationClock, AnimationSample};
@@ -160,6 +160,7 @@ impl Threat {
 /// Swept capsule AABB against a configurable body envelope. Continuous slab
 /// intersections cannot skip a fast straight projectile between frame samples.
 /// Bounds are estimates, not a claim about the native reflector's hitbox.
+#[expect(clippy::too_many_arguments, reason = "preserve the public game and watch API used by host tests and adapters")]
 pub fn predict(
     config: Config,
     origin: [f32; 3],
@@ -173,6 +174,7 @@ pub fn predict(
     predict_with_air(config, origin, velocity, facing, id, hit, reflectable, absorbable, None)
 }
 
+#[expect(clippy::too_many_arguments, reason = "preserve the public game and watch API used by host tests and adapters")]
 pub fn predict_with_air(
     config: Config,
     origin: [f32; 3],
@@ -275,7 +277,7 @@ pub struct Reflector {
     /// Recent projectile generations that must not be retried.
     attempted: [Option<ProjectileKey>; ATTEMPT_MEMORY],
     /// Ring-buffer slot for the next remembered projectile.
-    next: usize,
+    attempt_cursor: usize,
 }
 impl Default for Reflector {
     /// Starts with no active or remembered Oil Panic target.
@@ -367,7 +369,7 @@ impl Reflector {
             receipt_budget: DeliveryBudget::new(),
             recovery_input: false,
             attempted: [None; ATTEMPT_MEMORY],
-            next: 0,
+            attempt_cursor: 0,
         }
     }
     /// Whether Oil Panic currently owns a projectile target.
@@ -388,8 +390,8 @@ impl Reflector {
     /// Remembers the current projectile generation so it is not retried.
     fn remember_target(&mut self) {
         if let Some(id) = self.target.filter(|id| !self.attempted.contains(&Some(*id))) {
-            self.attempted[self.next % ATTEMPT_MEMORY] = Some(id);
-            self.next = self.next.wrapping_add(1);
+            self.attempted[self.attempt_cursor] = Some(id);
+            self.attempt_cursor = (self.attempt_cursor + 1) % ATTEMPT_MEMORY;
         }
     }
     /// Release Oil Panic while preserving recent attempts and the current recovery window.
@@ -469,7 +471,7 @@ impl Reflector {
             // same lingering projectile generation attempted before the hit.
             self.cancel();
             self.attempted.fill(None);
-            self.next = 0;
+            self.attempt_cursor = 0;
         }
         self.recovery_input = recovery_input;
         let Some(now) = self.clock.observe(context.animation, false) else {
@@ -520,7 +522,7 @@ impl Reflector {
             {
                 return self.abort_polled();
             }
-            return crate::policies::move_input::output([threat.direction * 0.6, 0.], 0);
+            return crate::assistance::move_input::output([threat.direction * 0.6, 0.], 0);
         }
         if !facing
             || !input_ready(status, context.situation, recovery_input)

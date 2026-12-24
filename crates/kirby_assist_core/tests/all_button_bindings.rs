@@ -3,10 +3,12 @@ use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 mod support;
+#[path = "unit/mapper_taunts.rs"]
+mod mapper_taunts;
+use mapper_taunts::suppress_reserved_taunts;
 use support::bowser_presets;
 use mapper_model::{
     mapped_automatic_actions, mapped_literal_buttons, mapped_short_hop, sequence_taunt_reservation,
-    suppress_reserved_taunts,
 };
 use kirby_assist_core::config::button_bindings::Builtin;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
@@ -450,7 +452,7 @@ fn builtin_in_compact_selector_is_not_started_as_an_empty_test_tape() {
 #[test]
 fn every_button_slot_executes_its_saved_tape_on_ground_and_in_air() {
     use kirby_assist_core::config::settings::AssistSettings;
-    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+    use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     for slot in PresetSlot::BUTTONS {
         for situation in [
@@ -640,7 +642,7 @@ fn assigned_l_remains_active_while_browsing_the_compact_selector() {
 
 #[test]
 fn simulated_sequences_use_default_button_meanings_without_running_custom_bindings() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
     assert_eq!(
         Catalog::parse("[bowser.l.jump]\nbuiltin=normal\ndefault=true\n").unwrap_err(),
         "line 1: unknown situation l"
@@ -666,7 +668,7 @@ fn simulated_sequences_use_default_button_meanings_without_running_custom_bindin
 
 #[test]
 fn explicit_sequence_dpad_is_not_suppressed_as_a_custom_physical_binding() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
     for (dpad, mapped) in [(1, 0x400), (4, 0x1000), (2, 0x6000), (8, 0x6000)] {
         assert_eq!(suppress_reserved_taunts(mapped, 0xf), 0);
         let reserved = sequence_taunt_reservation(0xf, dpad, SEQUENCE_BUTTONS);
@@ -767,7 +769,7 @@ fn every_held_ledge_binding_watches_until_acquisition_and_releases_afterward() {
             !menu.reserves_automatic_modes(),
             "idle ledge watch must not reserve a playback packet"
         );
-        use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+        use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
         for read in [
             Owner::AutoReact,
             Owner::OutOfShield,
@@ -1001,7 +1003,7 @@ fn menu_navigation_dpad_requires_release_before_custom_action() {
     let presets = bowser_presets("[bowser.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n[bowser.l3.turbo]\nbuiltin=turbo_teabag\ndefault=true\n");
     let mut menu = MenuSelection::new(&presets);
     let modifier = MAPPER_L;
-    let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    let down = kirby_assist_core::assistance::ledge_trap::DPAD_DOWN;
     toggle_battle_menu(&mut menu, &presets);
     assert!(!menu.menu_hidden);
     battle_input(&mut menu, &presets, modifier);
@@ -1023,7 +1025,7 @@ fn menu_navigation_dpad_requires_release_before_custom_action() {
     menu.preview_slot = None;
     // L3 Turbo must not turn into the L ledge-assist role.
     battle_input(&mut menu, &presets, modifier);
-    assert_eq!(menu.ledge_held(LAYOUT.policy_buttons(modifier)), true);
+    assert!(menu.ledge_held(LAYOUT.policy_buttons(modifier)));
     battle_input(&mut menu, &presets, TURBO_TRIGGER);
     assert!(!menu.ledge_held(LAYOUT.policy_buttons(TURBO_TRIGGER)));
 }
@@ -1127,7 +1129,7 @@ fn explicit_sequence_jump_survives_a_one_frame_native_pulse() {
 #[test]
 fn controller_and_tap_jump_packets_preserve_short_hop_and_release_metadata() {
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-    use kirby_assist_core::policies::ledge_trap::InputTimeline;
+    use kirby_assist_core::assistance::ledge_trap::InputTimeline;
     use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
@@ -1254,7 +1256,7 @@ mod delay;
 fn queued_button_tapes_preserve_short_and_full_hop_edges() {
     use kirby_assist_core::config::settings::AssistSettings;
     use kirby_assist_core::fighters::native_states::{situation, status};
-    use kirby_assist_core::policies::ledge_trap::InputTimeline;
+    use kirby_assist_core::assistance::ledge_trap::InputTimeline;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
     use std::collections::VecDeque;

@@ -1,15 +1,15 @@
 //! Execute the production teardown and route validator with local native stubs.
 //! No Switch calls, hooks, SD/network access or synthetic controller injection.
 #![allow(dead_code, unexpected_cfgs)]
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Owner};
-use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Owner};
+use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
+use kirby_assist_core::assistance::ledge_trump::LedgeTrump;
 use kirby_assist_core::live_input::RawAutoControls;
 use kirby_assist_core::manual_controls::{DashPivotAssist, ManualContext, ManualOverlay, TurboState};
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
-use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
+use kirby_assist_core::assistance::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 use kirby_assist_core::fighters::kirby as kirby_followups;
 #[path = "../../../src/live/state.rs"]
@@ -430,7 +430,7 @@ fn match_lock_rejects_master_activation_without_resetting_play_or_input_state() 
 #[test]
 fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
     use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
-    use kirby_assist_core::policies::counter::{Config, Context, Threat};
+    use kirby_assist_core::assistance::counter::{Config, Context, Threat};
     use kirby_assist_core::shared::timing::AnimationSample;
     let mut state = State::new();
     let config = Config::for_fighter(fighter_kinds::LUCINA, Default::default()).unwrap();
@@ -458,7 +458,7 @@ fn spacing_preserves_confirmed_counter_aim_but_not_losing_counter_input() {
 #[test]
 fn recovery_bindings_follow_this_status_not_last_polls_safety_packet() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     let mut state = State::new();
     state.survival.tech_output.owns_guard = true;
     state.delivery.mash_stick = Some([1., 0.]);
@@ -473,7 +473,7 @@ fn recovery_bindings_follow_this_status_not_last_polls_safety_packet() {
 
 #[test]
 fn missing_report_aborts_playback_but_keeps_the_grab_fence_and_route() {
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     let mut state = State::new();
     let ticket = state.update_match(true).unwrap();
     let now = Instant::now();
@@ -622,7 +622,7 @@ mod game {
     pub use kirby_assist_core::shared::native_input::controller_index;
     pub type Object = u8;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
-        !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+        !object.is_null() && (object as usize).is_multiple_of(std::mem::align_of::<usize>())
     }
     pub unsafe fn entry_count(_: *mut Object) -> i32 {
         unreachable!("roster enumeration is outside this test")
@@ -780,7 +780,7 @@ fn route_checks_reject_missing_inactive_recycled_cpu_and_other_controller_fighte
 
 #[test]
 fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() {
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     for owner in [Owner::Reflect, Owner::Trip, Owner::Fair, Owner::AutoReact,
                   Owner::GrabDodge, Owner::OutOfShield, Owner::OptionRead] {
         let mut state = State::new();
@@ -797,7 +797,7 @@ fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() 
 
 #[test]
 fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     let mut state = State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
     let roll = Intent { owner: Owner::AutoReact, present: true, committed: true };

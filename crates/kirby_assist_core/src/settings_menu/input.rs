@@ -262,8 +262,11 @@ impl Sample {
     }
 
     fn direction_due(&self, hold: &mut HoldRepeat, repeatable: bool) -> bool {
-        let repeat = hold.step(if repeatable && self.pad.count_ones() == 1 { self.pad } else { 0 });
-        self.pad_pressed() || repeat
+        hold.direction_due(self.pad, self.pressed, repeatable)
+    }
+
+    fn vertical_due(&self, hold: &mut HoldRepeat) -> bool {
+        self.direction_due(hold, self.vertical()) && self.vertical()
     }
 
     /// Exactly one owned direction, newly pressed.

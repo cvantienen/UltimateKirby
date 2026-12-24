@@ -7,8 +7,8 @@ mod defense;
 use defense::{counter, reflect};
 #[path = "../../../src/game_reader/adapters/tech.rs"]
 mod tech;
-use kirby_assist_core::policies::autopilot_guard::{Envelope, IncomingAssessment};
-use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment};
+use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds};
 
 fn guard_attack(reads: &frame::FrameReads, own: &mut Actor) -> bool {
@@ -23,7 +23,7 @@ fn guard_assessment(reads: &frame::FrameReads, own: &mut Actor) -> IncomingAsses
     }
 }
 
-fn grab_targets(reads: &frame::FrameReads, own: &mut Actor) -> kirby_assist_core::policies::spot_dodge::GrabTargets {
+fn grab_targets(reads: &frame::FrameReads, own: &mut Actor) -> kirby_assist_core::assistance::spot_dodge::GrabTargets {
     unsafe { observations::grab_targets(reads, own.object(), 1, Default::default()) }
 }
 
@@ -81,7 +81,7 @@ fn spacing_skips_invalid_opponent_scale_without_discarding_valid_targets() {
 #[test]
 fn ordinary_grab_collector_retains_stopped_identity_without_predicting_a_contact() {
     let _fixture = observation_test();
-    use kirby_assist_core::policies::spot_dodge::{contact, Context, SpotDodge};
+    use kirby_assist_core::assistance::spot_dodge::{contact, Context, SpotDodge};
     let mut own = Actor::new(1);
     let mut enemy = Actor::new(2);
     enemy.status = kirby_assist_core::fighters::native_states::CATCH;
@@ -199,7 +199,7 @@ fn native_reaction_collection_reports_each_configured_dodge_family() {
         enemy.position = [10., 0., 0.];
         set_sources([enemy]);
         let target = reaction_target(&mut own);
-        assert_eq!(kirby_assist_core::policies::reaction_rules::simple_event_for_status(target.status), Some(event));
+        assert_eq!(kirby_assist_core::assistance::reaction_rules::simple_event_for_status(target.status), Some(event));
         assert_eq!(target.situation, situation);
     }
 }
@@ -226,18 +226,18 @@ fn counter_defender() -> Actor {
     Actor { special_enabled: true, ..Actor::new(1) }
 }
 
-fn counter_config() -> kirby_assist_core::policies::counter::Config {
-    kirby_assist_core::policies::counter::Config {
+fn counter_config() -> kirby_assist_core::assistance::counter::Config {
+    kirby_assist_core::assistance::counter::Config {
         startup: 5., input_delay: 0., margin: 0.,
         half_width: 6., height: 16., half_depth: 4.,
     }
 }
 
-fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::policies::counter::Threat> {
+fn counter_scan(own: &mut Actor) -> Option<kirby_assist_core::assistance::counter::Threat> {
     counter_scan_with(&source_reads(), own)
 }
 
-fn counter_scan_with(reads: &frame::FrameReads, own: &mut Actor) -> Option<kirby_assist_core::policies::counter::Threat> {
+fn counter_scan_with(reads: &frame::FrameReads, own: &mut Actor) -> Option<kirby_assist_core::assistance::counter::Threat> {
     unsafe {
         counter::observe(
             reads,
@@ -290,7 +290,7 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
                     1,
                     kirby_assist_core::fighters::fighter_kinds::LUCINA,
                     Some(
-                        kirby_assist_core::policies::counter::Config::for_fighter(
+                        kirby_assist_core::assistance::counter::Config::for_fighter(
                             kirby_assist_core::fighters::fighter_kinds::LUCINA,
                             kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
                         )
@@ -311,7 +311,7 @@ fn counter_observer_admits_only_final_airborne_hitstun_and_actionable_tumble() {
 #[test]
 fn counter_adapter_damage_stop_preserves_receipts_and_releases_without_fresh_press() {
     let _fixture = observation_test();
-    use kirby_assist_core::policies::counter::{Config, Counter};
+    use kirby_assist_core::assistance::counter::{Config, Counter};
     use kirby_assist_core::fighters::{fighter_kinds::LUCINA, native_states::status};
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     use kirby_assist_core::shared::native_input::MAPPER_B;
@@ -419,7 +419,7 @@ fn counter_prefers_observed_projectile_contact_to_a_close_startup_guess() {
 #[test]
 fn counter_observer_waits_for_native_geometry_even_inside_startup_horizon() {
     let _fixture = observation_test();
-    use kirby_assist_core::policies::counter::Counter;
+    use kirby_assist_core::assistance::counter::Counter;
     use kirby_assist_core::shared::native_input::MAPPER_B;
     let mut own = counter_defender();
     let mut enemy = Actor::at(2, 12.);
@@ -523,7 +523,7 @@ fn counter_rejects_forced_states_and_capture_without_safety() {
                 own.object(),
                 1,
                 kirby_assist_core::fighters::fighter_kinds::LUCINA,
-                kirby_assist_core::policies::counter::Config::for_fighter(
+                kirby_assist_core::assistance::counter::Config::for_fighter(
                     kirby_assist_core::fighters::fighter_kinds::LUCINA,
                     kirby_assist_core::fighters::fighter_tuning::Tuning::default(),
                 ),
@@ -996,7 +996,7 @@ fn native_tech_feedback_retains_delivery_and_advances_frozen_pose_lockout() {
 #[test]
 fn native_tech_forecast_sweeps_narrow_platforms_and_rejects_disabled_floor() {
     let _fixture = observation_test();
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     let mut own = falling_fighter(10.);
     own.velocity[0] = 5.;
     own.narrow_platform = true;
@@ -1014,7 +1014,7 @@ fn native_tech_forecast_sweeps_narrow_platforms_and_rejects_disabled_floor() {
 #[test]
 fn tech_probes_use_observed_fighter_scale() {
     let _fixture = observation_test();
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     let mut own = falling_fighter(10.);
     own.position[0] = 7.;
     own.narrow_platform = true;
@@ -1044,7 +1044,7 @@ fn fighter_air_parameter_cache_keeps_objects_regimes_and_observations_separate()
 #[test]
 fn native_floor_contact_and_airborne_forecast_share_guard_delivery_without_mode_holds() {
     let _fixture = observation_test();
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     for where_ in [situation::GROUND, situation::AIR] {
         let mut own = falling_fighter(2.);
         own.situation = where_;
@@ -1101,7 +1101,7 @@ fn native_hitstop_forecast_includes_frozen_frames_before_contact() {
 }
 fn assess_native_tech(
     own: &mut Actor,
-    body: kirby_assist_core::shared::survival::tech_prediction::Body,
+    body: kirby_assist_core::assistance::survival::tech_prediction::Body,
 ) -> tech::TechAssessment {
     unsafe {
         let stopped = own.stopped;
@@ -1133,7 +1133,7 @@ fn capture_states_do_not_request_tech() {
 fn native_tech_forecast_uses_resolved_tuned_body_and_rejects_invalid_geometry() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::fighter_tuning::{TECH_FLOOR_ORIGIN, Tuning};
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     let mut own = falling_fighter(7.);
     let mut tuning = Tuning::default();
     let default_contact = assess_native_tech(&mut own, tuning.tech_body())
@@ -1160,7 +1160,7 @@ fn native_tech_forecast_uses_resolved_tuned_body_and_rejects_invalid_geometry() 
 #[test]
 fn native_tech_takeover_only_releases_guard_when_configured() {
     let _fixture = observation_test();
-    use kirby_assist_core::shared::survival::tech_prediction::Body;
+    use kirby_assist_core::assistance::survival::tech_prediction::Body;
     let mut own = falling_fighter(2.);
     let assessment = assess_native_tech(&mut own, Body::default());
     for takeover in [false, true] {
@@ -1308,7 +1308,7 @@ fn reader_snapshot_supplies_roster_and_clocks_before_policy_reads() {
     let mut incomplete_free_for_all = sample;
     incomplete_free_for_all.roster_ids[2] = Some(3);
     assert!(incomplete_free_for_all.opponent_clock(None).is_none());
-    use kirby_assist_core::policies::grab_handoff::GrabHandoff;
+    use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
     let own = kirby_assist_core::shared::observations::gameplay::GameplayContext {
         status: fighter.status,
         situation: fighter.situation,
@@ -1715,7 +1715,7 @@ fn ledge_hanger_cannot_mask_a_ground_spacing_target() {
 fn measured_grab_contact_overrides_reach_and_unknown_active_slots_never_estimate() {
     let _fixture = observation_test();
     use kirby_assist_core::fighters::native_states::CATCH;
-    use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
     let mut own = Actor::new(1);
     own.body = Body::Measured(BodyBounds { origin: [0.; 3], dimensions: [2., 6., 1.] });
     let active = grabs::Grab {

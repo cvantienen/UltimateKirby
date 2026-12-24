@@ -1,14 +1,14 @@
-use kirby_assist_core::shared::controller::action_owner::{
+use kirby_assist_core::assistance::controller::action_owner::{
     ActionOwnership, Intent, Owner, exclusive_output, safety_output,
 };
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
-use kirby_assist_core::policies::grab_handoff::GrabHandoff;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
+use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::{
     self, ButtonTrace, ControlLayout, GAMEPLAY_BUTTONS, MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR,
 };
-use kirby_assist_core::shared::survival::tech_input::TechOutput;
+use kirby_assist_core::assistance::survival::tech_input::TechOutput;
 
 const SEQUENCES: [Owner; 10] = [
     Owner::Safety,
@@ -87,7 +87,6 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
                 [-1., 1.],
                 TurboOutput {
                     stick: packet.stick,
-                    ..Default::default()
                 },
                 0,
                 packet.requested,
@@ -105,7 +104,7 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
                 native_input::owned_trigger_axes([1.; 2], frame.owned_buttons),
                 [0.; 2]
             );
-            assert!(kirby_assist_core::policies::move_input::blocks_physical_c_stick(
+            assert!(kirby_assist_core::assistance::move_input::blocks_physical_c_stick(
                 packet.owned
             ));
         }
@@ -272,7 +271,7 @@ fn a_blocked_new_ledge_trigger_or_manual_attack_cannot_cancel_existing_playback(
 fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_manual_control() {
     use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
     use kirby_assist_core::shared::observations::gameplay::Opponent;
-    use kirby_assist_core::policies::ledge_trap::LedgeTrap;
+    use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let catalog = Catalog::parse(
@@ -340,7 +339,6 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
                 [1., -1.],
                 TurboOutput {
                     stick: packet.stick,
-                    ..Default::default()
                 },
                 0,
                 packet.requested,
@@ -363,8 +361,8 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
 
 #[test]
 fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hitstop_exit() {
-    use kirby_assist_core::shared::survival::auto_di::{AutoDi, Context as DiContext, Settings};
-    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+    use kirby_assist_core::assistance::survival::auto_di::{AutoDi, Context as DiContext, Settings};
+    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
     let mut sdi = SdiState::default();
     let mut di = AutoDi::default();
     let mut owners = ActionOwnership::new();
@@ -405,7 +403,6 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
             [-1., 1.],
             TurboOutput {
                 stick: packet.stick,
-                ..Default::default()
             },
             0,
             packet.requested,
@@ -444,8 +441,8 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
 
 #[test]
 fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
-    use kirby_assist_core::shared::survival::auto_di::{AutoDi, Context, Settings};
-    use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+    use kirby_assist_core::assistance::survival::auto_di::{AutoDi, Context, Settings};
+    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
     let c = Context {
         object: 1,
         damage_stop: true,
@@ -473,7 +470,7 @@ fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
 
 #[test]
 fn winning_report_suppresses_held_inputs_without_reserving_the_next_poll() {
-    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    use kirby_assist_core::assistance::controller::action_owner::winning_output;
     let human = ButtonTrace { held: GAMEPLAY_BUTTONS, ..Default::default() };
     for owner in SEQUENCES.into_iter().chain([Owner::Counter, Owner::Defense, Owner::Spacing, Owner::Turbo]) {
         let mut overlay = ManualOverlay::default();
@@ -517,7 +514,7 @@ fn first_poll_recognizes_the_other_physical_source_of_a_held_action() {
 
 #[test]
 fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
-    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    use kirby_assist_core::assistance::controller::action_owner::winning_output;
     for (owner, button) in [(Owner::Counter, MAPPER_B), (Owner::Reflect, MAPPER_B), (Owner::Spacing, MAPPER_A)] {
         let mut overlay = ManualOverlay::default();
         let human = ButtonTrace { held: button, previous: button, ..Default::default() };
@@ -538,7 +535,7 @@ fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
 
 #[test]
 fn movement_takeover_does_not_restore_a_suppressed_guard_as_a_roll() {
-    use kirby_assist_core::shared::controller::action_owner::winning_output;
+    use kirby_assist_core::assistance::controller::action_owner::winning_output;
     for owner in [Owner::Ledge, Owner::Trump, Owner::Turbo, Owner::Spacing] {
         let mut overlay = ManualOverlay::default();
         let held = ButtonTrace { held: MAPPER_ZR, previous: MAPPER_ZR, ..Default::default() };

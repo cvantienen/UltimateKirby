@@ -111,12 +111,12 @@ fn button_names(mut mask: u32, mapped: bool) -> String {
     if parts.is_empty() { "None".into() } else { parts.join(" + ") }
 }
 
-fn assist_name(owner: Option<kirby_assist_core::shared::controller::action_owner::Owner>) -> &'static str {
-    owner.map_or("None", kirby_assist_core::shared::controller::action_owner::Owner::label)
+fn assist_name(owner: Option<kirby_assist_core::assistance::controller::action_owner::Owner>) -> &'static str {
+    owner.map_or("None", kirby_assist_core::assistance::controller::action_owner::Owner::label)
 }
 
 fn assist_names(mask: u16) -> String {
-    use kirby_assist_core::shared::controller::action_owner::Owner;
+    use kirby_assist_core::assistance::controller::action_owner::Owner;
     if mask == 0 { return "None".into(); }
     Owner::ALL.into_iter().filter(|&o| mask & (1 << o as u8) != 0)
         .map(|o| assist_name(Some(o))).collect::<Vec<_>>().join(", ")
@@ -263,8 +263,8 @@ fn build_report(section: usize) -> LogReport {
                     }
                 }
                 add(c"Polls / overwrites", format!("{} / {}", time.samples, report.overwritten), false);
-                if time.samples > 0 {
-                    add(c"Mean / max (us)", format!("{} / {}", time.total_us / time.samples, time.maximum_us), false);
+                if let Some(mean) = time.total_us.checked_div(time.samples) {
+                    add(c"Mean / max (us)", format!("{mean} / {}", time.maximum_us), false);
                     add(c"Over 250 / 750 us", format!("{} / {}", time.over_250_us, time.over_750_us),
                         time.over_750_us.saturating_mul(100) > time.samples);
                 }

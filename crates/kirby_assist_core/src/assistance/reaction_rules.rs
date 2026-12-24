@@ -1,7 +1,7 @@
 //! Bounded, input-only Auto React rules. No native queries or file access.
 use crate::config::settings::AssistSettings;
-use crate::policies::ledge_trap::InputTimeline;
-use crate::policies::move_input::{finite_positions, UpBFlow, UpBVerdict};
+use crate::assistance::ledge_trap::InputTimeline;
+use crate::assistance::move_input::{finite_positions, UpBFlow, UpBVerdict};
 use crate::sequence_config::{Action, Sequence};
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
@@ -80,8 +80,8 @@ mod scope {
             let follow_dodge = assisted_dodge && situation == situation::GROUND && status == states::ESCAPE;
             let follow_sequence = committed_sequence
                 && automatic_target_available(status)
-                && !crate::shared::controller::action_owner::native_grab_active(status)
-                && !crate::policies::ledge_trap::sequence_interrupted(status)
+                && !crate::assistance::controller::action_owner::native_grab_active(status)
+                && !crate::assistance::ledge_trap::sequence_interrupted(status)
                 && !matches!(
                     status,
                     states::ESCAPE..=states::ESCAPE_AIR_SLIDE
@@ -309,7 +309,6 @@ pub const MAX_RULES_PER_MODE: usize = 8;
 /// Sets the upper bound for rules.
 pub const MAX_RULES: usize = AutomaticEvent::ALL.len();
 
-#[path = "reaction_rules/schema.rs"]
 mod schema;
 pub use schema::{AutomaticEvent, Rule, Trigger};
 
@@ -386,7 +385,7 @@ impl Resolved {
             },
             ground: sequence.actions().iter().any(Action::moves_on_ground),
             airborne: automatic_watch::airborne_sequence(sequence),
-            offensive: crate::policies::opening::Contact::offensive(sequence),
+            offensive: crate::assistance::opening::Contact::offensive(sequence),
         });
         if up_special {
             self.automatic_up_special |= 1 << index;
@@ -546,7 +545,7 @@ pub struct Engine {
     plan: Option<InputTimeline>,
     target: Option<u32>,
     pub feedback: Feedback,
-    up_b: crate::policies::move_input::UpBFlow,
+    up_b: crate::assistance::move_input::UpBFlow,
     acquisition: Option<Acquisition>,
     generation: u64,
 }

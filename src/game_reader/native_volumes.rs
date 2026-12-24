@@ -424,7 +424,7 @@ fn world(
     let ptr = pointer(table, slot, read)?;
     let vt = pointer(ptr, 0, read)?;
     let capsule = vt == main + 0x4f76250;
-    if !capsule && !(search && vt == main + 0x4f76288) {
+    if !(capsule || search && vt == main + 0x4f76288) {
         return Err(UnsupportedLayout);
     }
     // Only the defensive transform has been verified to populate the full
@@ -465,23 +465,18 @@ fn world(
     if !search {
         let basis: [f32; 9] = std::array::from_fn(|i| float(&raw, 0xc0 + (i / 3) * 16 + (i % 3) * 4));
         let lengths = vector(&raw, 0x100);
-        if !basis.iter().all(|v| v.is_finite()) || !lengths.iter().all(|v| v.is_finite()) {
+        if !lengths.iter().all(|&v| v.is_finite() && v > 0.) {
             return Err(InvalidGeometry);
         }
-        if lengths.iter().all(|&v| v > 0.) {
-            for (axis, &length) in basis.chunks_exact(3).zip(&lengths) {
-                let norm = axis.iter().map(|v| v * v).sum::<f32>();
-                let square = length * length;
-                if !norm.is_finite() || !square.is_finite() || (norm - square).abs() > 0.0001 * square.max(1.)
-                {
-                    return Err(InvalidGeometry);
-                }
+        for (axis, &length) in basis.as_chunks::<3>().0.iter().zip(&lengths) {
+            let norm = axis.iter().map(|v| v * v).sum::<f32>();
+            let square = length * length;
+            if !norm.is_finite() || !square.is_finite() || (norm - square).abs() > 0.0001 * square.max(1.) {
+                return Err(InvalidGeometry);
             }
-            axes = Some(basis);
-            scale = lengths;
-        } else {
-            return Err(InvalidGeometry);
         }
+        axes = Some(basis);
+        scale = lengths;
     }
     Ok(Some(World { shape, axes, scale }))
 }

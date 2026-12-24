@@ -4,7 +4,7 @@
 //! hit/contact flags and transitions remain live queries. Identical floor probes
 //! share results only within this synchronous observation, never between frames.
 use crate::game_reader as game;
-use kirby_assist_core::policies::autopilot_guard;
+use kirby_assist_core::assistance::autopilot_guard;
 use kirby_assist_core::shared::observations::{battle_objects, projectiles};
 use kirby_assist_core::shared::observations::projectile_geometry::Body;
 use kirby_assist_core::shared::observations::observation::{
@@ -181,7 +181,7 @@ impl FrameReads {
         e: autopilot_guard::Envelope,
         scan: impl FnOnce() -> bool,
     ) -> bool {
-        use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
+        use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment;
         self.guard_assessment(own, position, velocity, e, || {
             if scan() { IncomingAssessment::WarningOnly { source: None, requires_guard: true } }
             else { IncomingAssessment::Clear }

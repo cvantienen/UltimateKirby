@@ -4,7 +4,6 @@ use crate::fighters::fighter_profiles::presets::PresetSlot;
 pub use crate::shared::native_input::ASSIST_BUTTONS;
 use crate::shared::native_input::MAPPER_L;
 pub(crate) use crate::shared::timing::NativeAttempt;
-#[path = "ledge_trap/file_timeline.rs"]
 mod file_timeline;
 pub(crate) use file_timeline::satisfied_setup;
 pub use file_timeline::Timeline as InputTimeline;
@@ -242,7 +241,7 @@ fn response_slot(enemy: Opponent, from_hang: bool) -> Option<PresetSlot> {
 }
 
 /// Owns optional ledge playback and its current proposal; visit and positioning state remain independent.
-pub type Runtime = crate::policies::OptionalRuntime<LedgeTrap>;
+pub type Runtime = crate::assistance::OptionalRuntime<LedgeTrap>;
 
 impl Runtime {
     pub fn discard_policy(&mut self) {

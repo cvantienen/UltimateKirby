@@ -24,6 +24,7 @@ pub fn aim_offset(distance: f32, relative_speed: f32, delay: f32) -> Option<f32>
 
 /// Best-effort catalog startup estimate when no live hitbox exists yet.
 /// Root positions cannot establish the exact reach of a future disjoint.
+#[expect(clippy::too_many_arguments, reason = "preserve the public counter API used by host tests and adapters")]
 pub fn predicted_attack_with_air(
     config: Config,
     origin: [f32; 3],

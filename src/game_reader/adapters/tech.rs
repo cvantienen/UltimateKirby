@@ -5,7 +5,7 @@
 //! a reason to press Guard.
 
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::tech_prediction::{
+use kirby_assist_core::assistance::survival::tech_prediction::{
     NativeTechMotion, late_damage_stop_prediction, tech_gate_with_floor, Body, TechGate,
 };
 
@@ -35,7 +35,7 @@ pub(super) struct TechAssessment {
 /// `object` must be a live fighter with the pinned native control/work modules.
 pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (bool, Option<f32>) {
     use kirby_assist_core::fighters::native_states::{status as native, work_ids};
-    use kirby_assist_core::shared::survival::tech_prediction::{is_tech_status, is_tumble_status};
+    use kirby_assist_core::assistance::survival::tech_prediction::{is_tech_status, is_tumble_status};
 
     // Ordinary aerial damage has a recovery clock even when tech is unavailable.
     let guard = is_tech_status(status)
@@ -50,6 +50,7 @@ pub(super) unsafe fn input_feedback(object: *mut game::Object, status: i32) -> (
 ///
 /// # Safety
 /// `object` must remain a valid fighter module accessor for these reads.
+#[allow(clippy::too_many_arguments)] // Shared signature with the host observation fixture.
 pub(super) unsafe fn assess_tech(
     reads: &super::frame::FrameReads,
     object: *mut game::Object,
@@ -58,47 +59,32 @@ pub(super) unsafe fn assess_tech(
     input_delay: f32,
     stopped: bool,
     body: Body,
-    history: &mut kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
+    history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechAssessment {
     // An interrupted forecast cannot contribute acceleration to a later hit.
     let mut previous = core::mem::take(history);
     let status = reads.status_kind(object);
     let situation = reads.situation_kind(object);
+    let no_contact = |_reason: &'static str| TechAssessment {
+        status,
+        situation,
+        contact_in: None,
+        remaining_stop: 0,
+        #[cfg(test)]
+        reason: _reason,
+    };
     if !enabled {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: None,
-            remaining_stop: 0,
-            #[cfg(test)]
-            reason: "auto_tech_disabled",
-        };
+        return no_contact("auto_tech_disabled");
     }
-
-    if !kirby_assist_core::shared::survival::tech_prediction::is_tech_status(status) {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: None,
-            remaining_stop: 0,
-            #[cfg(test)]
-            reason: "not_tech_status",
-        };
+    if !kirby_assist_core::assistance::survival::tech_prediction::is_tech_status(status) {
+        return no_contact("not_tech_status");
     }
-
     // A collision forecast alone cannot make Guard safe during native air escape.
     if game::transition_enabled(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::CONT_ESCAPE_AIR,
     ) {
-        return TechAssessment {
-            status,
-            situation,
-            contact_in: None,
-            remaining_stop: 0,
-            #[cfg(test)]
-            reason: "air_escape_enabled",
-        };
+        return no_contact("air_escape_enabled");
     }
     let passive_disabled = game::is_flag(
         object,
@@ -121,7 +107,7 @@ pub(super) unsafe fn assess_tech(
         object,
         kirby_assist_core::fighters::native_states::transition_terms::PASSIVE_CEIL,
     );
-    let native_contact = kirby_assist_core::shared::survival::tech_input::native_contact_due(
+    let native_contact = kirby_assist_core::assistance::survival::tech_input::native_contact_due(
         status,
         situation,
         passive_disabled,
@@ -156,7 +142,7 @@ pub(super) unsafe fn assess_tech(
     let current_velocity = [reads.speed_x(object), reads.speed_y(object)];
     let reserved_velocity = (stopped
         && remaining_stop > 0
-        && kirby_assist_core::shared::survival::tech_prediction::is_tumble_status(status))
+        && kirby_assist_core::assistance::survival::tech_prediction::is_tumble_status(status))
     .then(|| reads.damage_launch(object));
     let native_motion = NativeTechMotion {
         position: [x, y],
@@ -166,7 +152,7 @@ pub(super) unsafe fn assess_tech(
         surfaces_enabled: [floor_enabled, wall_enabled, ceiling_enabled],
     };
     let acceleration = if floor_enabled && !stopped && current_velocity[1] < 0. {
-        let acceleration = previous.sample(kirby_assist_core::shared::survival::tech_prediction::FloorMotionSample {
+        let acceleration = previous.sample(kirby_assist_core::assistance::survival::tech_prediction::FloorMotionSample {
             object: game::battle_object_id(object),
             status,
             motion: reads.motion_kind(object),

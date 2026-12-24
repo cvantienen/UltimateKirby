@@ -78,7 +78,7 @@ fn moderate_a_tilts_aim_immediately_without_changing_buttons_or_move_axis() {
     for target in [-1., 1.] {
         for (stick, expected) in [([0.6, 0.1], [target * 0.6, 0.1]),
             ([0., 0.6], [target * 0.2, 0.6]), ([0., -0.6], [target * 0.2, -0.6])] {
-            let output = Posture::default().sample_configured(true, false, true,
+            let output = Posture.sample_configured(true, false, true,
                 settings, MAPPER_A, stick, [0.; 2], Some(target), grounded(-target));
             assert_eq!(output.stick, Some(expected));
             assert_eq!((output.requested, output.owned), (0, 0));
@@ -115,7 +115,7 @@ fn configured_forward_a_tilt_aims_without_a_smash_flick() {
         forward: true,
         ..TiltSettings::default()
     };
-    let mut posture = Posture::default();
+    let mut posture = Posture;
     let output = posture.sample_configured(
         true,
         false,
@@ -145,7 +145,7 @@ fn configured_forward_a_tilt_aims_without_a_smash_flick() {
 
 #[test]
 fn configured_up_a_tilt_and_down_c_stick_keep_their_attack_directions() {
-    let mut posture = Posture::default();
+    let mut posture = Posture;
     let up = TiltSettings {
         up: true,
         ..TiltSettings::default()

@@ -50,7 +50,7 @@ pub mod combat_assist {
             &mut self,
             enabled: bool,
             ctx: SdiContext,
-            geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
+            geometry: Option<([f32; 2], crate::assistance::survival::auto_di::BlastZone)>,
             previous: [f32; 2],
         ) -> Option<[f32; 2]> {
             let Some((position, blast)) = geometry.filter(|(point, bounds)| {
@@ -108,7 +108,7 @@ pub mod combat_assist {
             &mut self,
             enabled: bool,
             ctx: SdiContext,
-            geometry: Option<([f32; 2], crate::shared::survival::auto_di::BlastZone)>,
+            geometry: Option<([f32; 2], crate::assistance::survival::auto_di::BlastZone)>,
         ) -> Option<[f32; 2]> {
             self.sample_exclusive_with_previous(enabled, ctx, geometry, [0.; 2])
         }

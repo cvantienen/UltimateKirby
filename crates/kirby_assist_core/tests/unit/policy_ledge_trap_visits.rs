@@ -1,6 +1,6 @@
 use super::*;
-use crate::policies::ledge_trap::tests::{context, enemy};
-use crate::policies::ledge_trap::{CLIFF_ATTACK, CLIFF_CLIMB, CLIFF_WAIT};
+use crate::assistance::ledge_trap::tests::{context, enemy};
+use crate::assistance::ledge_trap::{CLIFF_ATTACK, CLIFF_CLIMB, CLIFF_WAIT};
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::shared::native_input::MAPPER_A;
 use crate::sequence_config::Catalog;
@@ -336,7 +336,7 @@ fn missed_hang_after_a_neutral_observation_can_acquire_a_fresh_ledge_drop() {
 
 #[test]
 fn first_seen_roll_uses_follow_range_and_finishes_once_after_option_changes() {
-    use crate::policies::ledge_trap::CLIFF_ESCAPE;
+    use crate::assistance::ledge_trap::CLIFF_ESCAPE;
     use crate::shared::native_input::MAPPER_B;
     let catalog = Catalog::parse("[kirby.roll.test]\nstart_delay=0\nactions=a:2,b:1").unwrap();
     let mut settings = settings();

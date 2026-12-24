@@ -1,14 +1,14 @@
 //! Configured defensive responses: native events gate a shared input timeline.
 mod support;
 
-use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::assistance::defense_response::Response;
 use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::assistance::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::{Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::policies::spot_dodge;
+use kirby_assist_core::assistance::spot_dodge;
 fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {
     let source=format!("[bowser.auto_react.response]\nstart_delay=0\ndefault=false\nreaction={trigger}:{max}:20\nactions={actions}\n");
     let c = Catalog::parse(&source).unwrap();
@@ -21,8 +21,8 @@ fn context(status: i32, frame: f32) -> GameplayContext {
         ..support::actionable_context(frame, status)
     }
 }
-fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::policies::out_of_shield::Context {
-    kirby_assist_core::policies::out_of_shield::Context {
+fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::assistance::out_of_shield::Context {
+    kirby_assist_core::assistance::out_of_shield::Context {
         object: 1,
         kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
         status: c.status,
@@ -48,7 +48,7 @@ fn enemy(x: f32, frame: f32) -> Opponent {
 }
 #[test]
 fn automatic_grab_receipt_requires_final_native_catch_not_raw_or_stale_buttons() {
-    let mut runtime = kirby_assist_core::policies::out_of_shield::Runtime::new();
+    let mut runtime = kirby_assist_core::assistance::out_of_shield::Runtime::new();
     let c = context(kirby_assist_core::fighters::native_states::GUARD, 0.);
     let mut native = native(c, true);
     native.can_grab = true;
@@ -193,7 +193,7 @@ fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once()
     targets[0] = Some(grab());
     s.sample(true, dodge_context(0, 1.), targets);
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 1.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 1.) },
             Some(enemy(4., 1.))
         )
         .owned,
@@ -202,25 +202,25 @@ fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once()
     s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: false, ..context(spot_dodge::ESCAPE, 1.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: false, ..context(spot_dodge::ESCAPE, 1.) },
             Some(enemy(4., 1.))
         )
         .owned,
         0
     );
     assert_ne!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
             Some(enemy(4., 30.))
         )
         .requested
             & MAPPER_B,
         0
     );
-    s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 34.) },
+    s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 34.) },
         Some(enemy(4., 34.)),
     );
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 35.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 35.) },
             Some(enemy(4., 35.))
         )
         .owned,
@@ -262,7 +262,7 @@ fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
     assert_ne!(
         s.punish_automatic(
             true,
-            r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged),
+            r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged),
             AssistSettings::default(),
             GameplayContext { can_act: true, ..c },
             Some(enemy(4., 18.))
@@ -283,7 +283,7 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
     s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_ne!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
             Some(enemy(4., 30.))
         )
         .requested
@@ -296,7 +296,7 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
         s.sample(true, dodge_context(0, 31.), targets).requested & MAPPER_ZR,
         0
     );
-    let old = s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 31.) },
+    let old = s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 31.) },
         Some(enemy(4., 31.)),
     );
     assert_ne!(old.requested & MAPPER_A, 0);
@@ -306,7 +306,7 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
     assert!(!s.attack_hold());
     assert_eq!(s.target(), Some(3));
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 32.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 32.) },
             Some(enemy(4., 32.))
         )
         .owned,
@@ -317,7 +317,7 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
 #[test]
 fn one_shield_hit_admits_one_ready_response_and_does_not_rearm_on_held_guard() {
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let mut runtime = Runtime::new();
     let ready = native(context(GUARD, 1.), true);
     let stun = native(context(GUARD_DAMAGE, 0.), false);
@@ -334,7 +334,7 @@ fn one_shield_hit_admits_one_ready_response_and_does_not_rearm_on_held_guard() {
 #[test]
 fn shield_hit_survives_temporary_ownership_blocking_until_the_ready_frame() {
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let mut runtime = Runtime::new();
     let stun = native(context(GUARD_DAMAGE, 0.), false);
     let ready = native(context(GUARD, 1.), true);
@@ -350,7 +350,7 @@ fn shield_hit_survives_temporary_ownership_blocking_until_the_ready_frame() {
 #[test]
 fn losing_output_cleanup_preserves_shield_contact_but_session_reset_discards_it() {
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let stun = native(context(GUARD_DAMAGE, 0.), false);
     let ready = native(context(GUARD, 1.), true);
     for (suspend, reset) in [(false, false), (true, false), (false, true)] {
@@ -367,7 +367,7 @@ fn losing_output_cleanup_preserves_shield_contact_but_session_reset_discards_it(
 #[test]
 fn shield_hit_survives_guard_status_until_a_transition_is_ready() {
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
-    use kirby_assist_core::policies::out_of_shield::{Runtime, ShieldReadiness};
+    use kirby_assist_core::assistance::out_of_shield::{Runtime, ShieldReadiness};
     let mut runtime = Runtime::new();
     let stun = native(context(GUARD_DAMAGE, 1.), false);
     assert!(!runtime.admit_hit(false, GUARD_DAMAGE, stun));
@@ -389,12 +389,12 @@ fn shield_hit_survives_guard_status_until_a_transition_is_ready() {
 #[test]
 fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let mut runtime = Runtime::new();
     let ready = native(context(GUARD_DAMAGE, 1.), true);
     assert!(runtime.admit_hit(true, GUARD_DAMAGE, ready));
     assert!(!runtime.admit_hit(true, GUARD_DAMAGE, ready));
-    let next = kirby_assist_core::policies::out_of_shield::Context {
+    let next = kirby_assist_core::assistance::out_of_shield::Context {
         object: ready.object + 1, ..ready
     };
     assert!(runtime.admit_hit(true, GUARD_DAMAGE, next));
@@ -403,7 +403,7 @@ fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
 
 #[test]
 fn only_imminent_contacts_can_renew_automatic_shield() {
-    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment::*;
+    use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment::*;
     assert!(!WarningOnly { source: Some(2), requires_guard: true }.imminent(1.));
     assert!(!ObservedGeometry { source: Some(2), time: Some(0.), hit: false }.imminent(1.));
     for time in [0., 1., 6.] {
@@ -414,7 +414,7 @@ fn only_imminent_contacts_can_renew_automatic_shield() {
 
 #[test]
 fn released_dodge_punish_rechecks_the_original_target_before_a_one_frame_special() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticEvent;
     let rules = rules("auto_grab_dodged", 12., "any", "up_special:1");
     let recipe = rules.automatic_sequence(AutomaticEvent::GrabDodged);
     for distance in [4., 100.] {

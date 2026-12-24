@@ -200,8 +200,8 @@ impl MenuSelection {
     pub fn resolve_reactions(
         &self,
         presets: &MenuPresets,
-    ) -> Result<crate::policies::reaction_rules::Resolved, String> {
-        use crate::policies::reaction_rules::{Candidate, Resolved, MAX_RULES};
+    ) -> Result<crate::assistance::reaction_rules::Resolved, String> {
+        use crate::assistance::reaction_rules::{Candidate, Resolved, MAX_RULES};
         let mut selected = [None; MAX_RULES];
         let mut conflicts = [false; MAX_RULES];
         let slot = PresetSlot::AutoReact;
@@ -210,7 +210,7 @@ impl MenuSelection {
             let Some(sequence) = self.runtime_recipe_snapshot(presets, slot, index) else {
                 continue;
             };
-            if is_blank(&sequence) || crate::policies::reaction_rules::validate_response(sequence).is_err() {
+            if is_blank(&sequence) || crate::assistance::reaction_rules::validate_response(sequence).is_err() {
                 continue;
             }
             if let Some(event) = sequence.reaction.trigger.simple() {
@@ -344,10 +344,6 @@ impl MenuSelection {
         self.source(presets, slot, index).map(|s| s.sequence())
     }
 
-    pub(super) fn runtime_choice_index(&self, slot: PresetSlot) -> usize {
-        self.choices[slot as usize]
-    }
-
     pub(super) fn runtime_source<'a>(
         &'a self,
         presets: &'a MenuPresets,
@@ -436,7 +432,7 @@ impl MenuSelection {
     ) -> Vec<editor::CopySource> {
         let mut sources = Vec::new();
         for slot in PresetSlot::ALL {
-            for index in self.all_choices(presets, slot) {
+            for index in 0..self.choice_end(presets, slot) {
                 if (slot as usize, index) == destination {
                     continue;
                 }

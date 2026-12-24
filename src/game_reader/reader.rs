@@ -223,11 +223,11 @@ impl Reader {
                 return None;
             }
             sample.local = local;
+            #[cfg(feature = "diagnostic")]
             if stage_id.is_none() {
-                #[cfg(feature = "diagnostic")]
                 diagnostic::READ_STAGE.fetch_add(1, Relaxed);
-                return None;
             }
+            stage_id?;
             for slot in &mut sample.fighters {
                 *slot = slot.filter(|f| f.has_combat_state() || matches!(f.status, status::DEAD | status::REBIRTH));
             }

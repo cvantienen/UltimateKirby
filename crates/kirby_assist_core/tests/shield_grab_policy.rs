@@ -5,7 +5,7 @@ use kirby_assist_core::shared::observations::gameplay::{
     ControllerOutput, GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
 use kirby_assist_core::config::settings::AssistSettings;
 use support::{auto_recipe as recipe, shield_gameplay as lc};
 
@@ -260,7 +260,7 @@ fn unshielded_movement_never_starts_an_automatic_shield_grab() {
 #[test]
 fn proximity_rechecks_grab_readiness_and_reach_before_delivery() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
     let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, ready, expected) in [(-4., true, MAPPER_B), (14., true, MAPPER_B),
@@ -548,7 +548,6 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
             AutomaticConfig {
                 shield_grab: Some(&grab),
                 backup: Some(&backup),
-                ..Default::default()
             },
         );
         assert_eq!(out.requested, 0);
@@ -695,13 +694,13 @@ fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
 #[test]
 fn blocked_shieldstun_observation_still_delivers_grab_or_up_b_on_release() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
     let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B)] {
         let mut runtime = Runtime::new();
         let c = own(status::GUARD, 1.);
-        let stun = kirby_assist_core::policies::out_of_shield::Context {
+        let stun = kirby_assist_core::assistance::out_of_shield::Context {
             status: status::GUARD_DAMAGE, shield_ready: false, stopped: true, ..c
         };
         assert!(!runtime.admit_hit(false, status::GUARD_DAMAGE, stun));
@@ -720,7 +719,7 @@ fn blocked_shieldstun_observation_still_delivers_grab_or_up_b_on_release() {
 #[test]
 fn confirmed_hit_chooses_front_grab_or_configured_backup_once() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
     let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
     for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B), (15., MAPPER_B), (30., 0)] {

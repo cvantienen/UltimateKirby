@@ -68,7 +68,7 @@ impl Contact {
             .is_some_and(|(c, _)| c.situation == crate::fighters::native_states::situation::AIR);
         for action in sequence.actions() {
             if setup == 0. && observation.is_some_and(|(c, e)|
-                crate::policies::ledge_trap::satisfied_setup(*action, c, e)) {
+                crate::assistance::ledge_trap::satisfied_setup(*action, c, e)) {
                 continue;
             }
             let Some((buttons, stick, cstick, frames)) = action.literal_input() else {

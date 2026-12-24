@@ -31,7 +31,7 @@ fn forecast_contact(
     attack: &MoveData, frame: f32, rate: f32, forecast: f32,
     mut contact: impl FnMut(f32, f32) -> Option<f32>,
 ) -> Option<f32> {
-    if !frame.is_finite() || frame < 0. || !rate.is_finite() || rate <= 0.
+    if !crate::shared::timing::playback_valid(frame, rate)
         || !forecast.is_finite() || !attack.has_damage_data() { return None; }
     attack.active.iter().filter_map(|span| {
         let first = ((f32::from(span.first) - frame) / rate).max(0.);

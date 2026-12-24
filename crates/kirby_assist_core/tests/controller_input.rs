@@ -4,7 +4,7 @@ use kirby_assist_core::live_input::{LiveSettings, RawAutoControls};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::policies::ledge_trap::{InputTimeline, LedgeTrap, CLIFF_CLIMB};
+use kirby_assist_core::assistance::ledge_trap::{InputTimeline, LedgeTrap, CLIFF_CLIMB};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::{Action, Catalog, persist};

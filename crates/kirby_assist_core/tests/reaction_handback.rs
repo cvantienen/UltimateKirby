@@ -1,7 +1,7 @@
 mod support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
-use kirby_assist_core::policies::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
+use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::manual_controls::{
     AssistGuardHandoff, ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS,
 };
@@ -75,7 +75,7 @@ fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
     assert_eq!(
         t.sample(AssistSettings::default(), c, Some(enemy(0.)), None, 0.)
             .owned,
-        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
     );
     assert!(!t.finished());
 }
@@ -165,7 +165,6 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
         [1., 0.],
         TurboOutput {
             stick: Some([1., 0.]),
-            ..Default::default()
         },
         0,
         0,
@@ -227,7 +226,7 @@ fn both_jump_buttons_signal_manual_takeover() {
 
 #[test]
 fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
     use kirby_assist_core::shared::native_input::MAPPER_MENU;
     let mut tape = InputTimeline::new(
         config("wait:2,up_special:2,drift:opponent:1:3", false, true),
@@ -272,7 +271,6 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
                 stick,
                 TurboOutput {
                     stick: out.stick,
-                    ..Default::default()
                 },
                 0,
                 out.requested,
@@ -313,7 +311,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
 
 #[test]
 fn absent_rules_preserve_prepared_reaction_storage_without_outputs() {
-    use kirby_assist_core::policies::reaction_rules::{Runtime, sample_optional_simple};
+    use kirby_assist_core::assistance::reaction_rules::{Runtime, sample_optional_simple};
     let mut runtime = Runtime::new();
     runtime.prepare();
     let before = runtime.policy().unwrap() as *const _;
@@ -327,7 +325,7 @@ fn absent_rules_preserve_prepared_reaction_storage_without_outputs() {
 
 #[test]
 fn reaction_runtime_reset_preserves_prepared_storage_but_clears_actions() {
-    use kirby_assist_core::policies::reaction_rules::Runtime;
+    use kirby_assist_core::assistance::reaction_rules::Runtime;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     let mut runtime = Runtime::new();
     runtime.acquire_policy();
@@ -369,7 +367,6 @@ fn reaction_chase_preserves_a_held_direction_without_a_phantom_flick() {
         overlay.apply_controls(physical, [x, 0.], TurboOutput::default(), 0, 0, 0);
         let command = TurboOutput {
             stick: Some([x, 0.]),
-            ..Default::default()
         };
         let first = overlay.apply_controls(physical, [x, 0.], command, 0, 0, SEQUENCE_BUTTONS);
         assert_eq!(first.buttons.pressed & bit, 0);
@@ -407,7 +404,6 @@ fn partial_drift_and_non_reaction_grab_or_ledge_paths_keep_their_existing_histor
             [1., 0.],
             TurboOutput {
                 stick: Some([strength, 0.]),
-                ..Default::default()
             },
             0,
             buttons,
@@ -482,7 +478,6 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         [1., -1.],
         TurboOutput {
             stick: waiting.stick,
-            ..Default::default()
         },
         0,
         waiting.requested,
@@ -505,7 +500,6 @@ fn neutral_shield_release_still_suppresses_human_directions_before_chase_starts(
         [1., -1.],
         TurboOutput {
             stick: chase.stick,
-            ..Default::default()
         },
         0,
         chase.requested,

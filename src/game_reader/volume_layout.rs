@@ -53,8 +53,8 @@ pub(super) fn dispatch(bytes: &[u8; 16], field: usize, slot: usize, reg: u32) ->
     ];
     words
         .iter()
-        .zip(bytes.chunks_exact(4))
-        .all(|(w, b)| w.to_le_bytes().as_slice() == b)
+        .zip(bytes.as_chunks::<4>().0)
+        .all(|(w, b)| w.to_le_bytes() == *b)
 }
 #[cfg(test)]
 mod tests {
@@ -64,7 +64,7 @@ mod tests {
         let mut bytes = [0; 16];
         for (chunk, word) in
             bytes
-                .chunks_exact_mut(4)
+                .as_chunks_mut::<4>().0.iter_mut()
                 .zip([0xf9408000u32, 0xf9400008, 0xf940cd03, 0xd61f0060])
         {
             chunk.copy_from_slice(&word.to_le_bytes());

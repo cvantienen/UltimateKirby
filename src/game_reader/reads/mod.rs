@@ -8,7 +8,7 @@ use super::{MANAGER_SLOT, STATE};
 use crate::game_reader as game;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::kirby::{TripTarget, TripTargets};
-use kirby_assist_core::policies::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE, CLIFF_JUMP3};
+use kirby_assist_core::assistance::ledge_trap::{LedgeTrap, CLIFF_CATCH_MOVE, CLIFF_JUMP3};
 use kirby_assist_core::shared::observations::gameplay::{frames_until, MotionTiming, Opponent};
 use std::sync::atomic::Ordering;
 

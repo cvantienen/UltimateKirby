@@ -1,6 +1,6 @@
 //! Reaction rule lists and their editable response recipes.
 use super::*;
-use crate::policies::reaction_rules::{Rule, Trigger};
+use crate::assistance::reaction_rules::{Rule, Trigger};
 pub(super) struct RuleEditorOrigin {
     pub(super) row: MenuRow,
     reaction_cursor: usize,
@@ -13,7 +13,6 @@ pub(super) struct RuleEditorOrigin {
 }
 
 pub(super) struct RuleEntry {
-    slot: PresetSlot,
     index: usize,
     trigger: Trigger,
 }
@@ -54,21 +53,23 @@ impl MenuSelection {
         Some(origin.row)
     }
 
+    // Lists and previews keep invalid edits visible via the original source.
+    // Runtime resolution must instead reject an invalid edit.
+    fn rule_sequence(&self, presets: &MenuPresets, index: usize) -> Option<crate::sequence_config::Sequence> {
+        let slot = PresetSlot::AutoReact;
+        let source = self.source(presets, slot, index)?;
+        let edited = self.editor.as_ref().and_then(|editor| editor.compiled((slot as usize, index)));
+        Some(edited.unwrap_or_else(|| source.sequence()))
+    }
+
     pub(super) fn mode_entries(&self, presets: &MenuPresets, row: MenuRow) -> Vec<RuleEntry> {
         let events = Self::rule_events(row);
-        let mut entries = Vec::new();
-        let slot = PresetSlot::AutoReact;
-        for index in self.all_choices(presets, slot) {
-            let sequence = self.recipe_snapshot(presets, slot, index).or_else(|| {
-                self.source(presets, slot, index).map(|source| source.sequence())
-            });
-            if let Some(sequence) = sequence {
-                let trigger = sequence.reaction.trigger;
-                if events.contains(&trigger) {
-                    entries.push(RuleEntry { slot, index, trigger });
-                }
-            }
-        }
+        let mut entries: Vec<_> = (0..self.choice_end(presets, PresetSlot::AutoReact))
+            .filter_map(|index| {
+                let trigger = self.rule_sequence(presets, index)?.reaction.trigger;
+                events.contains(&trigger).then_some(RuleEntry { index, trigger })
+            })
+            .collect();
         entries.sort_by_key(|entry| entry.trigger.simple().unwrap_or(7));
         entries
     }
@@ -105,7 +106,8 @@ impl MenuSelection {
         self.training_categories_active = false;
     }
 
-    fn choose_mode_rule(&mut self, presets: &MenuPresets, slot: PresetSlot, index: usize) {
+    fn choose_mode_rule(&mut self, presets: &MenuPresets, index: usize) {
+        let slot = PresetSlot::AutoReact;
         self.changed();
         self.row = MenuRow::AutoReactRecipe;
         self.choices[slot as usize] = index;
@@ -118,7 +120,7 @@ impl MenuSelection {
             self.save_status = Some("All events in this list already have a rule".into());
             return;
         };
-        if entries.len() >= crate::policies::reaction_rules::MAX_RULES_PER_MODE {
+        if entries.len() >= crate::assistance::reaction_rules::MAX_RULES_PER_MODE {
             self.save_status = Some("Eight rules in this assist; delete one before adding another".into());
             return;
         }
@@ -143,7 +145,7 @@ impl MenuSelection {
         );
         self.bump_recipes();
         self.save_status = Some("New rule".into());
-        self.choose_mode_rule(presets, slot, next);
+        self.choose_mode_rule(presets, next);
     }
 
     fn new_mode_sequence(&self, trigger: Trigger) -> crate::sequence_config::Sequence {
@@ -177,28 +179,21 @@ impl MenuSelection {
         let row = self.rule_group();
         let entries = self.mode_entries(presets, row);
         if let Some(entry) = entries.get(self.mode_rule_cursor) {
-            self.choose_mode_rule(presets, entry.slot, entry.index);
+            self.choose_mode_rule(presets, entry.index);
         } else {
             self.add_mode_rule(presets, row, &entries);
         }
     }
 
     pub(super) fn mode_cursor_to_current(&mut self, presets: &MenuPresets) {
-        if self.assist_rule_page() {
-            let entries = self.mode_entries(presets, self.rule_group());
-            if let Some(index) = entries.iter().position(|entry| {
-                self.row.slot() == Some(entry.slot) && self.choices[entry.slot as usize] == entry.index
-            }) {
-                self.mode_rule_cursor = index;
-            }
+        let slot = PresetSlot::AutoReact;
+        if !self.assist_rule_page() || self.row.slot() != Some(slot) {
+            return;
         }
-    }
-
-    fn selected_rule_preview(&self, presets: &MenuPresets, entries: &[RuleEntry]) -> Option<RecipePanel> {
-        let entry = entries.get(self.mode_rule_cursor)?;
-        let sequence = self.recipe_snapshot(presets, entry.slot, entry.index)
-            .or_else(|| self.source(presets, entry.slot, entry.index).map(|s| s.sequence()))?;
-        Some(editor::RecipeEditor::preview_panel(sequence))
+        let entries = self.mode_entries(presets, self.rule_group());
+        if let Some(index) = entries.iter().position(|entry| entry.index == self.choices[slot as usize]) {
+            self.mode_rule_cursor = index;
+        }
     }
 
     pub(super) fn mode_rules_panel(&self, presets: &MenuPresets) -> (RecipePanel, Option<RecipePanel>) {
@@ -208,7 +203,7 @@ impl MenuSelection {
         let mut panel =
             RecipePanel { header: vec![row.label().into()], source_owned: true, ..Default::default() };
         for entry in &entries {
-            if let Some(source) = self.source(presets, entry.slot, entry.index) {
+            if let Some(source) = self.source(presets, PresetSlot::AutoReact, entry.index) {
                 let label = format!("{} / {}", entry.trigger.auto_name(), source.name());
                 panel.push_body(label.clone(), PanelWidget::Action { label });
             }
@@ -220,7 +215,10 @@ impl MenuSelection {
         if !panel.body.is_empty() {
             panel.focus = Some(self.mode_rule_cursor.min(panel.body.len() - 1));
         }
-        (panel, self.selected_rule_preview(presets, &entries))
+        let preview = entries.get(self.mode_rule_cursor)
+            .and_then(|entry| self.rule_sequence(presets, entry.index))
+            .map(editor::RecipeEditor::preview_panel);
+        (panel, preview)
     }
 
     pub(super) fn mode_list_input(&mut self, presets: &MenuPresets, buttons: u32, pressed: u32) -> bool {
@@ -229,8 +227,7 @@ impl MenuSelection {
         }
         let pad = buttons & (DPAD_SIDES | DPAD_UP | DPAD_DOWN);
         let vertical = pad == DPAD_UP || pad == DPAD_DOWN;
-        let repeat = self.hold.step(if vertical { pad } else { 0 });
-        if pad.count_ones() != 1 || pressed & pad == 0 && !repeat {
+        if !self.hold.direction_due(pad, pressed, vertical) {
             return true;
         }
 

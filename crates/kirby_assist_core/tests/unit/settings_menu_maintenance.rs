@@ -512,7 +512,7 @@ fn add_blank_from_b_reverse_does_not_duplicate_the_template() {
 
 #[test]
 fn incomplete_editor_rule_cannot_save_or_test_and_only_suspends_its_own_reaction() {
-    use crate::policies::reaction_rules::Trigger;
+    use crate::assistance::reaction_rules::Trigger;
     use crate::sequence_config::{Action, Sequence};
     let presets = bowser_presets("[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n[bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n");
     let mut menu = MenuSelection::new(&presets);

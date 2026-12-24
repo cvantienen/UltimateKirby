@@ -74,7 +74,7 @@ fn decorative_headers_never_reject_a_valid_near_limit_source() {
     }
     let remaining = MAX_FILE_BYTES as usize - source.len();
     source.push('#');
-    source.extend(std::iter::repeat('x').take(remaining - 2));
+    source.extend(std::iter::repeat_n('x', remaining - 2));
     source.push('\n');
     assert_eq!(source.len() as u64, MAX_FILE_BYTES);
     crate::sequence_config::persist::validate_output(&source).unwrap();

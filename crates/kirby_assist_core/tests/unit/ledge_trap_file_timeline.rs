@@ -1,7 +1,7 @@
 //! Regression tests for ordered file-authored ledge timelines.
 use super::*;
-use crate::policies::ledge_trap::tests::{context, enemy};
-use crate::policies::ledge_trap::{CLIFF_CLIMB, LedgeTrap};
+use crate::assistance::ledge_trap::tests::{context, enemy};
+use crate::assistance::ledge_trap::{CLIFF_CLIMB, LedgeTrap};
 use crate::shared::native_input::*;
 use crate::sequence_config::Catalog;
 fn sequence(actions: &str) -> Sequence {
@@ -464,8 +464,7 @@ fn condition_flags_distance_and_facing_use_only_copied_facts() {
 fn fighter_range_uses_the_selected_fighter_profile() {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     for (kind, inside, outside) in [(6, 10.0, 13.0)] {
-        let mut settings = AssistSettings::default();
-        settings.fighter = profiles.profile(kind).unwrap().grab;
+        let settings = AssistSettings { fighter: profiles.profile(kind).unwrap().grab, ..Default::default() };
         for (distance, expected) in [(inside, MAPPER_R), (outside, 0)] {
             let opponent = Opponent {
                 position: [distance, 0.0],
@@ -512,8 +511,7 @@ fn literal_range_checks_finish_on_first_observation_without_waiting() {
 fn instant_grab_range_passes_now_or_cancels_without_a_late_grab() {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
     for kind in [6] {
-        let mut settings = AssistSettings::default();
-        settings.fighter = profiles.profile(kind).unwrap().grab;
+        let settings = AssistSettings { fighter: profiles.profile(kind).unwrap().grab, ..Default::default() };
         let reach = settings.fighter.grab.standing_range;
         for actions in [
             "range:fighter_range_instant,grab",
@@ -585,8 +583,7 @@ fn instant_grab_range_passes_now_or_cancels_without_a_late_grab() {
 #[test]
 fn instant_grab_range_fails_when_fighter_reference_is_unavailable() {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    let mut settings = AssistSettings::default();
-    settings.fighter = profiles.profile(5).unwrap().grab;
+    let settings = AssistSettings { fighter: profiles.profile(5).unwrap().grab, ..Default::default() };
     assert_eq!(settings.fighter.grab.standing_range, 0.0);
     for actions in [
         "range:fighter_range,grab",

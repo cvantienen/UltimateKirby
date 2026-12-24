@@ -8,12 +8,12 @@ use crate::live::{State, CONTROLLER_SAMPLE_LIFETIME};
 use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
 use kirby_assist_core::fighters::kirby::FollowupSample;
-use kirby_assist_core::policies::autopilot_guard::GuardSample;
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::shared::controller::action_owner::Owner;
+use kirby_assist_core::assistance::autopilot_guard::GuardSample;
+use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
+use kirby_assist_core::assistance::controller::action_owner::Owner;
 use kirby_assist_core::shared::native_input::MAPPER_PLUS;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
 use kirby_assist_core::shared::timing::{AnimationClock, AnimationSample};
 use std::time::Instant;
 
@@ -30,7 +30,7 @@ pub(super) struct BattleSnapshot<'a> {
     pub(super) tech_obs: TechObservation,
     pub(super) known_statuses: [Option<(u32, i32)>; 16],
     pub(super) grab_clock_opponent: Option<kirby_assist_core::shared::observations::gameplay::Opponent>,
-    pub(super) guard_clock: Option<(u32, kirby_assist_core::policies::autopilot_guard::GuardClock)>,
+    pub(super) guard_clock: Option<(u32, kirby_assist_core::assistance::autopilot_guard::GuardClock)>,
 }
 
 #[derive(Clone, Copy)]
@@ -179,7 +179,7 @@ pub(super) fn sample_tech_and_mash(state: &mut State, snapshot: &BattleSnapshot)
                 prepare_guard,
             },
             reaction_remaining,
-            kirby_assist_core::shared::survival::tech_input::DEFAULT_PASSIVE_TRIGGER_FRAME,
+            kirby_assist_core::assistance::survival::tech_input::DEFAULT_PASSIVE_TRIGGER_FRAME,
             native_guard,
         );
 
@@ -447,7 +447,7 @@ pub(super) fn sample_ledge_response(
     if pending {
         if let Some(owner) = state.delivery.action_owner.current_owner()
             .filter(|owner| !state.delivery.action_owner.protected(*owner)
-                && kirby_assist_core::shared::controller::mode_rules::ModeRules::ledge_displaces(*owner))
+                && kirby_assist_core::assistance::controller::mode_rules::ModeRules::ledge_displaces(*owner))
         {
             state.cancel_rejected_sequence(owner);
         }
@@ -661,7 +661,7 @@ pub(super) fn sample_grab(state: &mut State, snapshot: &BattleSnapshot) {
     let status = snapshot.own.native.status;
     let assist = snapshot.config.assist;
     let watching_shield = policy.self_shielded
-        && kirby_assist_core::policies::out_of_shield::shielding(status);
+        && kirby_assist_core::assistance::out_of_shield::shielding(status);
     // A ledge tape that is holding shield owns the block and its cancel.
     // Otherwise passive OOS wins during hitstop, discards the tape and
     // then has no eligible grab when the ledge attacker crosses behind us.
@@ -725,7 +725,7 @@ pub(super) fn sample_auto_react(state: &mut State, snapshot: &BattleSnapshot) {
             [false; 3]
         };
         let previous = state.combat.reactions.policy().map(|engine| engine.generation());
-        state.combat.reactions.evaluate(|engine| kirby_assist_core::policies::reaction_rules::sample_optional_simple(
+        state.combat.reactions.evaluate(|engine| kirby_assist_core::assistance::reaction_rules::sample_optional_simple(
             engine,
             allowed,
             rules,

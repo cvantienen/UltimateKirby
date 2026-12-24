@@ -5,7 +5,7 @@ mod takeover_tests {
 
     #[test]
     fn resolved_counter_watch_yields_to_ledge_through_release_then_resumes() {
-        use crate::shared::controller::mode_rules::{HeldModes, LifecycleModes};
+        use crate::assistance::controller::mode_rules::{HeldModes, LifecycleModes};
         let mut ownership = ActionOwnership::new();
         let ledge = Intent::sequence_receipt(Owner::Ledge, 0, true);
         for _ in 0..3 {
@@ -34,7 +34,7 @@ mod takeover_tests {
 
     #[test]
     fn resolved_idle_counter_does_not_reserve_spacing_but_acquisition_does() {
-        use crate::shared::controller::mode_rules::HeldModes;
+        use crate::assistance::controller::mode_rules::HeldModes;
         let idle = HeldModes::resolve_controller(false, true, false, true, true, false, false);
         assert!(idle.counter_watch && idle.spacing_active && !idle.ledge_active);
         assert!(!idle.automatic_suspended);
@@ -50,7 +50,7 @@ mod takeover_tests {
 
     #[test]
     fn controller_resolution_preserves_existing_hold_precedence_for_all_inputs() {
-        use crate::shared::controller::mode_rules::HeldModes;
+        use crate::assistance::controller::mode_rules::HeldModes;
         for bits in 0..128 {
             let flag = |bit| bits & (1 << bit) != 0;
             let (committed, held, acquired, spacing, ledge, custom, reserved) =
@@ -150,7 +150,7 @@ mod takeover_tests {
     #[test]
     fn feature_rules_only_admit_verified_specialized_fighter_adapters() {
         use crate::fighters::fighter_kinds::{KIRBY, LUCINA, MARTH, MR_GAME_AND_WATCH};
-        use crate::shared::controller::mode_rules::feature;
+        use crate::assistance::controller::mode_rules::feature;
         for (owner, supported) in [
             (Owner::Counter, LUCINA),
             (Owner::Reflect, MR_GAME_AND_WATCH),
@@ -324,7 +324,7 @@ mod takeover_tests {
         assert_eq!(neutral.stick, Some([0.; 2]));
         let shield = ControllerOutput {
             requested: crate::shared::native_input::MAPPER_ZR,
-            owned: crate::policies::ledge_trap::SEQUENCE_BUTTONS,
+            owned: crate::assistance::ledge_trap::SEQUENCE_BUTTONS,
             stick: Some([0.; 2]),
             ..ControllerOutput::NONE
         };

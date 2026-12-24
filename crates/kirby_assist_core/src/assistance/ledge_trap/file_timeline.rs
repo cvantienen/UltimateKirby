@@ -6,7 +6,7 @@ use super::{
 };
 #[cfg(test)]
 use crate::fighters::native_states::GUARD;
-use crate::policies::out_of_shield::shielding;
+use crate::assistance::out_of_shield::shielding;
 use crate::fighters::native_states::{situation, GUARD_DAMAGE, GUARD_OFF, GUARD_ON};
 use crate::sequence_config::{Action, Condition, Direction, InputReference, RangeCheck, Sequence, MAX_ACTIONS};
 use crate::shared::native_input::{
@@ -298,7 +298,7 @@ impl Timeline {
         // literal controls must not retain an injected guard after a status
         // change/takeoff on a duplicate clock sample. No retry or extra frame.
         if ctx.situation == situation::GROUND {
-            crate::policies::out_of_shield::direct_shield_input(
+            crate::assistance::out_of_shield::direct_shield_input(
                 shield_input_status(ctx),
                 out,
                 self.right_stick,
@@ -380,7 +380,7 @@ impl Timeline {
     fn gate(&mut self, fighter_kind: i32, ctx: GameplayContext) -> Option<ControllerOutput> {
         // Death, ordinary capture and hitstun end this visit. Attack recovery,
         // jump squat, air states, shield and special phases do not gate inputs.
-        if crate::shared::controller::action_owner::native_grab_active(ctx.status) {
+        if crate::assistance::controller::action_owner::native_grab_active(ctx.status) {
             return Some(self.release("native_grab_handoff"));
         }
         // Damage/capture already ended this tape. Return control now.

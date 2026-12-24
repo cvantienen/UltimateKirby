@@ -28,11 +28,18 @@ pub struct TiltInput {
     pub right: Option<[f32; 2]>,
 }
 
+#[derive(Clone, Copy)]
+struct PendingTilt {
+    started: i64,
+    toward: f32,
+    attack: [f32; 2],
+}
+
 /// One physical tilt gesture, including short taps released during the turn.
 /// Never turn for an idle target change or retry a rejected attack.
 #[derive(Default)]
 pub struct TiltTurn {
-    pending: Option<(i64, f32, [f32; 2])>,
+    pending: Option<PendingTilt>,
     right_held: bool,
     consumed: bool,
 }
@@ -43,17 +50,18 @@ impl TiltTurn {
     }
 
     pub fn pending_down_tilt(&self) -> bool {
-        self.pending.is_some_and(|(_, _, stick)| stick[1] < 0.)
+        self.pending.is_some_and(|tilt| tilt.attack[1] < 0.)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "preserve the public posture API used by host tests and adapters")]
     pub fn sample(
         &mut self, tick: i64, settings: TiltSettings, tilt_stick: bool, trace: ButtonTrace,
         left: [f32; 2], right: [f32; 2], target: Option<f32>, context: ManualContext,
     ) -> Option<ControllerOutput> {
         let peak = right[0].abs().max(right[1].abs());
-        let c_edge = peak > 0.5 && !self.right_held;
+        let tilt_stick_pressed = peak > 0.5 && !self.right_held;
         self.right_held = peak > 0.5 || self.right_held && peak > 0.2;
-        let a_edge = trace.held & trace.pressed & MAPPER_A != 0;
+        let attack_pressed = trace.held & trace.pressed & MAPPER_A != 0;
         let held = trace.held & MAPPER_A != 0 || self.right_held;
         let release = ControllerOutput {
             owned: MAPPER_A | RIGHT_STICK_DIRECTIONS,
@@ -79,9 +87,9 @@ impl TiltTurn {
                 return held.then_some(release);
             }
             let toward = side?;
-            let stick = if c_edge && tilt_stick {
+            let stick = if tilt_stick_pressed && tilt_stick {
                 right
-            } else if a_edge && peak <= 0.08 {
+            } else if attack_pressed && peak <= 0.08 {
                 // Preserve full-stick smash flicks. A settled crouch + A
                 // is a down tilt even when Down is held all the way.
                 if left.iter().any(|v| v.abs() > 0.65)
@@ -106,14 +114,14 @@ impl TiltTurn {
                 return None;
             };
             // A direct physical tilt already facing the opponent needs no delay.
-            if !c_edge && context.facing.signum() == toward { return None; }
-            self.pending = Some((tick, toward, attack));
+            if !tilt_stick_pressed && context.facing.signum() == toward { return None; }
+            self.pending = Some(PendingTilt { started: tick, toward, attack });
         }
-        let (start, toward, attack) = self.pending?;
+        let PendingTilt { started, toward, attack } = self.pending?;
         self.consumed = held;
         let enabled = if attack[0] != 0. { settings.forward }
             else if attack[1] > 0. { settings.up } else { settings.down };
-        if !enabled || side != Some(toward) || !(0..=16).contains(&tick.saturating_sub(start)) {
+        if !enabled || side != Some(toward) || !(0..=16).contains(&tick.saturating_sub(started)) {
             self.pending = None;
             return Some(release);
         }
@@ -129,13 +137,9 @@ impl TiltTurn {
 
 /// Keep the digital side aliases consistent with an angled physical C-stick.
 /// Preserve physical attack edges; a target change does not invent a press.
+#[derive(Default)]
 pub struct TiltSideAliases {
     previous: Option<u32>,
-}
-impl Default for TiltSideAliases {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 impl TiltSideAliases {
     pub const fn new() -> Self {
@@ -325,6 +329,7 @@ impl Posture {
         }
         Some([toward * if vertical { 0.2 } else { stick[0].abs() }, stick[1]])
     }
+    #[expect(clippy::too_many_arguments, reason = "preserve the public posture API used by host tests and adapters")]
     pub fn sample_configured(
         &mut self,
         enabled: bool,
@@ -337,15 +342,24 @@ impl Posture {
         target: Option<f32>,
         context: ManualContext,
     ) -> ControllerOutput {
-        if enabled && turn {
-            if let Some(tilt) = Self::configured_tilt(settings, buttons, stick, right, target, context) {
-                return ControllerOutput { stick: Some(tilt.left), ..ControllerOutput::default() };
-            }
-        }
-        if enabled && crouch {
-            Self::idle_crouch(buttons, stick, right, context)
+        let tilt = if enabled && turn {
+            Self::configured_tilt(settings, buttons, stick, right, target, context).map(|tilt| tilt.left)
         } else {
-            ControllerOutput::default()
+            None
+        };
+        Self::tilt_or_crouch(tilt, enabled && crouch, buttons, stick, right, context)
+    }
+
+    fn tilt_or_crouch(
+        tilt: Option<[f32; 2]>, crouch: bool, buttons: u32,
+        left: [f32; 2], right: [f32; 2], context: ManualContext,
+    ) -> ControllerOutput {
+        if tilt.is_some() {
+            ControllerOutput { stick: tilt, ..ControllerOutput::NONE }
+        } else if crouch {
+            Self::idle_crouch(buttons, left, right, context)
+        } else {
+            ControllerOutput::NONE
         }
     }
     /// Read the real pre-map C-stick axes too: digital aliases may not exist
@@ -360,6 +374,7 @@ impl Posture {
     pub fn down_tilt_intent(buttons: u32, left: [f32; 2], right: [f32; 2]) -> bool {
         left[1] < -0.5 || Self::down_c_stick(buttons, right)
     }
+    #[expect(clippy::too_many_arguments, reason = "preserve the public posture API used by host tests and adapters")]
     pub fn sample(
         &mut self,
         enabled: bool,
@@ -372,7 +387,8 @@ impl Posture {
     ) -> ControllerOutput {
         self.sample_controls(enabled, crouch, turn, buttons, stick, [0.0; 2], target, context)
     }
-    /// Samples the controls.
+    /// Down-tilt C-stick correction only; physical A is left untouched.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public posture API used by host tests and adapters")]
     pub fn sample_controls(
         &mut self,
         enabled: bool,
@@ -384,20 +400,13 @@ impl Posture {
         target: Option<f32>,
         context: ManualContext,
     ) -> ControllerOutput {
-        if !enabled {
-            return ControllerOutput::default();
-        }
-        if turn && Self::needs_target(context.status, context.situation, context.stopped) {
+        let tilt = if enabled && turn && Self::needs_target(context.status, context.situation, context.stopped) {
             let settings = TiltSettings { down: true, ..TiltSettings::default() };
-            if let Some((left, _)) = Self::configured_c_stick(settings, buttons, stick, right, target, context) {
-                return ControllerOutput { stick: Some(left), ..ControllerOutput::default() };
-            }
-        }
-        if crouch {
-            Self::idle_crouch(buttons, stick, right, context)
+            Self::configured_c_stick(settings, buttons, stick, right, target, context).map(|(left, _)| left)
         } else {
-            ControllerOutput::default()
-        }
+            None
+        };
+        Self::tilt_or_crouch(tilt, enabled && crouch, buttons, stick, right, context)
     }
 
     pub fn idle_crouch(buttons: u32, stick: [f32; 2], right: [f32; 2], context: ManualContext) -> ControllerOutput {

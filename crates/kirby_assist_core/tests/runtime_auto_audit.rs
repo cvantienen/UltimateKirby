@@ -1,12 +1,12 @@
 //! Live-mode regressions: stalled delivery, event identity and physical handback.
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
+use kirby_assist_core::assistance::defense_response::Response;
+use kirby_assist_core::assistance::reaction_rules::{Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::{
     GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
 };
-use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
+use kirby_assist_core::assistance::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
-use kirby_assist_core::shared::controller::action_owner::{Owner, automatic_escape_request};
+use kirby_assist_core::assistance::controller::action_owner::{Owner, automatic_escape_request};
 use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_B, MAPPER_ZL, MAPPER_ZR, automatic_escape};
 use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 #[test]
@@ -57,7 +57,7 @@ fn native_survival_production_paths_remain_available_during_counter_hold() {
     }
     assert!(!safety.contains("counter_held"));
 
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent};
     let mut ownership = ActionOwnership::new();
     ownership.set_counter_hold(true);
     let counter = Intent {

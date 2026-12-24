@@ -47,14 +47,14 @@ fn theme_foreground_colors_remain_readable_on_their_surfaces() {
         let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
         0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
     }
-    for theme in 0..THEMES.len() {
+    for (theme, name) in THEMES.iter().enumerate() {
         let scheme = Appearance { theme: theme as u8, ..Default::default() }.scheme();
         for surface in [scheme.surface, scheme.row, scheme.selected] {
             let background = luminance(surface);
             for foreground in [scheme.text, scheme.muted, scheme.accent, scheme.value,
                 scheme.success, scheme.warning, scheme.error] {
                 let contrast = (luminance(foreground) + 0.05) / (background + 0.05);
-                assert!(contrast >= 4.5, "{} foreground contrast: {contrast}", THEMES[theme]);
+                assert!(contrast >= 4.5, "{name} foreground contrast: {contrast}");
             }
         }
     }
@@ -83,11 +83,10 @@ fn settings_navigation_adjustment_reset_and_save_never_start_actions() {
     m.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let tap = |m: &mut MenuSelection, b| {
         m.input(0, &p);
-        let consumed = m.input(
+        m.input(
             b | MENU_STICK_CLICK | crate::shared::native_input::MAPPER_L,
             &p,
-        );
-        consumed
+        )
     };
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.theme, 1);

@@ -12,7 +12,7 @@ use kirby_assist_core::{
             status,
         },
     },
-    policies::{auto_spacing, counter, ledge_trump::LedgeTrump},
+    assistance::{auto_spacing, counter, ledge_trump::LedgeTrump},
     shared::{
         native_input::{MAPPER_A, MAPPER_B},
         observations::gameplay::{GameplayContext, Opponent},
@@ -266,7 +266,7 @@ fn ledge_options_keep_both_inputs_in_order_across_missing_release_frames() {
     use kirby_assist_core::{
         config::settings::AssistSettings,
         fighters::fighter_profiles::presets::PresetSlot,
-        policies::ledge_trap::{LedgeTrap, LedgeVisits},
+        assistance::ledge_trap::{LedgeTrap, LedgeVisits},
         sequence_config::Catalog,
     };
     let seq = Catalog::parse("[kirby.neutral.replay]\nstart_delay=0\nactions=a:2,wait:1,b:1")
@@ -320,7 +320,7 @@ fn grounded_assists_yield_on_the_first_delayed_takeoff_observation() {
         manual_controls::{
             turbo_movement_allowed, DashPivotAssist, ManualContext, ManualJumpFence, TurboState,
         },
-        policies::posture::Posture,
+        assistance::posture::Posture,
         shared::timing::AnimationClock,
     };
     for link in links() {
@@ -390,7 +390,7 @@ fn grounded_assists_yield_on_the_first_delayed_takeoff_observation() {
 fn stalled_clatter_and_guard_tail_only_advance_on_observed_progress() {
     use kirby_assist_core::{
         live_input::{LiveSettings, RawAutoControls},
-        policies::autopilot_guard::{GuardClock, GuardHold, IncomingAssessment},
+        assistance::autopilot_guard::{GuardClock, GuardHold, IncomingAssessment},
         shared::timing::AnimationClock,
     };
     let settings = LiveSettings {
@@ -444,8 +444,8 @@ fn stalled_clatter_and_guard_tail_only_advance_on_observed_progress() {
 #[test]
 fn delayed_grabs_block_competing_specials_but_never_block_safety() {
     use kirby_assist_core::{
-        policies::grab_handoff::GrabHandoff,
-        shared::controller::action_owner::{ActionOwnership, Intent, Owner},
+        assistance::grab_handoff::GrabHandoff,
+        assistance::controller::action_owner::{ActionOwnership, Intent, Owner},
     };
     let intent = |owner| Intent {
         owner,
@@ -493,7 +493,7 @@ fn delayed_grabs_block_competing_specials_but_never_block_safety() {
 
 #[test]
 fn safety_preempts_every_owner_at_first_observation_and_releases_cleanly() {
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner::*};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner::*};
     let intent = |owner| Intent {
         owner,
         present: true,

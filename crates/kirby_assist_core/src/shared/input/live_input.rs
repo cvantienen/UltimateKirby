@@ -1,7 +1,7 @@
 //! Controller reports, mapper hooks and live stick-mash state.
 //! HID masks here are hardware button names, separate from native mapper bits.
 //! This module only produces requests; the live adapter applies them.
-//! Collision-timed shield requests belong to `shared::survival::tech_input`.
+//! Collision-timed shield requests belong to `assistance::survival::tech_input`.
 pub use crate::config::universal::{LiveConfig, LiveSettings};
 
 // These bit positions name Nintendo HID buttons, not Smash's mapper bitfield.
@@ -79,26 +79,22 @@ impl RawAutoControls {
     }
 }
 
-/// Returns the unique aligned instruction-pattern match, or no supported hook.
-/// This deliberately rejects ambiguous matches instead of choosing an address.
-// Scan in 4-byte steps because AArch64 instructions are 4-byte aligned. Returning
-// None on two matches is deliberate: choosing an arbitrary match could hook a
-// different function and corrupt game memory. Never add a guessed fallback.
-///
-pub fn unique_instruction_offset(text: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > text.len() {
+const AARCH64_INSTRUCTION_BYTES: usize = 4;
+
+/// Reject ambiguous matches rather than choosing an arbitrary aligned address.
+fn unique_aligned_offset(text: &[u8], width: usize, matches: impl Fn(&[u8]) -> bool) -> Option<usize> {
+    if width == 0 {
         return None;
     }
-    let mut found = None;
-    for offset in (0..=text.len() - needle.len()).step_by(4) {
-        if &text[offset..offset + needle.len()] == needle {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(offset);
-        }
-    }
-    found
+    let mut offsets = (0..=text.len().checked_sub(width)?)
+        .step_by(AARCH64_INSTRUCTION_BYTES)
+        .filter(|&offset| matches(&text[offset..offset + width]));
+    let first = offsets.next()?;
+    offsets.next().is_none().then_some(first)
+}
+
+pub fn unique_instruction_offset(text: &[u8], needle: &[u8]) -> Option<usize> {
+    unique_aligned_offset(text, needle.len(), |entry| entry == needle)
 }
 
 pub mod mapper_hook {
@@ -110,7 +106,7 @@ pub mod mapper_hook {
         0x7b, 0x07, 0xa9, 0xfd, 0xc3, 0x01, 0x91, 0x3f, 0x04, 0x00, 0x31, 0xe0, 0x77, 0x00, 0x54,
     ];
 
-    const AARCH64_INSTRUCTION_BYTES: usize = 4;
+    use super::AARCH64_INSTRUCTION_BYTES;
     const AARCH64_INSTRUCTION_WORD_BITS: u32 = 32;
     const PATCHED_ENTRY_PREFIX_BYTES: usize = 5 * AARCH64_INSTRUCTION_BYTES;
     const ENTRY_INSTRUCTION_0_OFFSET_BYTES: usize = 0;
@@ -132,16 +128,11 @@ pub mod mapper_hook {
     /// The original bytes after the replaced region must still match. Reject two
     /// candidates even if one is unpatched: silently choosing one is unsafe.
     pub fn mapper_offset(text: &[u8]) -> Option<usize> {
-        if text.len() < MAPPING_NEEDLE.len() {
-            return None;
-        }
-        let mut found = None;
-        for offset in (0..=text.len() - MAPPING_NEEDLE.len()).step_by(AARCH64_INSTRUCTION_BYTES) {
-            let entry = &text[offset..offset + MAPPING_NEEDLE.len()];
+        super::unique_aligned_offset(text, MAPPING_NEEDLE.len(), |entry| {
             // Skyline overwrites at most five instructions. Filter by the intact
             // suffix first, then validate the exact layout and remaining prologue.
             if entry[PATCHED_ENTRY_PREFIX_BYTES..] != MAPPING_NEEDLE[PATCHED_ENTRY_PREFIX_BYTES..] {
-                continue;
+                return false;
             }
             let original = entry == MAPPING_NEEDLE;
             let branch = instruction(entry, ENTRY_INSTRUCTION_0_OFFSET_BYTES) & BRANCH_OPCODE_MASK
@@ -164,14 +155,8 @@ pub mod mapper_hook {
                     | ((instruction(entry, ENTRY_INSTRUCTION_4_OFFSET_BYTES) as u64)
                         << AARCH64_INSTRUCTION_WORD_BITS)
                     != 0;
-            if original || branch || absolute || aligned_absolute {
-                if found.is_some() {
-                    return None;
-                }
-                found = Some(offset);
-            }
-        }
-        found
+            original || branch || absolute || aligned_absolute
+        })
     }
 
     #[cfg(test)]

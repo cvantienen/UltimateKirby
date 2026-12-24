@@ -226,7 +226,7 @@ fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() 
     input(
         &mut m,
         p,
-        MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
+        MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN,
         false,
     );
     let pointer = snapshot.values[0].line.as_ptr();

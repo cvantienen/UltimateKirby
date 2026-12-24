@@ -2,11 +2,11 @@ mod support;
 
 use kirby_assist_core::shared::observations::battle_objects::{FightersInGame, append_fighter, insert_nearest};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::shared::observations::observation::RosterSnapshot;
-use kirby_assist_core::policies::reaction_rules::{
+use kirby_assist_core::assistance::reaction_rules::{
     AutomaticObservationScope, automatic_target_available, automatic_up_b_status,
 };
 use kirby_assist_core::sequence_config::Catalog;
@@ -130,7 +130,7 @@ fn shield_break_sleep_bind_bury_freeze_and_special_captures_abort_without_resumi
 }
 #[test]
 fn stunned_opponents_remain_punishable_but_capture_and_scene_actors_are_not() {
-    use kirby_assist_core::policies::out_of_shield::automatic_grab_target_status_with_shield as grab;
+    use kirby_assist_core::assistance::out_of_shield::automatic_grab_target_status_with_shield as grab;
     for status in [
         kirby_assist_core::fighters::native_states::status::SHIELD_BREAK_FLY,
         kirby_assist_core::fighters::native_states::status::SHIELD_BREAK_FALL,
@@ -445,7 +445,7 @@ fn shared_climber_entry_never_invents_attacker_direction_from_iteration_order() 
 
 #[test]
 fn final_phases_and_inactive_forms_cannot_masquerade_as_ordinary_grab_targets() {
-    use kirby_assist_core::policies::reaction_rules::automatic_fighter_target_available;
+    use kirby_assist_core::assistance::reaction_rules::automatic_fighter_target_available;
     for (kind, status) in [
         (
             kirby_assist_core::fighters::fighter_kinds::BOWSER,
@@ -509,7 +509,7 @@ fn final_phases_and_inactive_forms_cannot_masquerade_as_ordinary_grab_targets() 
 #[test]
 fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::shared::observations::gameplay::{MotionTiming, ObservedOpponent as Target};
-    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::assistance::reaction_rules::Engine;
     let sequence = Catalog::parse(
         "[bowser.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n",
     )

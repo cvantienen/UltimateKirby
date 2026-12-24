@@ -208,7 +208,7 @@ unsafe fn observe_tech_state(
     config: &Config,
     tuning: kirby_assist_core::config::fighter::Tuning,
     auto_tech_enabled: bool,
-    floor_history: &mut kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
+    floor_history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechObservation {
     // Hitstop freezes native action progress. It differs from cancellation:
     // keep remembered cooldowns/plans while withholding new mash/tech requests.

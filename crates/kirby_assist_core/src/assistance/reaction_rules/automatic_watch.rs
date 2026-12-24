@@ -102,7 +102,7 @@ pub fn simple_readiness(
         let inside = (target.position[0] - context.position[0]).abs() <= start.distance
             && (target.position[1] - context.position[1]).abs() <= start.height;
         if !inside && !target.actionable_in.is_some_and(|time| {
-            crate::policies::auto_spacing::proximity_entry(
+            crate::assistance::auto_spacing::proximity_entry(
                 context, target.opponent(target.situation, Some(time)), time, reach,
             ).is_some()
         }) {
@@ -110,7 +110,7 @@ pub fn simple_readiness(
         }
         result[event] = if start.up_special {
             context.can_act || context.situation == situation::AIR
-        } else if crate::policies::out_of_shield::ground_grab_state(context.status) {
+        } else if crate::assistance::out_of_shield::ground_grab_state(context.status) {
             *shield.get_or_insert_with(&mut shield_ready)
         } else {
             true
@@ -121,6 +121,7 @@ pub fn simple_readiness(
 
 /// No engine is created for an unconfigured fighter/event group. Existing
 /// engines are borrowed in place instead of taken and rebuilt every poll.
+#[expect(clippy::too_many_arguments, reason = "preserve the public automatic watch API used by host tests and adapters")]
 pub fn sample_optional_simple(
     engine: &mut Option<Box<Engine>>,
     allowed: bool,
@@ -242,6 +243,7 @@ impl Engine {
     }
 
     /// Samples a simple reaction using the supplied native readiness snapshot.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public automatic watch API used by host tests and adapters")]
     pub fn sample_simple_ready(
         &mut self,
         allowed: bool,
@@ -323,7 +325,7 @@ impl Engine {
     fn simple_rejection(kind: i32, context: GameplayContext, t: &Target, sequence: &Sequence, start: SimpleStart) -> Option<Feedback> {
         use native_states::transition_terms::*;
         let enemy = t.opponent(t.situation, t.actionable_in);
-        let contact = crate::policies::opening::Contact::reaction_recipe(
+        let contact = crate::assistance::opening::Contact::reaction_recipe(
             sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), context, enemy,
         );
         // A frozen pose can still have a known recovery window. Do not

@@ -259,7 +259,7 @@ pub fn in_retreat_range(config: Config, context: GameplayContext, enemy: Opponen
 }
 
 fn open_neutral(enemy: Opponent) -> bool {
-    (crate::policies::reaction_rules::automatic_start_status(enemy.status)
+    (crate::assistance::reaction_rules::automatic_start_status(enemy.status)
         || native_states::jump_or_fall(enemy.status))
         && enemy.vulnerable && enemy.vulnerable_in == Some(0.)
         && enemy.attack_active == Some(false) && enemy.actionable_in == Some(0.)
@@ -455,7 +455,7 @@ fn attack_contact(
     enemy: Opponent,
     direction: [f32; 2],
 ) -> Option<AttackContact> {
-    use crate::policies::opening::Contact;
+    use crate::assistance::opening::Contact;
     use crate::shared::observations::gameplay::{ContactConfidence, ContactEstimate};
     if !ready(context, direction) || config.engagement_range <= 0.
         || !context.input_delay.is_finite() || context.input_delay < 0.
@@ -587,7 +587,7 @@ fn valid_context(config: Config, context: GameplayContext) -> bool {
 }
 
 fn valid_target(e: &Opponent) -> bool {
-    crate::policies::reaction_rules::automatic_target_available(e.status)
+    crate::assistance::reaction_rules::automatic_target_available(e.status)
         && matches!(e.situation, situation::GROUND | situation::AIR)
         && e.position.iter().chain(e.velocity.iter()).all(|v| v.is_finite())
         && e.motion.is_none_or(|motion| {

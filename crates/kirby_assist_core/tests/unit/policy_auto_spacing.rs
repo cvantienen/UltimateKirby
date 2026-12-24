@@ -107,7 +107,7 @@ fn manual_suspension_retains_only_delivered_release_work() {
 #[test]
 fn held_runtime_neutral_and_walk_packets_replace_manual_actions() {
     use crate::manual_controls::ManualOverlay;
-    use crate::shared::controller::action_owner::Owner;
+    use crate::assistance::controller::action_owner::Owner;
     use crate::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_X,
         MAPPER_LEFT_STICK_RIGHT, MAPPER_RIGHT_STICK_UP};
     let mut runtime = Runtime::new();
@@ -117,7 +117,7 @@ fn held_runtime_neutral_and_walk_packets_replace_manual_actions() {
         runtime.evaluate(tick, config(), c, target);
         let mut selected = runtime.output().controller;
         assert_eq!(selected.stick, Some(stick));
-        selected.owned |= crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+        selected.owned |= crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
         let physical = MAPPER_A | MAPPER_B | MAPPER_R | MAPPER_X
             | MAPPER_LEFT_STICK_RIGHT | MAPPER_RIGHT_STICK_UP;
         let report = ManualOverlay::default().apply_for_owner(
@@ -258,7 +258,7 @@ fn known_recovery_window_can_be_punished_without_approaching() {
 #[test]
 fn retreat_uses_the_native_walk_axis_without_a_dash_flick() {
     use crate::manual_controls::ManualOverlay;
-    use crate::shared::controller::action_owner::Owner;
+    use crate::assistance::controller::action_owner::Owner;
     use crate::shared::native_input::{sequence_flick_consumption, MAPPER_LEFT_STICK_HORIZONTAL};
     for side in [-1., 1.] {
         let c = GameplayContext { walk_stick: Some(0.7), safe_ground: [true; 2], ..context() };

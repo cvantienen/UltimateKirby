@@ -521,7 +521,7 @@ fn native_safe_contact_can_deliver_during_a_frozen_or_unavailable_animation_cloc
 
 #[test]
 fn tech_preparation_and_delivery_mask_guard_aliases_without_erasing_jump_attack_or_di() {
-    use crate::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+    use crate::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
     use crate::manual_controls::{ManualOverlay, TurboOutput};
     use crate::shared::native_input::*;
     let mut t = TechInput::default();

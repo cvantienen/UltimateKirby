@@ -270,7 +270,7 @@ pub fn spacing_reach(kind: i32, status: i32, facing_us: bool) -> f32 {
     let poke = POKE_REACH.get(kind as usize)
         .map(|slot| f32::from_bits(slot.load(Ordering::Relaxed)))
         .filter(|v| *v > 0.)
-        .unwrap_or(crate::policies::auto_spacing::Config::BASE.engagement_range);
+        .unwrap_or(crate::assistance::auto_spacing::Config::BASE.engagement_range);
     let grab_status = if GRAB_STATUSES.contains(&status) { status } else { CATCH };
     let grab = ordinary_grab(kind, grab_status).and_then(|data| data.reach);
     if facing_us || grab_status != CATCH {

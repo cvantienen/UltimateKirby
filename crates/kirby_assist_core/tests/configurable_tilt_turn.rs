@@ -2,9 +2,9 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP, Tuning};
 use kirby_assist_core::fighters::native_states::{situation, status};
 use kirby_assist_core::manual_controls::ManualContext;
-use kirby_assist_core::policies::posture::{Posture, TiltSettings, TiltSideAliases, TiltTurn};
+use kirby_assist_core::assistance::posture::{Posture, TiltSettings, TiltSideAliases, TiltTurn};
 use kirby_assist_core::sequence_config::{Catalog, persist};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::native_input::{
     ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_RIGHT_STICK_LEFT, MAPPER_RIGHT_STICK_RIGHT,
 };
@@ -70,7 +70,7 @@ fn vertical_c_stick_tilts_stay_vertical_and_clear_side_aliases() {
                     assert_eq!(trace.pressed, vertical);
                     assert_eq!(trace.previous, vertical);
                     assert_eq!(trace.released, 0);
-                    let out = Posture::default().sample_configured(
+                    let out = Posture.sample_configured(
                         true,
                         false,
                         true,
@@ -111,7 +111,7 @@ fn stick_plus_a_keeps_native_tilts_and_smash_flicks() {
             pressed: buttons,
             ..Default::default()
         };
-        let out = Posture::default().sample_configured(
+        let out = Posture.sample_configured(
             true,
             false,
             true,
@@ -261,7 +261,7 @@ fn selected_c_stick_tilts_aim_without_creating_attack_buttons() {
                 [-facing, 0.0],
             ),
         ] {
-            let mut posture = Posture::default();
+            let mut posture = Posture;
             let out = posture.sample_configured(
                 true,
                 false,
@@ -477,7 +477,7 @@ fn side_aliases_keep_physical_press_and_release_without_extra_attack_edges() {
 
 #[test]
 fn down_setting_converts_to_c_stick_and_can_be_disabled() {
-    let mut posture = Posture::default();
+    let mut posture = Posture;
     let down = TiltSettings {
         down: true,
         ..Default::default()
@@ -590,8 +590,10 @@ fn held_tilt_only_attacks_once_and_stale_or_interrupted_turns_never_fire() {
 fn lucina_and_kirby_down_tilt_aim_before_startup_in_both_directions() {
     use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
     use kirby_assist_core::live_input::LiveConfig;
-    let mut config = LiveConfig::default();
-    config.auto_turn_tilts_c_stick_tilt_mapping = true;
+    let config = LiveConfig {
+        auto_turn_tilts_c_stick_tilt_mapping: true,
+        ..Default::default()
+    };
     for kind in [KIRBY, LUCINA] {
         let mut tuning = Tuning::default();
         tuning.set("tilt_turn_down", "true").unwrap();

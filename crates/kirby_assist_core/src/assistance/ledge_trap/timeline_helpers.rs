@@ -194,7 +194,7 @@ pub(super) fn shield_input_status(ctx: GameplayContext) -> i32 {
     if ctx.stopped {
         ctx.status
     } else {
-        crate::policies::out_of_shield::shield_action_status(ctx.status, ctx.shield_stun_frames)
+        crate::assistance::out_of_shield::shield_action_status(ctx.status, ctx.shield_stun_frames)
     }
 }
 
@@ -216,7 +216,7 @@ pub(super) fn shield_handoff_needed(action: Action, status: i32, ground: i32) ->
     if matches!(status, GUARD_OFF | GUARD_DAMAGE) {
         return true;
     }
-    !crate::policies::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
+    !crate::assistance::out_of_shield::is_direct_shield_cancel(buttons, stick, cstick)
 }
 pub(super) fn cstick_buttons(stick: [f32; 2]) -> u32 {
     (if stick[0] > 0. {

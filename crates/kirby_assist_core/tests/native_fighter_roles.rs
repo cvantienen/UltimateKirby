@@ -1,6 +1,9 @@
 //! Execute production roster/ownership adapters with native objects replaced by
 //! stable host allocations. No hooks, game calls, networking or Switch build.
 #![allow(dead_code)]
+#[path = "support/stable_objects.rs"]
+mod stable_objects;
+use stable_objects::StableObjects;
 use std::{cell::RefCell, ptr};
 #[repr(C)]
 struct Object {
@@ -17,7 +20,7 @@ struct Actor {
 }
 struct World {
     actors: Vec<Actor>,
-    entries: Vec<Box<Object>>,
+    entries: StableObjects<Object>,
     current: Vec<u64>,
     cpu: Vec<bool>,
 }
@@ -57,7 +60,7 @@ mod game {
     pub(super) use super::Object;
     use super::*;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
-        !object.is_null() && (object as usize) % std::mem::align_of::<usize>() == 0
+        !object.is_null() && (object as usize).is_multiple_of(std::mem::align_of::<usize>())
     }
     pub unsafe fn battle_object_id(object: *mut Object) -> u32 {
         (*object).id

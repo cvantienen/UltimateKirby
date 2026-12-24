@@ -555,18 +555,17 @@ fn nonoffensive_tape_does_not_require_known_contact() {
 #[test]
 fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
     for actions in ["input:a:0.4:0:1", "input:a:1:1:3", "opponent_input:a+b:1:0:4", "cstick"] {
-        for trigger in ["auto_roll:20:12"] {
-            let mut seq = sequence(trigger, if actions == "cstick" { "a:1" } else { actions });
-            if actions == "cstick" {
-                seq.actions[0] = Action::CStick { stick: [1., 1.], frames: 1 };
-            }
-            let rules = resolved(seq);
-            let mut engine = Engine::default();
-            let out = sample(&mut engine, &rules, context(0.), target(0., 5.));
-            assert_eq!(out.owned, 0, "{trigger}: {actions}");
-            assert!(!engine.committed());
-            assert!(!engine.tracks[0].unwrap().used);
+        let trigger = "auto_roll:20:12";
+        let mut seq = sequence(trigger, if actions == "cstick" { "a:1" } else { actions });
+        if actions == "cstick" {
+            seq.actions[0] = Action::CStick { stick: [1., 1.], frames: 1 };
         }
+        let rules = resolved(seq);
+        let mut engine = Engine::default();
+        let out = sample(&mut engine, &rules, context(0.), target(0., 5.));
+        assert_eq!(out.owned, 0, "{trigger}: {actions}");
+        assert!(!engine.committed());
+        assert!(!engine.tracks[0].unwrap().used);
     }
 }
 
@@ -634,7 +633,7 @@ fn replay_frozen_roll_cannot_extrapolate_stale_travel() {
 #[test]
 fn timed_reaction_range_requires_air_kinetics_for_either_actor() {
     use crate::fighters::native_states::situation;
-    let contact = crate::policies::opening::Contact {
+    let contact = crate::assistance::opening::Contact {
         startup: Some(7.), ..Default::default()
     };
     let c = context(1.);
@@ -701,7 +700,7 @@ fn grounded_kirby_up_smash_checks_zelda_air_dodge_height_at_contact() {
         let kirby = GameplayContext { velocity: [own_vx, 0.], ..context(1.) };
         let out = Engine::default().sample_simple_ready(true, &rules,
             AssistSettings { fighter_kind: KIRBY, ..settings() }, kirby, targets, None, [true; 3]);
-        let estimate = crate::policies::opening::Contact::reaction_recipe(
+        let estimate = crate::assistance::opening::Contact::reaction_recipe(
             &sequence, KIRBY, None, kirby, enemy.opponent(enemy.situation, enemy.actionable_in));
         assert_eq!(out.owned != 0, hit, "update {tick}, timing {:?}", estimate.contact_times(0., 0., false));
     }

@@ -67,7 +67,7 @@ pub struct LiveConfig {
     /// Explicit confirmation that the physical C-stick is mapped to Tilt Attack.
     pub auto_turn_tilts_c_stick_tilt_mapping: bool,
     pub auto_sdi: bool,
-    pub auto_di: crate::shared::survival::auto_di::Settings,
+    pub auto_di: crate::assistance::survival::auto_di::Settings,
     pub auto_spot_dodge: bool,
     pub controls: LiveSettings,
     pub control_layout: crate::shared::native_input::ControlLayout,
@@ -92,7 +92,7 @@ impl Default for LiveConfig {
             sequence_input_delay_frames: 0,
             auto_turn_tilts_c_stick_tilt_mapping: true,
             auto_sdi: false,
-            auto_di: crate::shared::survival::auto_di::Settings { enabled: false, ..Default::default() },
+            auto_di: crate::assistance::survival::auto_di::Settings { enabled: false, ..Default::default() },
             auto_spot_dodge: true,
             controls: LiveSettings::default(),
             control_layout: crate::shared::native_input::ControlLayout::Default,
@@ -125,8 +125,8 @@ impl<'a> Setting<'a> {
             .ok_or_else(|| self.invalid())
     }
 
-    fn di_mode(&self) -> Result<crate::shared::survival::auto_di::Mode, String> {
-        use crate::shared::survival::auto_di::Mode;
+    fn di_mode(&self) -> Result<crate::assistance::survival::auto_di::Mode, String> {
+        use crate::assistance::survival::auto_di::Mode;
         match self.text()? {
             "adaptive" => Ok(Mode::Adaptive),
             "survival" => Ok(Mode::Survival),

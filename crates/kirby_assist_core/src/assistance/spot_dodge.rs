@@ -2,9 +2,9 @@
 use crate::shared::observations::projectile_geometry;
 use crate::config::fighter as fighter_tuning;
 use crate::fighters::native_states::{self as states, situation};
-use crate::policies::move_input::{self, DeliveryBudget};
-use crate::policies::defense_response::Response;
-use crate::policies::reaction_rules::{automatic_target_available, forget_ended, retain_missing, Track, Tracks};
+use crate::assistance::move_input::{self, DeliveryBudget};
+use crate::assistance::defense_response::Response;
+use crate::assistance::reaction_rules::{automatic_target_available, forget_ended, retain_missing, Track, Tracks};
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::{self, ControllerOutput};
 use crate::shared::timing::{self, motion_elapsed};
@@ -50,7 +50,7 @@ pub struct Context {
 }
 /// A Down + Guard report queued during jumpsquat can become an air dodge.
 pub fn ground_status(status: i32) -> bool {
-    status != states::status::JUMP_SQUAT && crate::policies::reaction_rules::automatic_start_status(status)
+    status != states::status::JUMP_SQUAT && crate::assistance::reaction_rules::automatic_start_status(status)
 }
 
 pub fn observation_status(status: i32, following: bool) -> bool {
@@ -64,7 +64,7 @@ pub fn native_ready(status: i32, escape: bool) -> bool {
 
 /// Outside hitstop only a held shield can use a stationary animation.
 fn stationary_guard(context: Context) -> bool {
-    crate::policies::out_of_shield::ground_grab_state(context.status) && context.rate == 0.0
+    crate::assistance::out_of_shield::ground_grab_state(context.status) && context.rate == 0.0
 }
 fn valid_ground_context(context: Context) -> bool {
     context.situation == situation::GROUND
@@ -79,7 +79,7 @@ fn valid_ground_context(context: Context) -> bool {
 fn dodge_output(delivered: bool) -> ControllerOutput {
     let mut output =
         if delivered { move_input::output([0.; 2], 0) } else { move_input::output([0.0, -1.0], MAPPER_ZR) };
-    output.owned = crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+    output.owned = crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
     output
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -334,7 +334,7 @@ fn capsule_contact(
 }
 
 /// Owns the defensive dodge and configured punish proposal without merging their lifecycles.
-pub type Runtime = crate::policies::OptionalRuntime<SpotDodge>;
+pub type Runtime = crate::assistance::OptionalRuntime<SpotDodge>;
 
 impl Runtime {
     pub fn evaluate_punish(&mut self, sample: impl FnOnce(&mut SpotDodge) -> ControllerOutput) {
@@ -530,7 +530,7 @@ impl SpotDodge {
         follow: Option<gameplay::Opponent>,
     ) -> ControllerOutput {
         let Some(sequence) = sequence.filter(|_| allowed && context.gameplay
-            && !crate::policies::ledge_trap::sequence_interrupted(context.status)) else {
+            && !crate::assistance::ledge_trap::sequence_interrupted(context.status)) else {
             self.suspend_response();
             return self.response.sample(false, settings, context, follow);
         };
@@ -559,7 +559,7 @@ impl SpotDodge {
         if !context.can_act {
             return ControllerOutput::default();
         }
-        let contact = crate::policies::opening::Contact::reaction_recipe(
+        let contact = crate::assistance::opening::Contact::reaction_recipe(
             sequence,
             settings.fighter_kind,
             crate::fighters::fighter_data::standing_grab_startup(settings.fighter_kind),

@@ -1,6 +1,6 @@
 //! Shielded front-target grabs and immediate Up-B backup with independent receipts.
-use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
-use crate::policies::move_input::{DeliveryBudget, UpBReceipt};
+use crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
+use crate::assistance::move_input::{DeliveryBudget, UpBReceipt};
 use crate::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 use crate::shared::observations::gameplay::ObservedOpponent as Target;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
@@ -81,7 +81,7 @@ fn valid_motion_frame(opponent: Opponent) -> bool {
 
 pub(super) fn timing_feasible(opponent: Opponent, startup: Option<f32>) -> bool {
     valid_motion_frame(opponent)
-        && startup.is_some_and(|frames| crate::policies::opening::known_opening(opponent, frames))
+        && startup.is_some_and(|frames| crate::assistance::opening::known_opening(opponent, frames))
 }
 
 fn response_timing(context: GameplayContext, opponent: Opponent, frames: f32) -> bool {
@@ -180,7 +180,7 @@ impl Grab {
             || !shield_ready(shield, context)
             || !shield.can_grab
             || self.target.is_some() && (self.delivery_polls.reached(4)
-                || crate::policies::ledge_trap::sequence_interrupted(shield.status))
+                || crate::assistance::ledge_trap::sequence_interrupted(shield.status))
         {
             return self.cancel();
         }
@@ -206,7 +206,7 @@ impl Grab {
         context: GameplayContext,
         follow: Option<Opponent>,
     ) {
-        if !shield.grounded || !crate::policies::defense_response::can_wait_for_grab(context, shield.status) {
+        if !shield.grounded || !crate::assistance::defense_response::can_wait_for_grab(context, shield.status) {
             self.cancel();
             return;
         }
@@ -253,10 +253,7 @@ impl ShieldUpB {
     }
     pub fn acknowledge(&mut self, tick: i64, target: u32, delivered: bool) {
         if self.target == Some(target) {
-            self.attempts.record_poll(tick);
-            if delivered {
-                self.receipt.mapped(tick);
-            }
+            self.receipt.acknowledge(&mut self.attempts, tick, delivered);
         }
     }
     pub fn receipt_pending(&self) -> bool {
@@ -273,6 +270,7 @@ impl ShieldUpB {
             self.receipt.tick(tick);
         }
     }
+    #[expect(clippy::too_many_arguments, reason = "preserve the shield policy signature used by host fixtures")]
     pub fn sample(
         &mut self,
         allowed: bool,
@@ -288,7 +286,7 @@ impl ShieldUpB {
         let pending = self.receipt_pending();
         let can_continue = if pending {
             !self.receipt.expired()
-                && crate::policies::reaction_rules::automatic_up_b_receipt_status(
+                && crate::assistance::reaction_rules::automatic_up_b_receipt_status(
                     shield.status,
                     context.situation,
                     false,
@@ -305,7 +303,7 @@ impl ShieldUpB {
         };
         let enemy = if pending {
             super::locked_enemy(self.target, follow, &targets).filter(|opponent| {
-                crate::policies::move_input::finite_positions(opponent.position, shield.position)
+                crate::assistance::move_input::finite_positions(opponent.position, shield.position)
             })
         } else {
             super::ranked_enemy(self.target, &targets, follow, score)

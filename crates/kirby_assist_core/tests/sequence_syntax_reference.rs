@@ -1,6 +1,6 @@
 //! Keep the copy/paste sheet tied to the real parser, not handwritten mocks.
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::reaction_rules::Trigger;
+use kirby_assist_core::assistance::reaction_rules::Trigger;
 use kirby_assist_core::sequence_config::Catalog;
 
 const SHEET: &str = include_str!("../../../docs/SEQUENCE_SYNTAX_CHEATSHEET.md");
@@ -8,12 +8,12 @@ const SETTINGS: &str = include_str!("../../../docs/SETTINGS_REFERENCE.md");
 
 fn validate_toml(text: &str) {
     if text.trim_start().starts_with("[template.") {
-        kirby_assist_core::central_config::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        kirby_assist_core::config::document::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
         return;
     }
     if text.trim_start().starts_with("[settings]") || text.trim_start().starts_with("[menu]") {
-        kirby_assist_core::central_config::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
-        kirby_assist_core::central_config::appearance(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        kirby_assist_core::config::document::parse(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
+        kirby_assist_core::config::document::appearance(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
         return;
     }
     let parsed = Catalog::parse_toml(text).unwrap_or_else(|e| panic!("{e}\nExample:\n{text}"));
@@ -71,7 +71,7 @@ fn every_copyable_action_reaction_and_toml_example_validates() {
 
 #[test]
 fn actions_directions_buttons_and_conditions_from_the_parser_are_covered() {
-    let parser = include_str!("../src/sequence_config/actions.rs");
+    let parser = include_str!("../src/sequence_config/parser/actions.rs");
     let action_source = parser
         .split("fn parse_action(")
         .nth(1)

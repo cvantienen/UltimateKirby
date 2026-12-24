@@ -1,10 +1,10 @@
-use kirby_assist_core::shared::controller::action_owner::safety_output;
-use kirby_assist_core::shared::survival::auto_di::{
+use kirby_assist_core::assistance::controller::action_owner::safety_output;
+use kirby_assist_core::assistance::survival::auto_di::{
     AutoDi, BlastZone, Context, Settings, Trajectory, choose_trajectory, predicted_launch,
 };
-use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
-use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
-use kirby_assist_core::shared::survival::tech_prediction::{Body, first_contact_swept};
+use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput, TechOutput};
+use kirby_assist_core::assistance::survival::tech_prediction::{Body, first_contact_swept};
 fn bounds() -> BlastZone {
     BlastZone {
         left: -240.,
@@ -359,7 +359,7 @@ fn disabling_tech_releases_ownership_without_erasing_a_delivered_native_lockout(
 }
 #[test]
 fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility() {
-    let platform = |r: kirby_assist_core::shared::survival::tech_prediction::CollisionRay| {
+    let platform = |r: kirby_assist_core::assistance::survival::tech_prediction::CollisionRay| {
         if !r.passable || r.delta[1] >= 0. {
             return false;
         }
@@ -450,7 +450,7 @@ fn live_damage_sticks_abstain_and_reset_when_environment_is_missing_or_invalid()
 
 #[test]
 fn final_di_preserves_additive_releases_but_yields_to_owned_tech_preparation() {
-    use kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline;
+    use kirby_assist_core::assistance::controller::action_owner::safety_output_with_deadline;
     let di = Some([0.5, -0.5]);
     for urgent in [false, true] {
         for owns_guard in [false, true] {
@@ -480,7 +480,7 @@ fn final_di_preserves_additive_releases_but_yields_to_owned_tech_preparation() {
 
 #[test]
 fn replay_escape_di_falls_back_to_survival_near_the_side_boundary() {
-    use kirby_assist_core::shared::survival::auto_di::Mode;
+    use kirby_assist_core::assistance::survival::auto_di::Mode;
     let flight = trajectory([225., 0.]);
     let settings = Settings { enabled: true, mode: Mode::Escape, ..Default::default() };
     let hit = Context { outward: 1., ..context([0., 3.], 1) };

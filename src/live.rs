@@ -90,19 +90,19 @@ mod training;
 
 use config::load_config;
 use controller::{selected_controller, trace, ControllerRestore, MappedInputs};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use observations::{combat_targets, nearest_ledge_opponent};
 
 use state::{MapperPublication, State};
 use tech::assess_tech;
 
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
 
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trump::{nearest_floor_edge, LedgeTrump};
+use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
+use kirby_assist_core::assistance::ledge_trump::{nearest_floor_edge, LedgeTrump};
 use kirby_assist_core::live_input::{mapper_hook::mapper_offset, LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::{
     DashPivotAssist, ManualContext, ManualOverlay, TurboState, TURBO_TRIGGER,
@@ -110,7 +110,7 @@ use kirby_assist_core::manual_controls::{
 use kirby_assist_core::shared::native_input::{MAPPER_PLUS, MAPPER_ZR};
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
+use kirby_assist_core::assistance::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 use skyline::hooks::{getRegionAddress, Region};
 use std::{

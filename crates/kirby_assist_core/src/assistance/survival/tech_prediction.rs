@@ -12,7 +12,7 @@ use crate::fighters::native_states::{situation as situation_kind, status as stat
 /// Spend the existing ray budget in the last five damage-hitstop frames rather
 /// than waiting until the last two. Global stop/unknown timers remain excluded.
 pub fn late_damage_stop_prediction(remaining: u64, input_delay: f32) -> bool {
-    (0.0..=crate::shared::survival::tech_input::MAX_INPUT_DELAY_FRAMES).contains(&input_delay)
+    (0.0..=crate::assistance::survival::tech_input::MAX_INPUT_DELAY_FRAMES).contains(&input_delay)
         && remaining > 0
         && remaining as f32 <= input_delay + 5.0
 }
@@ -233,7 +233,14 @@ impl Body {
 pub fn tech_probes(x: f32, y: f32, vx: f32, vy: f32, horizon: f32) -> [Option<CollisionRay>; 9] {
     tech_probes_with_body(x, y, vx, vy, horizon, Body::default())
 }
-/// Gets tech probes with body if it is available.
+
+fn valid_sweep([x, y]: [f32; 2], [vx, vy]: [f32; 2], horizon: f32, body: Body) -> bool {
+    (1.0..=20.0).contains(&horizon)
+        && [x, y, vx, vy, vx * horizon, vy * horizon].iter().all(|v| v.is_finite())
+        && body.plausible()
+}
+
+/// Reserve three slots per surface, in floor, wall, ceiling order.
 pub fn tech_probes_with_body(
     x: f32,
     y: f32,
@@ -242,22 +249,14 @@ pub fn tech_probes_with_body(
     horizon: f32,
     body: Body,
 ) -> [Option<CollisionRay>; 9] {
-    // Reserve three floor, three wall, and three ceiling slots. Option::None
-    // means that direction is not approaching; callers use flatten() to skip it.
-    let mut probes = [None; 9];
-    if ![x, y, vx, vy, horizon, vx * horizon, vy * horizon].iter().all(|v| v.is_finite())
-        || !(1.0..=20.0).contains(&horizon)
-        || !body.plausible()
-    {
-        return probes;
+    if !valid_sweep([x, y], [vx, vy], horizon, body) {
+        return [None; 9];
     }
-    // Default side offsets and heights are generic body estimates; callers may
-    // supply per-fighter tuning. These values
-    // are not queried collision bounds; slopes/platform motion remain heuristic.
-    // velocity * horizon sweeps ahead rather than checking only the current point.
-    // enumerate() pairs each body offset with a slot index. Positive y is up:
-    // negative vy approaches a floor, positive vy approaches a ceiling. Faster
-    // motion makes a longer sweep, rather than waiting until Kirby touches it.
+    build_probes([x, y], [vx, vy], horizon, body)
+}
+
+fn build_probes([x, y]: [f32; 2], [vx, vy]: [f32; 2], horizon: f32, body: Body) -> [Option<CollisionRay>; 9] {
+    let mut probes = [None; 9];
     for (i, offset) in [-body.half_width, 0.0, body.half_width].into_iter().enumerate() {
         let surfaces = [
             (vy < -APPROACH_EPSILON, [x + offset, y + body.floor_origin], true),
@@ -351,7 +350,8 @@ pub fn first_contact_with_floor_acceleration(
 ) -> Option<f32> {
     first_contact_with_body(x, y, vx, vy, horizon, acceleration, Body::default(), collides)
 }
-/// Checks whether first contact with body.
+/// Find the earliest forecast contact using the supplied body offsets.
+#[expect(clippy::too_many_arguments, reason = "preserve the public body-probe adapter signature")]
 pub fn first_contact_with_body(
     x: f32,
     y: f32,
@@ -362,13 +362,11 @@ pub fn first_contact_with_body(
     body: Body,
     mut collides: impl FnMut(CollisionRay) -> bool,
 ) -> Option<f32> {
-    if !body.plausible() {
+    if !valid_sweep([x, y], [vx, vy], horizon, body) {
         return None;
     }
-    let full = tech_probes_with_body(x, y, vx, vy, horizon, body);
     let mut earliest: Option<f32> = None;
-    let curved_floor = [x, y, vx, vy, horizon, vx * horizon, vy * horizon].iter().all(|v| v.is_finite())
-        && (1.0..=5.0).contains(&horizon)
+    let curved_floor = horizon <= 5.0
         && vy + acceleration * horizon < -APPROACH_EPSILON
         && FLOOR_ACCELERATION.contains(&acceleration);
     if curved_floor {
@@ -377,7 +375,8 @@ pub fn first_contact_with_body(
             return earliest;
         }
     }
-    for (index, ray) in full.into_iter().enumerate() {
+    let probes = build_probes([x, y], [vx, vy], horizon, body);
+    for (index, ray) in probes.into_iter().enumerate() {
         if curved_floor && index < 3 {
             continue;
         }
@@ -474,6 +473,7 @@ impl NativeTechMotion {
 /// narrow platforms between its endpoints. Frame segments preserve the body
 /// offsets along the entire path. Native passive terms select eligible surfaces
 /// in floor/wall/ceiling order; a disabled surface cannot trigger a shield edge.
+#[expect(clippy::too_many_arguments, reason = "preserve the public per-surface sweep signature")]
 pub fn first_contact_swept(
     x: f32,
     y: f32,

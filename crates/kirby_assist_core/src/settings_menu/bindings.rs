@@ -151,14 +151,11 @@ impl MenuSelection {
         self.menu_preview_active = false;
         self.preview_slot = Some(slot);
         self.button_latch |= slot.button();
-        let index = self.runtime_choice_index(slot);
-        let hold = if self.menu_preview_disabled {
-            self.runtime_source(p, slot, index).is_some_and(|source| source.sequence().while_held)
-        } else {
-            self.editor.as_ref().and_then(|editor| editor.while_held((slot as usize, index)))
-                .unwrap_or_else(|| self.source(p, slot, index).is_some_and(|source| source.sequence().while_held))
-        };
-        if hold {
+        let index = self.choices[slot as usize];
+        let hold = self.editor.as_ref().filter(|_| self.uses_recipe_drafts())
+            .and_then(|editor| editor.while_held((slot as usize, index)))
+            .or_else(|| self.runtime_source(p, slot, index).map(|source| source.sequence().while_held));
+        if hold == Some(true) {
             self.held_binding = Some(slot);
         }
     }
@@ -181,10 +178,6 @@ impl MenuSelection {
         }
     }
 
-    /// `None` when the selected choice is unavailable, `Some(None)` for a recipe.
-    pub(super) fn selected_builtin(&self, p: &MenuPresets, slot: PresetSlot) -> Option<Option<Builtin>> {
-        self.runtime_source(p, slot, self.runtime_choice_index(slot)).map(|source| source.builtin())
-    }
     pub fn refresh_native_bindings(&mut self, p: &MenuPresets) {
         let stamp = (self.choices, self.recipe_revision, self.binding_safety_jump, self.uses_recipe_drafts());
         if self.binding_roles_stamp == Some(stamp) {
@@ -211,10 +204,9 @@ impl MenuSelection {
         }
         for slot in PresetSlot::BUTTONS {
             let button = slot.button();
-            let Some(kind) = self.selected_builtin(p, slot) else {
-                continue;
-            };
-            let sources = match kind {
+            let index = self.choices[slot as usize];
+            let Some(source) = self.runtime_source(p, slot, index) else { continue };
+            let sources = match source.builtin() {
                 Some(helper) if !helper.supported_by(self.y_fighter_kind) => continue,
                 Some(Builtin::Normal) => continue,
                 Some(Builtin::LedgeAssist) if self.held_ledge_disabled => continue,
@@ -228,11 +220,9 @@ impl MenuSelection {
                 None => {
                     // Validate only when roles change. An unfinished recipe
                     // must not claim its physical button or suspend assists.
-                    let Some(sequence) = self.runtime_recipe_snapshot(
-                        p, slot, self.runtime_choice_index(slot),
-                    ) else { continue };
+                    let Some(sequence) = self.runtime_recipe_snapshot(p, slot, index) else { continue };
                     if choices::is_blank(&sequence) || sequence.reaction.active()
-                        || crate::policies::reaction_rules::validate_response(sequence).is_err()
+                        || crate::assistance::reaction_rules::validate_response(sequence).is_err()
                     {
                         continue;
                     }

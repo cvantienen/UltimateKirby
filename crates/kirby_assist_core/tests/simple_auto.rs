@@ -3,7 +3,7 @@ mod support;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::{Candidate, Engine, Resolved};
+use kirby_assist_core::assistance::reaction_rules::{Candidate, Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -205,7 +205,7 @@ fn committed_response_ignores_new_events_and_does_not_queue_them() {
 }
 #[test]
 fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
-    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
+    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
     for distance in [22., 35.] {
         let mut a = OutOfShield::new();
         let native = Context {
@@ -270,7 +270,7 @@ fn duplicate_event_configs_are_rejected_instead_of_competing_by_priority() {
 }
 #[test]
 fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerable() {
-    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
+    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
     let mut a = OutOfShield::new();
     for (n, status, ready, expected) in [
         (0, kirby_assist_core::fighters::native_states::GUARD_DAMAGE, false, 0),
@@ -313,7 +313,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
 }
 #[test]
 fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
-    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
+    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
     let mut a = OutOfShield::new();
     for n in 0..8 {
         let native = Context {
@@ -370,13 +370,13 @@ fn committed_authored_response_keeps_its_target_through_ledge_wait() {
         [None; 8],
         Some(hanging),
     );
-    assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(out.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert!(engine.committed());
 }
 
 #[test]
 fn shield_grab_readiness_requires_native_catch_term_even_during_guard() {
-    use kirby_assist_core::policies::out_of_shield::automatic_grab_ready;
+    use kirby_assist_core::assistance::out_of_shield::automatic_grab_ready;
     assert!(!automatic_grab_ready(0x1c, |_| false));
     assert!(automatic_grab_ready(0x1c, |term| term
         == kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH));
@@ -449,7 +449,7 @@ fn unavailable_up_b_never_reserves_controls_or_queues_a_finished_enemy_roll() {
 
 #[test]
 fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch() {
-    use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
+    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
     let mut a = OutOfShield::new();
     for (n, status, expected) in [
         (0, kirby_assist_core::fighters::native_states::ESCAPE_F, 0),
@@ -490,7 +490,7 @@ fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch
         let out = a.sample_standing_grab(true, native, lc, targets, None, 22.);
         assert_eq!(out.requested, expected);
         if n == 1 {
-            assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+            assert_eq!(out.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
         }
         if n == 2 {
             assert_eq!(out.owned, 0);
@@ -548,7 +548,7 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
             c(0.)
         )
         .owned,
-        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
     );
     let generation = e.prepare_delivery(0).unwrap();
     e.acknowledge_delivery(generation, 0, true);
@@ -594,7 +594,7 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
             kirby_assist_core::fighters::native_states::ESCAPE_F,
             20., true, c(1.),
         ).owned,
-        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
     );
 }
 #[test]
@@ -625,7 +625,7 @@ fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
         ..c(5.)
     };
     let out = sample(&mut e, &r, 5., 0, 20., true, airborne);
-    assert_eq!(out.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(out.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(out.stick, Some([1., 0.]));
     assert!(e.committed());
     let gap = sample(
@@ -639,7 +639,7 @@ fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
     );
     assert_eq!(gap.requested, 0);
     assert_eq!(gap.stick, Some([0., 0.]));
-    assert_eq!(gap.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(gap.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert!(!e.committed());
     // A missed B-release boundary also aborts instead of retiming drift.
     let mut e = Engine::default();
@@ -674,13 +674,13 @@ fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
         },
     );
     assert!(!e.committed());
-    assert_eq!(resumed.owned, kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(resumed.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(resumed.requested, 0);
     assert_eq!(resumed.stick, Some([0., 0.]));
 }
 #[test]
 fn fully_owned_sequences_exclude_global_guard_jump_and_attack_requests() {
-    use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+    use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
     use kirby_assist_core::shared::native_input::selected_requests;
     assert_eq!(
         selected_requests(SEQUENCE_BUTTONS, MAPPER_B, MAPPER_ZR | MAPPER_X | MAPPER_A),

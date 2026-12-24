@@ -192,7 +192,7 @@ pub(super) fn recipe_properties(
     if sequence.ground_only {
         properties.push(("ground_only", PropertyValue::Bool(true)));
     }
-    if sequence.reaction != crate::policies::reaction_rules::Rule::default() {
+    if sequence.reaction != crate::assistance::reaction_rules::Rule::default() {
         properties.push(("reaction", PropertyValue::Text(sequence.reaction.token())));
     }
     Ok(properties)

@@ -1,11 +1,12 @@
 //! A missing fighter/event recipe is inert. Only ordinary grabs stay generic.
 mod support;
+use support::fighter_settings as settings;
 
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
-use kirby_assist_core::policies::reaction_rules::{AutomaticEvent, Engine, Resolved};
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::assistance::reaction_rules::{AutomaticEvent, Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -25,16 +26,10 @@ fn lc(c: Context) -> GameplayContext {
 fn target(status: i32, x: f32) -> [Option<Target>; 8] {
     support::single_target(support::stationary_target(status, [x, 0.], 0.))
 }
-fn settings(kind: i32) -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kind,
-        ..Default::default()
-    }
-}
 #[test]
 fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
     use kirby_assist_core::fighters::{fighter_data, native_states::status};
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let profiles = FighterProfiles::default();
     let mut missed = Vec::new();
     for fighter in fighter_data::all() {
@@ -45,7 +40,7 @@ fn bundled_fighters_punish_escapes_and_answer_guard_proximity_on_both_sides() {
         let catalog = Catalog::parse_toml(&std::fs::read_to_string(&path).expect(&path)).unwrap();
         let mut rules = Resolved::default();
         for (index, entry) in catalog.entries().iter().enumerate() {
-            rules.add(kirby_assist_core::policies::reaction_rules::Candidate {
+            rules.add(kirby_assist_core::assistance::reaction_rules::Candidate {
                 slot: entry.slot as usize, index, sequence: entry.sequence,
             }).unwrap();
         }
@@ -262,7 +257,7 @@ fn yoshi_and_lucina_keep_saved_grab_limits_and_only_their_explicit_backup_metada
         let authored = file.entries().iter().find(|e| {
             e.fighter_kind == kind
                 && e.sequence.reaction.trigger
-                    == kirby_assist_core::policies::reaction_rules::Trigger::AutoShieldBackup
+                    == kirby_assist_core::assistance::reaction_rules::Trigger::AutoShieldBackup
         });
         assert_eq!(config.backup.copied(), authored.map(|e| e.sequence));
         let close = kirby_assist_core::fighters::fighter_tuning::Tuning::default()

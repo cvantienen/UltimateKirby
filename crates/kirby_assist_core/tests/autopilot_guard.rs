@@ -1,4 +1,4 @@
-use kirby_assist_core::policies::autopilot_guard::approaching_active_attack;
+use kirby_assist_core::assistance::autopilot_guard::approaching_active_attack;
 use kirby_assist_core::live_input::LiveConfig;
 
 #[test]
@@ -36,7 +36,7 @@ fn relative_motion_predicts_approach_from_either_side_but_not_distant_attacks() 
 
 #[test]
 fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
-    use kirby_assist_core::policies::autopilot_guard::{Envelope, Hitbox, active_hitbox_threat_with};
+    use kirby_assist_core::assistance::autopilot_guard::{Envelope, Hitbox, active_hitbox_threat_with};
     let hit = Hitbox {
         start: [-20., 10., 0.], end: [10., 40., 0.], radius: 1., velocity: [0.; 2],
     };
@@ -56,7 +56,7 @@ fn active_capsules_reject_empty_diagonal_corners_and_invalid_envelopes() {
 
 #[test]
 fn imminent_moves_use_real_startup_and_rate_without_predicting_unknown_aerials() {
-    use kirby_assist_core::policies::autopilot_guard::referenced_imminent_attack_with;
+    use kirby_assist_core::assistance::autopilot_guard::referenced_imminent_attack_with;
     use kirby_assist_core::fighters::fighter_data::named_move;
     use kirby_assist_core::shared::timing::motion_hash;
     let down_tilt = named_move(6, "Down Tilt").unwrap();
@@ -103,7 +103,7 @@ fn imminent_moves_use_real_startup_and_rate_without_predicting_unknown_aerials()
 
 #[test]
 fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
-    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
     let clock = |frame| GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
@@ -137,7 +137,7 @@ fn guard_tail_bridges_gaps_in_native_frames_and_release_cancels_immediately() {
 
 #[test]
 fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
-    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
     let own = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,
@@ -192,7 +192,7 @@ fn stationary_guard_and_enemy_cannot_renew_an_ended_threat() {
 #[test]
 fn missing_guard_clock_only_bridges_progress_from_the_same_source() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
     let own = GuardClock { status: status::GUARD, motion: 1, frame: 3., rate: 1., stopped: false };
     let enemy = |id, frame| Some((id, GuardClock { status: status::ATTACK, frame, ..own }));
     for id in [7, 8] {
@@ -210,7 +210,7 @@ fn missing_guard_clock_only_bridges_progress_from_the_same_source() {
 
 #[test]
 fn unknown_or_rewound_clocks_do_not_leave_a_shield_latched() {
-    use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
     let c = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD,
         motion: 123,

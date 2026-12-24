@@ -1,4 +1,3 @@
-pub use crate::assistance::{controller, survival};
 pub mod input {
     pub mod live_input;
     pub mod manual_controls;

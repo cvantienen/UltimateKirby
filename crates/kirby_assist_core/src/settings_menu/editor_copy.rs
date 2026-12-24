@@ -135,7 +135,7 @@ impl RecipeEditor {
             self.reject_copy();
             return false;
         };
-        if let Err(error) = crate::policies::reaction_rules::validate_response(compiled) {
+        if let Err(error) = crate::assistance::reaction_rules::validate_response(compiled) {
             self.last_edit = Some(format!("Cannot copy into this recipe: {error}"));
             return false;
         }

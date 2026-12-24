@@ -243,6 +243,7 @@ pub fn startup_contact(
 /// A nearby Up-B can reach the stage before its first active-hitbox observation.
 /// Reserve shield conservatively during its native startup/first continuation;
 /// active geometry handles later phases. This does not confirm a hit or punish.
+#[expect(clippy::too_many_arguments, reason = "preserve the public autopilot guard API used by host tests and adapters")]
 pub fn recovery_warning(
     kind: i32,
     status: i32,
@@ -260,7 +261,7 @@ pub fn recovery_warning(
     if enemy[1] < own[1] - warning.warning_y && enemy_velocity[1] >= velocity[1] {
         warning.warning_y = warning.warning_y.max(warning.recovery_depth);
     }
-    crate::policies::reaction_rules::automatic_up_b_status(kind, status, previous)
+    crate::assistance::reaction_rules::automatic_up_b_status(kind, status, previous)
         && approaching_active_attack_with(own, velocity, enemy, enemy_velocity, warning)
 }
 
@@ -460,7 +461,7 @@ impl GuardHold {
             self.stalled_updates = 0;
         }
         let stationary_guard =
-            source_aware && c.rate == 0. && crate::policies::out_of_shield::ground_grab_state(c.status);
+            source_aware && c.rate == 0. && crate::assistance::out_of_shield::ground_grab_state(c.status);
         // Normalize only the copied clock; the opponent supplies elapsed time
         // while the native guard pose has zero playback rate.
         let c = if stationary_guard { GuardClock { rate: 1., ..c } } else { c };
@@ -533,7 +534,7 @@ impl GuardHold {
         if source_aware
             && !c.stopped
             && elapsed == 0.
-            && crate::policies::out_of_shield::ground_grab_state(c.status)
+            && crate::assistance::out_of_shield::ground_grab_state(c.status)
         {
             if let Some(delta) = enemy_elapsed {
                 elapsed = delta;

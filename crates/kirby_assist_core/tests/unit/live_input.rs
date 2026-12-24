@@ -41,7 +41,7 @@ fn automatic_damage_sticks_default_off_and_saved_preferences_remain_readable() {
     assert!(saved.controls.auto_mash);
     assert_eq!(
         saved.auto_di.mode,
-        crate::shared::survival::auto_di::Mode::Escape
+        crate::assistance::survival::auto_di::Mode::Escape
     );
 }
 
@@ -103,7 +103,7 @@ fn battle_logger_settings_survive_catalog_menu_save() {
     assert!(!config.battle_log_enabled);
     assert_eq!(config.battle_log_max_mib, 3);
 
-    let (config, _) = crate::central_config::parse(include_str!(
+    let (config, _) = crate::config::document::parse(include_str!(
         "../../../../deployment/ultimate/kirby_assist/configs.toml"
     )).unwrap();
     assert!(config.battle_log_enabled);
@@ -128,7 +128,7 @@ fn sequence_input_delay_config_is_opt_in_and_bounded() {
 }
 #[test]
 fn direct_config_selects_one_controller_and_takeover_tools() {
-    let (config, _) = crate::central_config::parse(include_str!(
+    let (config, _) = crate::config::document::parse(include_str!(
         "../../../../deployment/ultimate/kirby_assist/configs.toml"
     )).unwrap();
     assert_eq!(config.player_index, 0);
@@ -201,7 +201,7 @@ fn removed_spacing_cap_is_rejected_in_both_formats() {
 
 #[test]
 fn bundled_config_keeps_analog_mash_and_extended_prediction() {
-    let (config, _) = crate::central_config::parse(include_str!(
+    let (config, _) = crate::config::document::parse(include_str!(
         "../../../../deployment/ultimate/kirby_assist/configs.toml"
     )).unwrap();
     assert!(config.assist.enabled);
@@ -624,7 +624,7 @@ fn config_choices_keep_their_original_case_rules_and_later_keys_win() {
             .unwrap()
             .auto_di
             .mode,
-        crate::shared::survival::auto_di::Mode::Escape
+        crate::assistance::survival::auto_di::Mode::Escape
     );
     for value in ["l", "Zl"] {
         assert!(LiveConfig::parse(&format!("ledge_grab_button = {value}")).is_err());

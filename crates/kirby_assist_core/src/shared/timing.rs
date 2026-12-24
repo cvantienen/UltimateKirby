@@ -66,7 +66,7 @@ impl MotionStamp {
 }
 
 /// Checks whether playback valid.
-fn playback_valid(frame: f32, rate: f32) -> bool {
+pub(crate) fn playback_valid(frame: f32, rate: f32) -> bool {
     frame.is_finite() && frame >= 0.0 && rate.is_finite() && rate > 0.0
 }
 

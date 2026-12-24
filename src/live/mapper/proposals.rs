@@ -1,6 +1,6 @@
 //! Freshness gates, mode intents, and final exclusive owner arbitration.
 use super::*;
-use kirby_assist_core::shared::controller::action_owner::MovementProposals;
+use kirby_assist_core::assistance::controller::action_owner::MovementProposals;
 
 /// Freshness and scope gates, computed once per poll.
 /// Carries validated input freshness, action scope, and native grab state.
@@ -45,7 +45,7 @@ pub(super) struct Arbitration {
 /// fall through to the follow-up just because the mapper rejected its press.
 fn dodge_owner(state: &State, context: Option<ManualContext>) -> Option<Owner> {
     use kirby_assist_core::fighters::native_states::{situation, GUARD_DAMAGE};
-    use kirby_assist_core::policies::spot_dodge::ground_status;
+    use kirby_assist_core::assistance::spot_dodge::ground_status;
     let dodge = &state.survival.spot_dodge;
     let policy = dodge.policy()?;
     let output = dodge.output();
@@ -78,7 +78,7 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
         ledge: state.combat.ledge.output(),
         spacing_held: spacing_active,
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
-        spacing_requested: kirby_assist_core::shared::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
+        spacing_requested: kirby_assist_core::assistance::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
         auto_guarding: state.survival.guard.guarding(),
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
         turbo_active,
@@ -222,7 +222,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
 impl OwnerProposal {
     fn grounded_output(&self, situation: i32) -> ControllerOutput {
         if situation == kirby_assist_core::fighters::native_states::situation::GROUND {
-            kirby_assist_core::policies::grab_handoff::GrabHandoff::grab_packet(self.output)
+            kirby_assist_core::assistance::grab_handoff::GrabHandoff::grab_packet(self.output)
         } else {
             self.output
         }
@@ -283,7 +283,7 @@ pub(super) fn poll_gate(state: &State, frame: &OverlayFrame) -> PollGate {
         && state.session_route.associated_object == state.session_route.observed_object
         && physical.held & MAPPER_PLUS == 0;
     let native_grab = state.combat.manual_context.is_some_and(|c| {
-        kirby_assist_core::shared::controller::action_owner::native_grab_active(c.status)
+        kirby_assist_core::assistance::controller::action_owner::native_grab_active(c.status)
     });
     let auto_mash = state.auto_mash_enabled(config.controls.auto_mash);
     let mash_stick = if fresh && auto_mash {
@@ -368,7 +368,7 @@ pub(super) fn arbitrate_owner(
     let mut selected_tech = None;
     if winner == Some(Owner::Safety) {
         (selected, selected_tech) =
-            kirby_assist_core::shared::controller::action_owner::safety_output_with_deadline(
+            kirby_assist_core::assistance::controller::action_owner::safety_output_with_deadline(
                 state.survival.tech_output,
                 mash_stick,
                 di_stick,
@@ -396,10 +396,10 @@ pub(super) fn arbitrate_owner(
     let additive_tech = selected_tech.is_some_and(|tech| !tech.owns_guard);
     if !additive_tech {
         selected =
-            kirby_assist_core::shared::controller::action_owner::winning_output(winner, held_turbo, selected);
+            kirby_assist_core::assistance::controller::action_owner::winning_output(winner, held_turbo, selected);
     }
     let neutralize_right_stick = !additive_tech
-        && kirby_assist_core::policies::move_input::blocks_physical_c_stick(selected.owned);
+        && kirby_assist_core::assistance::move_input::blocks_physical_c_stick(selected.owned);
     let receipts = proposal.delivered_receipts(selected);
     Arbitration {
         winner,
@@ -413,7 +413,7 @@ pub(super) fn arbitrate_owner(
         receipts,
         situation: handoff_situation,
         grab_eligible: eligible
-            && kirby_assist_core::policies::grab_handoff::GrabHandoff::can_queue(
+            && kirby_assist_core::assistance::grab_handoff::GrabHandoff::can_queue(
                 handoff_status,
                 handoff_situation,
             ),
@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn a_blocked_dodge_never_becomes_a_punish_packet() {
-        use kirby_assist_core::policies::spot_dodge::{Context, Target};
+        use kirby_assist_core::assistance::spot_dodge::{Context, Target};
         let mut state = State::new();
         let mut context = samples().manual_context.unwrap();
         let own = Context {
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn neutral_shield_receipt_keeps_owner_target_and_exclusive_release() {
-        use kirby_assist_core::policies::out_of_shield::Context;
+        use kirby_assist_core::assistance::out_of_shield::Context;
         use kirby_assist_core::shared::observations::gameplay::{GameplayContext, ObservedOpponent};
         let mut state = State::new();
         let context = Context {

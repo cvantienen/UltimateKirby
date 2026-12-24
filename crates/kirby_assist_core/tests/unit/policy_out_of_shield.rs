@@ -434,7 +434,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
         can_up_special: true,
         threatened: true,
     };
-    let output = oos.sample_automatic_configured(
+    let mut sample = |context| oos.sample_automatic_configured(
         true,
         context,
         GameplayContext {
@@ -449,83 +449,28 @@ fn threatened_shield_stays_held_without_a_punish_target() {
         AssistSettings::default(),
         AutomaticConfig::default(),
     );
+    let output = sample(context);
     assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
-    assert_eq!(output.owned, crate::policies::ledge_trap::SEQUENCE_BUTTONS);
+    assert_eq!(output.owned, crate::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(output.stick, Some([0.; 2]));
     let mut safe = context;
     safe.threatened = false;
     for frame in 2..=6 {
         safe.frame = frame as f32;
-        let output = oos.sample_automatic_configured(
-            true,
-            safe,
-            GameplayContext {
-                gameplay: true,
-                ..Default::default()
-            },
-            [None; 8],
-            None,
-            true,
-            10.,
-            None,
-            AssistSettings::default(),
-            AutomaticConfig::default(),
-        );
+        let output = sample(safe);
         assert_eq!(output.owned, 0);
     }
     safe.frame = 7.;
-    let output = oos.sample_automatic_configured(
-        true,
-        safe,
-        GameplayContext {
-            gameplay: true,
-            ..Default::default()
-        },
-        [None; 8],
-        None,
-        true,
-        10.,
-        None,
-        AssistSettings::default(),
-        AutomaticConfig::default(),
-    );
+    let output = sample(safe);
     assert_eq!(output.owned, 0);
     let mut stunned = context;
     stunned.status = crate::fighters::native_states::GUARD_DAMAGE;
     stunned.threatened = false;
-    let output = oos.sample_automatic_configured(
-        true,
-        stunned,
-        GameplayContext {
-            gameplay: true,
-            ..Default::default()
-        },
-        [None; 8],
-        None,
-        true,
-        10.,
-        None,
-        AssistSettings::default(),
-        AutomaticConfig::default(),
-    );
+    let output = sample(stunned);
     assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
     let mut paused = context;
     paused.stopped = true;
-    let output = oos.sample_automatic_configured(
-        true,
-        paused,
-        GameplayContext {
-            gameplay: true,
-            ..Default::default()
-        },
-        [None; 8],
-        None,
-        true,
-        10.,
-        None,
-        AssistSettings::default(),
-        AutomaticConfig::default(),
-    );
+    let output = sample(paused);
     assert_eq!(output.requested & MAPPER_ZR, MAPPER_ZR);
 }
 
@@ -591,10 +536,9 @@ fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
         let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
         assert!(!super::simple::target_valid(c, lc, copied, reach));
     }
-    for deadline in [Some(8.)] {
-        let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
-        assert!(super::simple::target_valid(c, lc, copied, reach));
-    }
+    let deadline = Some(8.);
+    let copied = copied_target(&ObservedTarget { actionable_in: deadline, ..target });
+    assert!(super::simple::target_valid(c, lc, copied, reach));
 }
 
 fn configured_recipe(actions: &str, delay: u16) -> crate::sequence_config::Sequence {
@@ -670,7 +614,7 @@ fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
     let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
         motion_kind: 1, motion_rate: 1., facing: 1.,
         situation: crate::fighters::native_states::situation::GROUND, ..Default::default() };
-    let startup = crate::policies::opening::up_b_startup(c.kind).unwrap();
+    let startup = crate::assistance::opening::up_b_startup(c.kind).unwrap();
     let e = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.), position: [5., 0.],
         status: crate::fighters::native_states::status::ATTACK,
         actionable_in: Some(startup + 3.), ..Default::default() };
@@ -768,7 +712,7 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
     assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(), 3. + startup);
     let sequence = configured_recipe("wait:3,up_special:4", 0);
     assert_eq!(super::Contact::recipe(&sequence, kind, None, 0.).horizon(),
-        3. + crate::policies::opening::up_b_startup(kind).unwrap());
+        3. + crate::assistance::opening::up_b_startup(kind).unwrap());
 }
 
 #[test]

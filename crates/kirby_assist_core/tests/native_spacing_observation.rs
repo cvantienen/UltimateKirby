@@ -6,7 +6,7 @@ thread_local! {
     static PREDICTION_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-use kirby_assist_core::policies::auto_spacing::{Config, Spacing};
+use kirby_assist_core::assistance::auto_spacing::{Config, Spacing};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 
 fn follow_query(follow: Option<u32>) -> observations::RuleTargetQuery {

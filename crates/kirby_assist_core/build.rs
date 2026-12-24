@@ -271,9 +271,16 @@ fn recording_queries() {
             for state in scope.split(',') {
                 let value = state.parse::<i32>().expect("weapon status");
                 assert!(value >= 0 && seen.insert((kind, Some(value))));
-                states.push(value.to_string());
+                states.push(value);
             }
-            (format!("Some({})", states.join(" | ")), [0x1000000, 0x11000000, 0x21000000])
+            states.sort_unstable();
+            let last = *states.last().expect("weapon status");
+            let pattern = if last - states[0] == states.len() as i32 - 1 {
+                format!("{}..={last}", states[0])
+            } else {
+                states.iter().map(i32::to_string).collect::<Vec<_>>().join(" | ")
+            };
+            (format!("Some({pattern})"), [0x1000000, 0x11000000, 0x21000000])
         };
         let mut ids = Vec::new();
         for (base, names) in bases.into_iter().zip([floats, ints, flags]) {
@@ -292,10 +299,15 @@ fn recording_queries() {
 
 // Controller states and compact query arguments follow their fixed prefixes.
 fn section_writer(out: &mut String, name: &str, payload: usize, layout: &str) {
-    let function = name.to_ascii_lowercase();
+    let mut row = String::new();
+    for word in name.split('_') {
+        row.push_str(&word[..1]);
+        row.push_str(&word[1..].to_ascii_lowercase());
+    }
+    row.push_str("Row");
     let mut bytes = 0;
     let mut body = String::new();
-    write!(out, "pub fn write_{function}(out: &mut Vec<u8>").unwrap();
+    writeln!(out, "pub struct {row} {{").unwrap();
     for field in layout.split_whitespace() {
         let (key, ty) = field.split_once(':').expect("section field");
         assert!(identifier(key), "{field}");
@@ -310,16 +322,17 @@ fn section_writer(out: &mut String, name: &str, payload: usize, layout: &str) {
         assert!(count > 0 && count <= payload, "{field}");
         bytes += count * width;
         if scalar == ty {
-            write!(out, ", {key}: {scalar}").unwrap();
-            writeln!(body, "out.extend_from_slice(&{key}.to_le_bytes());").unwrap();
+            writeln!(out, "pub {key}: {scalar},").unwrap();
+            writeln!(body, "out.extend_from_slice(&self.{key}.to_le_bytes());").unwrap();
         } else {
-            write!(out, ", {key}: [{scalar}; {count}]").unwrap();
-            writeln!(body, "for v in {key} {{ out.extend_from_slice(&v.to_le_bytes()); }}").unwrap();
+            writeln!(out, "pub {key}: [{scalar}; {count}],").unwrap();
+            writeln!(body, "for v in self.{key} {{ out.extend_from_slice(&v.to_le_bytes()); }}").unwrap();
         }
     }
     assert_eq!(bytes, payload, "wrong fixed length for {name}");
     let (extra, length) = if matches!(name, "CONTROLLER" | "COMPACT_QUERY") {
         (", extra: usize", "extra")
     } else { ("", "0") };
-    writeln!(out, "{extra}) {{ {name}.write_header(out, {length});\n{body}}}").unwrap();
+    writeln!(out, "}} impl {row} {{ pub fn write(self, out: &mut Vec<u8>{extra}) {{").unwrap();
+    writeln!(out, "{name}.write_header(out, {length});\n{body}}} }}").unwrap();
 }

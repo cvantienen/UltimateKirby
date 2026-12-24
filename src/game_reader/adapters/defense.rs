@@ -43,39 +43,8 @@ pub(super) mod counter {
     //! Prefer live hitboxes. Startup predictions also require a measured defender,
     //! a known attack window and projected directional reach.
     use crate::game_reader as game;
-    use kirby_assist_core::policies::counter as policy;
-    use kirby_assist_core::policies::counter::{Config, Context, Threat};
-
-    /// # Safety
-    /// `enemy` must be a live fighter, weapon or item with valid native attack geometry.
-    unsafe fn active_threat(
-        reads: &super::frame::FrameReads,
-        own: *mut game::Object,
-        enemy: *mut game::Object,
-        situation: i32,
-        origin: [f32; 3],
-        own_velocity: [f32; 2],
-        enemy_velocity: [f32; 2],
-        config: Config,
-        remaining: f32,
-        air: [Option<kirby_assist_core::shared::observations::gameplay::AirPhysics>; 2],
-    ) -> Option<f32> {
-        let mut earliest: Option<f32> = None;
-        let mut attacks = super::hitboxes::AttackScan::new(enemy);
-        while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity, false) {
-            let super::hitboxes::DamageSlot::Hitbox(hitbox) = slot else { continue; };
-            let bounds = reads.body(own, true).resolve(origin,
-                [config.half_width, config.height, config.half_depth])?;
-            let mut body = config;
-            [body.half_width, body.height, body.half_depth] = bounds.dimensions;
-            if let Some(contact) =
-                policy::incoming_contact_with_air(body, bounds.origin, own_velocity, hitbox, remaining, air)
-            {
-                earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
-            }
-        }
-        earliest
-    }
+    use kirby_assist_core::assistance::counter as policy;
+    use kirby_assist_core::assistance::counter::{Config, Context, Threat};
 
     pub(in super::super) type AttackerPoses = [Option<(u32, i32, u64, f32)>; 16];
 
@@ -164,7 +133,7 @@ pub(super) mod counter {
             animation: super::animation(reads, own, own_id, status),
         };
         let geometry = can_special.then(|| {
-            kirby_assist_core::policies::defense_response::scaled_body(config, reads.scale(own))
+            kirby_assist_core::assistance::defense_response::scaled_body(config, reads.scale(own))
         }).flatten();
         let Some(geometry_config) = geometry else {
             *poses = attacker_poses(reads, own, own_id);
@@ -179,12 +148,27 @@ pub(super) mod counter {
         let air = (situation == kirby_assist_core::fighters::native_states::situation::AIR)
             .then(|| reads.air_physics(own, false))
             .flatten();
+        // Both fighter and projectile scans use the same defender geometry and motion.
+        let active_threat = |enemy, enemy_velocity, remaining, enemy_air| {
+            let mut earliest: Option<f32> = None;
+            let mut attacks = super::hitboxes::AttackScan::new(enemy);
+            while let Some(slot) = attacks.next_damage(reads, situation, enemy_velocity, false) {
+                let super::hitboxes::DamageSlot::Hitbox(hitbox) = slot else { continue; };
+                let bounds = reads.body(own, true).resolve(origin,
+                    [geometry_config.half_width, geometry_config.height, geometry_config.half_depth])?;
+                let mut body = geometry_config;
+                [body.half_width, body.height, body.half_depth] = bounds.dimensions;
+                if let Some(contact) =
+                    policy::incoming_contact_with_air(body, bounds.origin, own_velocity, hitbox, remaining, [air, enemy_air])
+                {
+                    earliest = Some(earliest.map_or(contact, |old| old.min(contact)));
+                }
+            }
+            earliest
+        };
         let team = reads.team(own);
         let mut best: Option<Threat> = None;
-        let roster = reads
-            .roster()
-            .unwrap_or([None; kirby_assist_core::shared::observations::battle_objects::FIGHTER_CAPACITY]);
-        for (slot, id) in poses.iter_mut().zip(roster.into_iter().flatten()) {
+        for (slot, id) in poses.iter_mut().zip(reads.roster().into_iter().flatten().flatten()) {
             let Some(enemy) = reads.hostile_fighter(id, own_id, team) else {
                 continue;
             };
@@ -201,7 +185,7 @@ pub(super) mod counter {
                 .flatten();
             let velocity = if stopped { [0.; 2] } else { [reads.speed_x(enemy), reads.speed_y(enemy)] };
             if active == Some(false) {
-                use kirby_assist_core::policies::autopilot_guard::Strike;
+                use kirby_assist_core::assistance::autopilot_guard::Strike;
                 use kirby_assist_core::shared::observations::{projectile_geometry::Body, trajectory::Motion};
                 let Body::Measured(body) = reads.body(own, true) else { continue; };
                 let player = Motion { position: [body.origin[0], body.origin[1]], velocity: own_velocity, air };
@@ -232,19 +216,7 @@ pub(super) mod counter {
                 reads.motion_rate(enemy),
                 stopped,
             );
-            let contact = active_threat(
-                reads,
-                own,
-                enemy,
-                situation,
-                origin,
-                own_velocity,
-                velocity,
-                geometry_config,
-                horizon,
-                [air, enemy_air],
-            );
-            if let Some(in_frames) = contact {
+            if let Some(in_frames) = active_threat(enemy, velocity, horizon, enemy_air) {
                 let attack = Threat { id, motion: enemy_motion, status: enemy_status, frame: enemy_frame, in_frames };
                 best = policy::prefer_incoming(config, best, attack);
             }
@@ -255,18 +227,7 @@ pub(super) mod counter {
                 continue;
             };
             let velocity = if information.stopped { [0.; 2] } else { information.velocity };
-            if let Some(contact) = active_threat(
-                reads,
-                own,
-                projectile,
-                situation,
-                origin,
-                own_velocity,
-                velocity,
-                geometry_config,
-                config.horizon(),
-                [air, None],
-            ) {
+            if let Some(contact) = active_threat(projectile, velocity, config.horizon(), None) {
                 best = policy::prefer_incoming(config, best, policy::projectile_threat(source, contact));
             }
         }

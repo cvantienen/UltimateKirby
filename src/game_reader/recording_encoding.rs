@@ -134,7 +134,10 @@ pub(super) fn write_controllers(out: &mut Vec<u8>, origin: Instant, controllers:
     for controller in controllers {
         let flags = bit_mask([controller.physical.is_some(), controller.mapped.is_some(), controller.current,
             controller.mapped.is_some(), controller.detached, controller.mapped_captured.is_some(), same_counter, opening]) as u8;
-        wire::write_controller(out, controller.index, controller.object, controller.update, elapsed(controller.captured), flags, controller_extra(controller));
+        wire::ControllerRow {
+            index: controller.index, object: controller.object, update: controller.update,
+            elapsed: elapsed(controller.captured), flags,
+        }.write(out, controller_extra(controller));
         write_optional(out, controller.mapped_captured.map(|time| elapsed(time).to_le_bytes()));
         write_states(out, controller.physical, controller.mapped);
     }
@@ -152,29 +155,38 @@ pub(super) fn write_details(out: &mut Vec<u8>, origin: Instant, batch: Details<'
     let elapsed = |time: Instant| micros(time.duration_since(origin));
     for q in batch.queries {
         let args = query_args(q);
-        wire::write_compact_query(out, q.object, elapsed(q.captured), q.query, q.value_type, 1,
-            q.value, std::mem::size_of_val(args));
+        wire::CompactQueryRow {
+            object: q.object, elapsed: elapsed(q.captured), query: q.query,
+            value_type: q.value_type, available: 1, value: q.value,
+        }.write(out, std::mem::size_of_val(args));
         for arg in args { out.extend_from_slice(&arg.to_le_bytes()); }
     }
     let (opening, regular) = batch.controllers.split_at(opening_count);
     write_controllers(out, origin, opening, true, true);
     write_controllers(out, origin, regular, false, false);
     let coverage = batch.coverage;
-    wire::write_coverage(out, coverage.scope, coverage.query_dropped,
-        coverage.controller_dropped, coverage.unavailable_queries);
-    let scope = out.len() - wire::COVERAGE.payload as usize;
+    wire::CoverageRow {
+        scope: coverage.scope, query_dropped: coverage.query_dropped,
+        controller_dropped: coverage.controller_dropped, unavailable_queries: coverage.unavailable_queries,
+    }.write(out);
+    let scope = out.len() - wire::COVERAGE.payload;
     for g in batch.geometry {
-        wire::write_geometry(out, g.object, g.update, elapsed(g.captured), g.kind, g.availability,
-            1, 0, g.args, g.node, g.floats, g.ints, 0);
+        wire::GeometryRow {
+            object: g.object, update: g.update, elapsed: elapsed(g.captured), kind: g.kind,
+            availability: g.availability, version: 1, reserved: 0, args: g.args,
+            node: g.node, floats: g.floats, ints: g.ints, padding: 0,
+        }.write(out);
     }
     let geometry = batch.geometry_coverage;
-    wire::write_geometry_coverage(out, geometry.dropped, geometry.deduplicated, geometry.unavailable);
+    wire::GeometryCoverageRow {
+        dropped: geometry.dropped, deduplicated: geometry.deduplicated, unavailable: geometry.unavailable,
+    }.write(out);
     scope
 }
 
 pub(super) fn write_counters<const N: usize>(bytes: &mut [u8], counters: [u64; N]) {
     debug_assert_eq!(bytes.len(), N * 8);
-    for (field, value) in bytes.chunks_exact_mut(8).zip(counters) {
+    for (field, value) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(counters) {
         field.copy_from_slice(&value.to_le_bytes());
     }
 }

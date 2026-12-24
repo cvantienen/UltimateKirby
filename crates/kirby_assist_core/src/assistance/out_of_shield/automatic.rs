@@ -63,7 +63,7 @@ fn backup_timing(sequence: &Sequence) -> Option<simple::Timing> {
 
 /// One automatic sample's facts, shared by the steps below.
 #[derive(Clone, Copy)]
-struct Sample<'a> {
+struct ShieldSample<'a> {
     allowed: bool,
     shield: Context,
     context: GameplayContext,
@@ -75,7 +75,7 @@ struct Sample<'a> {
     settings: AssistSettings,
     config: AutomaticConfig<'a>,
 }
-impl Sample<'_> {
+impl ShieldSample<'_> {
     fn grab_reach(&self) -> simple::Reach {
         let Some(sequence) = self.config.shield_grab else {
             return self.limits.reach(self.shielded, self.startup);
@@ -130,6 +130,7 @@ impl Sample<'_> {
 
 impl OutOfShield {
     /// Samples configured shield grabs and backup responses in that order.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public automatic API used by host tests and adapters")]
     pub fn sample_automatic_configured(
         &mut self,
         allowed: bool,
@@ -154,7 +155,7 @@ impl OutOfShield {
             self.configured_backup = false;
             return ControllerOutput::NONE;
         }
-        let facts = Sample {
+        let facts = ShieldSample {
             allowed,
             shield,
             context,
@@ -181,7 +182,7 @@ impl OutOfShield {
         self.sample_response_or_grab(&facts)
     }
 
-    fn sample_guard_lock(&mut self, facts: &Sample) -> Option<ControllerOutput> {
+    fn sample_guard_lock(&mut self, facts: &ShieldSample) -> Option<ControllerOutput> {
         let guard_status = super::shield_action_status(facts.shield.status, facts.context.shield_stun_frames);
         let threatened =
             facts.shield.threatened || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
@@ -208,7 +209,7 @@ impl OutOfShield {
         None
     }
 
-    fn sample_response_or_grab(&mut self, facts: &Sample) -> ControllerOutput {
+    fn sample_response_or_grab(&mut self, facts: &ShieldSample) -> ControllerOutput {
         if self.configured_settling {
             return self.settle_grab(facts);
         }
@@ -246,7 +247,7 @@ impl OutOfShield {
     /// A configured response waiting for its Grab to be mapped must still match
     /// the current shield/target; otherwise no R was delivered and the stale
     /// response yields to a fresh evaluation.
-    fn revalidate_grab_wait(&mut self, facts: &Sample) {
+    fn revalidate_grab_wait(&mut self, facts: &ShieldSample) {
         if !self.waiting_for_configured_grab() {
             return;
         }
@@ -283,8 +284,8 @@ impl OutOfShield {
         self.configured_settling = self.simple.delivery_pending();
     }
 
-    fn settle_grab(&mut self, facts: &Sample) -> ControllerOutput {
-        let _ = self.response.sample(false, facts.settings, facts.context, facts.follow);
+    fn settle_grab(&mut self, facts: &ShieldSample) -> ControllerOutput {
+        self.response.sample(false, facts.settings, facts.context, facts.follow);
         self.configured_response = self.response.grab_delivery_pending();
         self.simple.settle_delivered(facts.shield, facts.context, facts.follow);
         if !self.simple.delivery_pending() {
@@ -294,7 +295,7 @@ impl OutOfShield {
         ControllerOutput::NONE
     }
 
-    fn continue_response(&mut self, facts: &Sample) -> ControllerOutput {
+    fn continue_response(&mut self, facts: &ShieldSample) -> ControllerOutput {
         let enemy = facts.locked(self.response.target());
         if let Some(contact) = self.configured_contact {
             self.configured_clock.advance_pause(facts.context, enemy, 3600);
@@ -328,7 +329,7 @@ impl OutOfShield {
 
     /// The shielded ordinary Grab path. `None` when it neither owns inputs nor
     /// awaits a delivered request, so the backup may be considered.
-    fn sample_grab(&mut self, facts: &Sample) -> Option<ControllerOutput> {
+    fn sample_grab(&mut self, facts: &ShieldSample) -> Option<ControllerOutput> {
         let delivered = self.simple.delivery_pending();
         let admitted = facts.admitted(delivered, false);
         let grab = self.simple.sample(
@@ -345,13 +346,13 @@ impl OutOfShield {
         Some(grab)
     }
 
-    fn sample_backup(&mut self, facts: &Sample) -> ControllerOutput {
+    fn sample_backup(&mut self, facts: &ShieldSample) -> ControllerOutput {
         let Some(sequence) = facts.config.backup else { return ControllerOutput::NONE };
         let pending = self.shield_up_b.receipt_pending();
         let facts = &facts.admitted(pending, true);
         let mut shield = facts.shield;
         // For an ordinary recipe, use the special's target checks but never send the placeholder B.
-        if !pending && !crate::policies::reaction_rules::starts_direct_up_b(sequence) {
+        if !pending && !crate::assistance::reaction_rules::starts_direct_up_b(sequence) {
             shield.can_up_special = shield.shield_ready && (shield.can_grab || shield.can_jump || shield.can_up_special);
         }
         let direct = backup_timing(sequence);
@@ -379,7 +380,7 @@ impl OutOfShield {
         ControllerOutput::NONE
     }
 
-    fn commit_configured(&mut self, sequence: Sequence, facts: &Sample, backup: bool) -> ControllerOutput {
+    fn commit_configured(&mut self, sequence: Sequence, facts: &ShieldSample, backup: bool) -> ControllerOutput {
         let id = if backup { self.shield_up_b.target } else { self.simple.target };
         let Some(enemy) = facts.locked(id) else {
             return self.cancel_output();
@@ -392,7 +393,7 @@ impl OutOfShield {
         // direct Up-B additionally keeps its specific native readiness gate.
         let mut context = facts.context;
         context.can_act =
-            facts.shield.can_up_special || !crate::policies::reaction_rules::starts_direct_up_b(&sequence);
+            facts.shield.can_up_special || !crate::assistance::reaction_rules::starts_direct_up_b(&sequence);
         if !self.response.start_sequence(sequence, context, enemy) {
             return self.cancel_output();
         }
@@ -412,7 +413,7 @@ impl OutOfShield {
     /// Both the first press and subsequent tape steps must still reach the locked target.
     fn sample_response(
         &mut self,
-        facts: &Sample,
+        facts: &ShieldSample,
         context: GameplayContext,
         enemy: Option<Opponent>,
     ) -> ControllerOutput {
@@ -428,7 +429,7 @@ impl OutOfShield {
 
     fn validate_attack_output(
         &mut self,
-        facts: &Sample,
+        facts: &ShieldSample,
         enemy: Option<Opponent>,
         output: ControllerOutput,
     ) -> bool {

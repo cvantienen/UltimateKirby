@@ -1,7 +1,7 @@
 //! Input-policy overrides only. Never writes native fighter parameters.
 //! Stable menu/file fields and their policy conversion share this module.
 //! `Tuning` applies overrides with the shared `DEFAULTS` fallbacks.
-use crate::policies::posture;
+use crate::assistance::posture;
 use crate::fighters::fighter_profiles::tilt_turn_down_default;
 use crate::config::settings::AssistSettings;
 
@@ -58,13 +58,13 @@ struct Field {
 // the base geometry or timing also updates the menu's fallback.
 mod base {
     use super::posture;
-    const SHIELD: crate::policies::autopilot_guard::Envelope =
-        crate::policies::autopilot_guard::Envelope::BASE;
-    const SPACING: crate::policies::auto_spacing::Config = crate::policies::auto_spacing::Config::BASE;
-    const TECH: crate::shared::survival::tech_prediction::Body =
-        crate::shared::survival::tech_prediction::Body::BASE;
+    const SHIELD: crate::assistance::autopilot_guard::Envelope =
+        crate::assistance::autopilot_guard::Envelope::BASE;
+    const SPACING: crate::assistance::auto_spacing::Config = crate::assistance::auto_spacing::Config::BASE;
+    const TECH: crate::assistance::survival::tech_prediction::Body =
+        crate::assistance::survival::tech_prediction::Body::BASE;
 
-    pub(super) const GRAB_DODGE_LOOKAHEAD: f32 = crate::policies::spot_dodge::LOOKAHEAD;
+    pub(super) const GRAB_DODGE_LOOKAHEAD: f32 = crate::assistance::spot_dodge::LOOKAHEAD;
     pub(super) const SHIELD_BODY_HALF_WIDTH: f32 = SHIELD.half_width;
     pub(super) const SHIELD_BODY_HEIGHT: f32 = SHIELD.height;
     pub(super) const SHIELD_BODY_HALF_DEPTH: f32 = SHIELD.half_depth;
@@ -206,8 +206,8 @@ impl Tuning {
         }
     }
     /// Resolves the selected wall-out attacks and their bounded coverage.
-    pub fn auto_spacing(&self, kind: i32) -> crate::policies::auto_spacing::Config {
-        use crate::policies::auto_spacing::Config;
+    pub fn auto_spacing(&self, kind: i32) -> crate::assistance::auto_spacing::Config {
+        use crate::assistance::auto_spacing::Config;
         Config {
             tilt_stick: Config::BASE.tilt_stick,
             poke: self.get(AUTO_SPACING_POKE) as u8,
@@ -218,7 +218,7 @@ impl Tuning {
         }
     }
     /// Convert fighter-local attack coverage once for ranking and selection.
-    pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::policies::auto_spacing::Config> {
+    pub fn live_spacing(&self, kind: i32, scale: f32) -> Option<crate::assistance::auto_spacing::Config> {
         if !(0.01..=10.).contains(&scale) {
             return None;
         }
@@ -273,8 +273,8 @@ impl Tuning {
     }
     /// Use the existing specialist dimensions for all defenses on that
     /// fighter. Scale is applied once when reading the live fighter.
-    pub fn defense_envelope(&self, kind: i32) -> crate::policies::autopilot_guard::Envelope {
-        use crate::policies::autopilot_guard::Envelope;
+    pub fn defense_envelope(&self, kind: i32) -> crate::assistance::autopilot_guard::Envelope {
+        use crate::assistance::autopilot_guard::Envelope;
         let base = Envelope::BASE;
         let [width, height, depth] = crate::fighters::fighter_profiles::defense_dimensions(kind)
             .unwrap_or([base.half_width, base.height, base.half_depth]);
@@ -288,8 +288,8 @@ impl Tuning {
     }
 
     /// Returns the body area used for tech prediction.
-    pub fn tech_body(&self) -> crate::shared::survival::tech_prediction::Body {
-        crate::shared::survival::tech_prediction::Body {
+    pub fn tech_body(&self) -> crate::assistance::survival::tech_prediction::Body {
+        crate::assistance::survival::tech_prediction::Body {
             half_width: self.get(TECH_HALF_WIDTH),
             floor_origin: self.get(TECH_FLOOR_ORIGIN),
             wall: [self.get(TECH_WALL_LOW), self.get(TECH_WALL_MID), self.get(TECH_WALL_HIGH)],

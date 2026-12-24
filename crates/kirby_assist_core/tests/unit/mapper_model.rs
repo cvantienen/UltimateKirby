@@ -2,9 +2,9 @@
 //! These fixtures cannot be imported by either production crate.
 #![allow(dead_code)]
 use super::core_api;
-use core_api::manual_controls::{DPAD_SIDES, DPAD_UP};
+use core_api::manual_controls::DPAD_SIDES;
 use core_api::shared::native_input::*;
-use core_api::shared::survival::tech_input::TechOutput;
+use core_api::assistance::survival::tech_input::TechOutput;
 
 const MAPPED_CSTICK_BUTTON: u32 = 0x80;
 
@@ -90,17 +90,6 @@ pub fn sequence_taunt_reservation(consumed: u32, requested: u32, owned: u32) -> 
         0
     };
     consumed & !(intentional | sides)
-}
-
-pub fn suppress_reserved_taunts(mapped_buttons: u32, consumed: u32) -> u32 {
-    use core_api::shared::native_input::{MAPPED_TAUNT_DOWN, MAPPED_TAUNT_SIDES, MAPPED_TAUNT_UP};
-    mapped_buttons
-        & !(bits_if(consumed & DPAD_SIDES != 0, MAPPED_TAUNT_SIDES)
-            | bits_if(
-                consumed & core_api::policies::ledge_trap::DPAD_DOWN != 0,
-                MAPPED_TAUNT_DOWN,
-            )
-            | bits_if(consumed & DPAD_UP != 0, MAPPED_TAUNT_UP))
 }
 
 pub fn mapped_guard(buttons: u32, output: TechOutput) -> u32 {

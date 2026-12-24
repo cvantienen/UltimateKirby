@@ -3,13 +3,13 @@ use super::*;
 use kirby_assist_core::fighters::native_states::{situation, transition_terms};
 use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::manual_controls::turbo_movement_allowed;
-use kirby_assist_core::policies::out_of_shield::{shield_action_status, shielding, ShieldReadiness};
-use kirby_assist_core::policies::{
+use kirby_assist_core::assistance::out_of_shield::{shield_action_status, shielding, ShieldReadiness};
+use kirby_assist_core::assistance::{
     auto_spacing, autopilot_guard, counter as counter_policy, ledge_trap, out_of_shield, posture,
     reaction_rules, spot_dodge,
 };
 use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Opponent};
-use kirby_assist_core::shared::survival::auto_di;
+use kirby_assist_core::assistance::survival::auto_di;
 
 impl CaptureContext<'_> {
     // On the first frame out of shieldstun CONT_CATCH can already be
@@ -482,7 +482,7 @@ pub(super) unsafe fn collect_ledge(capture: &CaptureContext) -> LedgeFacts {
                     && (shielding(assessment.status)
                         || (!pose.stopped
                             && game::transition_enabled(capture.object, transition_terms::CONT_GUARD_ON)));
-                guard_ready &= !kirby_assist_core::shared::controller::action_owner::native_grab_active(
+                guard_ready &= !kirby_assist_core::assistance::controller::action_owner::native_grab_active(
                     assessment.status,
                 ) && !capture.flags.capture_link;
                 guard_assessment = observations::incoming_fighter_assessment(
@@ -719,7 +719,7 @@ pub(super) unsafe fn collect_damage(capture: &CaptureContext, outward: f32) -> D
     };
     // Read reserved launch velocity only for the damage victim during hitstop.
     // Pinned FIGHTER_INSTANCE_WORK_ID_FLOAT_DAMAGE_SPEED_RESERVED_X/Y.
-    let launch_window = kirby_assist_core::shared::survival::launch_di_window(sdi_context.input_delay);
+    let launch_window = kirby_assist_core::assistance::survival::launch_di_window(sdi_context.input_delay);
     let di_context = (capture.config.auto_di.enabled
         && capture.own.damage_stop
         && launch_window.is_some_and(|window| sdi_context.remaining <= window)

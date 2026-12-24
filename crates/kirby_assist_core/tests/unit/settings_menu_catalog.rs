@@ -187,7 +187,7 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
 }
 #[test]
 fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
-    use crate::policies::ledge_trap::LedgeTrap;
+    use crate::assistance::ledge_trap::LedgeTrap;
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
     for kind in [10, 11] {
         let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();

@@ -2,9 +2,9 @@
 mod support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::policies::defense_response::Response;
+use kirby_assist_core::assistance::defense_response::Response;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
@@ -199,7 +199,7 @@ fn automatic_attacks_buffer_after_shield_release_without_spending_their_hold() {
 
 #[test]
 fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::assistance::reaction_rules::Engine;
     for (event, status) in [
         ("auto_roll", kirby_assist_core::fighters::native_states::ESCAPE_F),
         ("auto_spot_dodge", kirby_assist_core::fighters::native_states::ESCAPE),
@@ -211,7 +211,7 @@ fn every_auto_react_event_buffers_down_smash_but_keeps_up_smash_immediate() {
         for (action, first) in [("down_smash:1", 0), ("up_smash:1", MAPPER_A | MAPPER_ZR)] {
             let mut s = sequence(action);
             s.reaction =
-                kirby_assist_core::policies::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
+                kirby_assist_core::assistance::reaction_rules::Rule::parse(&format!("{event}:30:12")).unwrap();
             let rules = support::auto_react_rules(s);
             let target = support::stationary_target(status, [10., 0.], 0.);
             let mut engine = Engine::default();
@@ -291,7 +291,7 @@ fn automatic_buffer_does_not_feed_attacks_into_shieldstun_or_shield_hold() {
 
 #[test]
 fn automatic_reaction_and_defense_keep_shield_handoff_across_observation_gaps() {
-    use kirby_assist_core::policies::reaction_rules::{Engine, Rule};
+    use kirby_assist_core::assistance::reaction_rules::{Engine, Rule};
     use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
     use kirby_assist_core::fighters::native_states::{GUARD, GUARD_OFF, ESCAPE};
     let mut s = sequence("down_smash:4");

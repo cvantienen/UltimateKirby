@@ -1,10 +1,10 @@
 mod support;
 
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
 use kirby_assist_core::shared::observations::gameplay::GameplayContext;
-use kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS;
+use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::out_of_shield::{Context, OutOfShield};
+use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn c(frame: f32, status: i32) -> Context {
     Context {
@@ -224,7 +224,7 @@ fn uninterruptible_states_reject_grabs_while_native_guard_supplies_readiness() {
             22.);
         assert_eq!(out.owned, 0, "{status:#x}");
         assert_eq!(out.stick, None);
-        assert!(!kirby_assist_core::policies::out_of_shield::automatic_grab_ready(
+        assert!(!kirby_assist_core::assistance::out_of_shield::automatic_grab_ready(
             status,
             |_| true
         ));
@@ -282,7 +282,7 @@ fn a_grab_retry_cancels_if_target_leaves_range_or_becomes_invulnerable() {
 
 #[test]
 fn grab_dodge_admits_controllable_ground_movement_but_not_shieldstun_or_attacks() {
-    use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
+    use kirby_assist_core::assistance::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
     let enemy = GrabTarget {
         id: 2,
         status: kirby_assist_core::fighters::native_states::CATCH,
@@ -382,7 +382,7 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
         .owned,
         0
     );
-    use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
+    use kirby_assist_core::assistance::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
     let enemy = GrabTarget {
         id: 2,
         status: kirby_assist_core::fighters::native_states::CATCH,
@@ -532,7 +532,7 @@ fn automatic_grab_finishes_with_no_controller_or_target_left_reserved() {
 
 #[test]
 fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let cat=Catalog::parse("[bowser.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
@@ -606,7 +606,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
 
 #[test]
 fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let cat=Catalog::parse("[bowser.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n").unwrap();
@@ -810,7 +810,7 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
     }
 }
 
-fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::policies::reaction_rules::Resolved {
+fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::assistance::reaction_rules::Resolved {
     use kirby_assist_core::sequence_config::Catalog;
     let catalog = Catalog::parse(&format!(
         "[bowser.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
@@ -821,7 +821,7 @@ fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::policies::rea
 
 #[test]
 fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
-    use kirby_assist_core::policies::reaction_rules::Engine;
+    use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::config::settings::AssistSettings;
     use kirby_assist_core::fighters::{fighter_kinds, native_states::status};
     let rules = automatic_roll_event_rules("up_special:4,drift:opponent:1:30");

@@ -7,6 +7,15 @@ use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::settings_menu::{MENU_STICK_CLICK, MenuRow};
 use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_Y};
 
+fn menu_with_selection(kind: i32, selection: MenuSelection) -> SettingsMenu {
+    let mut menu = SettingsMenu {
+        kind: Some(kind),
+        ..Default::default()
+    };
+    menu.selections.insert(kind, selection);
+    menu
+}
+
 fn browsing_input(buttons: u32) -> MenuInput {
     MenuInput { available: true, bindings_blocked: true, buttons, physical: buttons, ..Default::default() }
 }
@@ -25,7 +34,7 @@ fn routed_input(buttons: u32, training: bool, bindings_blocked: bool) -> MenuInp
 
 #[test]
 fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticEvent;
     let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
     let presets = kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets::EMPTY;
     let mut selection = MenuSelection::new(&presets);
@@ -218,10 +227,8 @@ fn auto_tilt_switch_controls_all_configured_directions() {
     selection.tuning.set("tilt_turn_up", "true").unwrap();
     selection.show_modes();
     selection.row = MenuRow::TiltTurn;
-    let mut menu = SettingsMenu::default();
-    menu.kind = Some(kind);
+    let mut menu = menu_with_selection(kind, selection);
     menu.scope = true;
-    menu.selections.insert(kind, selection);
 
     let expected = TiltSettings { down: true, forward: false, up: true };
     assert_eq!(menu.posture_modes().1, expected);
@@ -256,9 +263,7 @@ fn check_retained_tuning_save(training: bool) {
     let mut selection = MenuSelection::new(&profile.menu_options);
     selection.set_training_category(3);
     selection.menu_hidden = false;
-    let mut menu = SettingsMenu::default();
-    menu.kind = Some(kind);
-    menu.selections.insert(kind, selection);
+    let mut menu = menu_with_selection(kind, selection);
     let mut input = MenuInput {
         available: true,
         bindings_blocked: true,
@@ -550,7 +555,7 @@ fn repository_lucina_and_kirby_keep_distinct_catalogs_and_l_mode_switching() {
     const MAPPER_R_STICK: u32 = MENU_STICK_CLICK;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
-    let (_, mut catalog) = kirby_assist_core::central_config::parse(
+    let (_, mut catalog) = kirby_assist_core::config::document::parse(
         &std::fs::read_to_string(root.join("configs.toml")).unwrap(),
     ).unwrap();
     for name in ["lucina", "kirby"] {
@@ -1217,9 +1222,7 @@ fn retained_menu_applies_auto_mash_once_without_granting_gameplay_scope() {
     selection.set_training_category(2);
     selection.menu_hidden = false;
     selection.row = MenuRow::AutoMash;
-    let mut menu = SettingsMenu::default();
-    menu.kind = Some(kind);
-    menu.selections.insert(kind, selection);
+    let mut menu = menu_with_selection(kind, selection);
     for buttons in [0, MAPPER_L, MAPPER_L | MAPPER_DPAD_RIGHT, MAPPER_L | MAPPER_DPAD_RIGHT, 0] {
         menu.input_retained_presentation(MenuInput {
             available: true,

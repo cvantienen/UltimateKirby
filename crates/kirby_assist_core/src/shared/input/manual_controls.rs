@@ -58,7 +58,7 @@ mod assist_handoff {
             } else {
                 // Pauses and duplicate polls cannot spend the jump fence.
                 self.clock.advance_pause(context, None, u16::MAX);
-                if self.clock.elapsed() >= crate::policies::move_input::ACCEPTANCE_TIMEOUT {
+                if self.clock.elapsed() >= crate::assistance::move_input::ACCEPTANCE_TIMEOUT {
                     self.pending = false;
                 }
             }
@@ -365,10 +365,10 @@ impl ManualOverlay {
     /// Only retryable policies may defer a pulse. Authored inputs stay literal.
     pub fn needs_release(
         &self,
-        owner: Option<crate::shared::controller::action_owner::Owner>,
+        owner: Option<crate::assistance::controller::action_owner::Owner>,
         requested: u32,
     ) -> bool {
-        use crate::shared::controller::action_owner::Owner;
+        use crate::assistance::controller::action_owner::Owner;
         use crate::shared::native_input::{MAPPER_A, MAPPER_B};
         let pulse = match owner {
             Some(Owner::Counter | Owner::Reflect) => MAPPER_B,
@@ -381,13 +381,13 @@ impl ManualOverlay {
     /// Do not turn an old held shield into a new dodge when automation releases it.
     pub fn apply_for_owner(
         &mut self,
-        owner: Option<crate::shared::controller::action_owner::Owner>,
+        owner: Option<crate::assistance::controller::action_owner::Owner>,
         human: ButtonTrace,
         physical_stick: [f32; 2],
         consumed: u32,
         output: crate::shared::observations::gameplay::ControllerOutput,
     ) -> ManualFrame {
-        use crate::shared::controller::{action_owner::Owner, mode_rules::ModeRules};
+        use crate::assistance::controller::{action_owner::Owner, mode_rules::ModeRules};
         use crate::shared::native_input::{fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
         let tech = owner == Some(Owner::Safety);
         let blocked = self.guard_handoff.sample(

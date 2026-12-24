@@ -4,7 +4,7 @@
 //! The live adapter supplies a bounded collision forecast through [`TechContext`]
 //! and this scheduler handles timing, release, cooldown, and native delivery.
 use crate::fighters::native_states::status;
-use crate::shared::survival::tech_prediction::{is_tech_status, is_tumble_status};
+use crate::assistance::survival::tech_prediction::{is_tech_status, is_tumble_status};
 /// Ultimate allows eleven frames before impact.
 pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 11;
 /// Sets the upper bound for input delay frames.
@@ -132,6 +132,12 @@ pub struct TechDiagnostic {
     pub waiting_for_mapper: bool,
     pub waiting_for_native: bool,
     pub native_guard: Option<bool>,
+}
+
+struct NativeTiming {
+    reaction_remaining: Option<f32>,
+    window: u16,
+    native_guard: Option<bool>,
 }
 
 #[derive(Default)]
@@ -270,26 +276,15 @@ impl TechInput {
         reaction_remaining: Option<f32>,
         window: u16,
     ) -> TechOutput {
-        self.sample_native(enabled, takeover, cooldown, ctx, reaction_remaining, window, None)
+        self.sample_native(enabled, takeover, cooldown, ctx, NativeTiming {
+            reaction_remaining, window, native_guard: None,
+        })
     }
     /// The mapped packet is not yet proof that the fighter consumed Guard.
     /// Observe ControlModule's game-visible Guard/GuardHold before releasing a
     /// mapped press, and before treating a held native guard as freshly armed.
+    #[expect(clippy::too_many_arguments, reason = "preserve the public tech input API used by host tests and adapters")]
     pub fn sample_with_native_delivery(
-        &mut self,
-        enabled: bool,
-        takeover: bool,
-        cooldown: u16,
-        mut ctx: TechContext,
-        reaction_remaining: Option<f32>,
-        window: u16,
-        native_guard: bool,
-    ) -> TechOutput {
-        ctx.previous_guard |= native_guard;
-        self.sample_native(enabled, takeover, cooldown, ctx, reaction_remaining, window, Some(native_guard))
-    }
-    /// Samples the native.
-    fn sample_native(
         &mut self,
         enabled: bool,
         takeover: bool,
@@ -297,8 +292,23 @@ impl TechInput {
         ctx: TechContext,
         reaction_remaining: Option<f32>,
         window: u16,
-        native_guard: Option<bool>,
+        native_guard: bool,
     ) -> TechOutput {
+        self.sample_native(enabled, takeover, cooldown, ctx, NativeTiming {
+            reaction_remaining, window, native_guard: Some(native_guard),
+        })
+    }
+
+    fn sample_native(
+        &mut self,
+        enabled: bool,
+        takeover: bool,
+        cooldown: u16,
+        mut ctx: TechContext,
+        timing: NativeTiming,
+    ) -> TechOutput {
+        let NativeTiming { reaction_remaining, window, native_guard } = timing;
+        ctx.previous_guard |= native_guard == Some(true);
         if self.last.is_some_and(|last| last.object != ctx.object) {
             *self = Self::default();
         }
@@ -359,7 +369,8 @@ impl TechInput {
         // The command-grab slam needs a tighter arrival margin than ordinary
         // tumble. Re-evaluate contact rather than replaying an old prediction.
         let arrival_lead = native_arrival_lead(window);
-        let due = ctx.contact_lead().is_some_and(|lead| lead <= arrival_lead);
+        let contact_lead = ctx.contact_lead();
+        let due = contact_lead.is_some_and(|lead| lead <= arrival_lead);
         if !due || !eligible {
             let output = self.hold(TechOutput {
                 press: false,
@@ -367,7 +378,7 @@ impl TechInput {
                     && ctx.prepare_guard
                     // Only a fresh, near contact can reserve inputs. Broad
                     // hitstop preparation would starve SDI for an entire hit.
-                    && ctx.contact_lead().is_some_and(|lead| {
+                    && contact_lead.is_some_and(|lead| {
                         lead <= arrival_lead + NEAR_CONTACT_EXTRA_MARGIN_FRAMES
                     })
                     && eligible,

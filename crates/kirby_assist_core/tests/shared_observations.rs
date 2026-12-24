@@ -367,7 +367,7 @@ fn recovery_opening_requires_both_deadlines_and_rejects_equal_or_unknown_end() {
 
 #[test]
 fn earliest_observed_contact_survives_catalog_warnings_and_unrelated_misses() {
-    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment as A;
+    use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment as A;
     let far = A::ObservedGeometry { source: Some(1), time: Some(5.), hit: true };
     let near = A::ObservedGeometry { source: Some(2), time: Some(2.), hit: true };
     let warning = A::WarningOnly { source: Some(3), requires_guard: true };

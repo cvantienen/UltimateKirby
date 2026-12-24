@@ -581,6 +581,6 @@ pub mod layout {
 
     #[cfg(test)]
     mod tests {
-        include!("../../tests/unit/sequence_layout.rs");
+        include!("../../../tests/unit/sequence_layout.rs");
     }
 }

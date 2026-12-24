@@ -89,7 +89,7 @@ mod live {
     #[path = "../../../src/game_reader/adapters/damage.rs"]
     mod damage;
     use crate::game_reader::{Object, QUERIES};
-    use kirby_assist_core::shared::survival::combat_assist::SdiContext;
+    use kirby_assist_core::assistance::survival::combat_assist::SdiContext;
     fn hit(object: u32, remaining: u64) -> SdiContext {
         SdiContext { object, remaining, damage_stop: true, damage_percent: 0., input_delay: 0., outward: 1. }
     }
@@ -141,8 +141,8 @@ mod live {
             unsafe { damage::observe(&frame::FrameReads, &mut o, hit(1, 12), None, false) };
         assert!(trajectory.is_none());
         assert!(safety.is_some());
-        let mut sdi = kirby_assist_core::shared::survival::combat_assist::SdiState::default();
-        let context = kirby_assist_core::shared::survival::combat_assist::SdiContext {
+        let mut sdi = kirby_assist_core::assistance::survival::combat_assist::SdiState::default();
+        let context = kirby_assist_core::assistance::survival::combat_assist::SdiContext {
             object: 1,
             damage_stop: true,
             damage_percent: 60.0,
@@ -156,7 +156,7 @@ mod live {
         assert!(sdi
             .sample_exclusive_with_previous(
                 true,
-                kirby_assist_core::shared::survival::combat_assist::SdiContext {
+                kirby_assist_core::assistance::survival::combat_assist::SdiContext {
                     damage_percent: 60.01,
                     ..context
                 },

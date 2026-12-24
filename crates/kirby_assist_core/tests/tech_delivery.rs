@@ -1,12 +1,12 @@
 use kirby_assist_core::fighters::native_states::{situation, status};
-use kirby_assist_core::shared::survival::tech_input::native_contact_due;
+use kirby_assist_core::assistance::survival::tech_input::native_contact_due;
 use kirby_assist_core as core_api;
 #[path = "unit/mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_guard};
-use kirby_assist_core::shared::controller::action_owner::{Owner, exclusive_output, safety_output_with_deadline};
+use kirby_assist_core::assistance::controller::action_owner::{Owner, exclusive_output, safety_output_with_deadline};
 use kirby_assist_core::shared::native_input::{MAPPED_GUARD, MAPPER_ZR};
-use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput, TechOutput};
+use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput, TechOutput};
 fn context() -> TechContext {
     TechContext {
         object: 1,

@@ -1,6 +1,7 @@
 use super::*;
+use kirby_assist_core::assistance::controller::action_owner::Owner;
 use kirby_assist_core::shared::{
-    controller::action_owner::Owner, observations::observation::SnapshotId,
+    observations::observation::SnapshotId,
     reliability::{ActionPhase, ClockDomain},
 };
 

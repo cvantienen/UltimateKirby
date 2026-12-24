@@ -4,15 +4,19 @@
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
-use kirby_assist_core::policies::out_of_shield::Context as ShieldContext;
-use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
+use kirby_assist_core::assistance::out_of_shield::Context as ShieldContext;
+use kirby_assist_core::assistance::reaction_rules::{Candidate, Resolved};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
 
 pub fn bowser_settings() -> AssistSettings {
+    fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
+}
+
+pub fn fighter_settings(kind: i32) -> AssistSettings {
     AssistSettings {
-        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        fighter_kind: kind,
         ..Default::default()
     }
 }

@@ -59,9 +59,7 @@ fn browser_tabs_and_inline_actions_remain_visible_with_page_content() {
             for label in ["Ledge", "Buttons", "Assists", "Fighter", "Style", "Logs", "Actions"] {
                 assert!(trace.text.iter().any(|text| text == label), "{label}");
             }
-            for pane in ["##page_content"] {
-                assert!(trace.finished.iter().any(|region| region.name == pane && region.height > 0.));
-            }
+            assert!(trace.finished.iter().any(|region| region.name == "##page_content" && region.height > 0.));
         });
     }
 }
@@ -967,9 +965,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
             render_default(&focused, width, height);
             TRACE.with(|t| {
                 let t = t.borrow();
-                for id in ["##workspace"] {
-                    assert!(t.finished.iter().any(|r| r.name == id && r.height > 0. && r.width > 0.));
-                }
+                assert!(t.finished.iter().any(|r| r.name == "##workspace" && r.height > 0. && r.width > 0.));
                 assert_eq!((t.children, t.vars, t.colors, t.fonts), (0, 0, 0, 0));
             });
         }
@@ -997,7 +993,7 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     assert!(editor.editor_workspace);
     assert!(!editor.draft.is_empty());
     assert!(!menu.menu_actions().iter().any(|a| matches!(*a, "Step tools" | "Manage recipe")));
-    input(&mut menu, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, true);
+    input(&mut menu, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
     input(&mut menu, p, MAPPER_L, true);
@@ -1074,7 +1070,7 @@ fn controller_only_editor_routes_return_to_the_selected_sequence() {
     let command = |menu: &mut MenuSelection, label| direct_command(menu, p, label, true);
     let down = |menu: &mut MenuSelection| {
         input(menu, p, MAPPER_L, true);
-        input(menu, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, true);
+        input(menu, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
         input(menu, p, MAPPER_L, true);
     };
     let row = m.row;
@@ -1128,7 +1124,7 @@ fn controller_only_appearance_and_assist_saves() {
         input(m, p, MAPPER_L | button, true);
         input(m, p, MAPPER_L, true);
     };
-    let down = kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    let down = kirby_assist_core::assistance::ledge_trap::DPAD_DOWN;
     let right = kirby_assist_core::manual_controls::DPAD_RIGHT;
     direct_command(&mut m, p, "Assist settings", true);
     for _ in 0..MenuSelection::ASSIST_ROWS.len() {
@@ -1259,7 +1255,7 @@ fn fighter_footer_distinguishes_section_expansion_from_field_actions() {
     input(&mut menu, profile, MAPPER_L, true);
     input(&mut menu, profile, MAPPER_L | MENU_STICK_CLICK, true);
     input(&mut menu, profile, MAPPER_L, true);
-    input(&mut menu, profile, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, true);
+    input(&mut menu, profile, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
     input(&mut menu, profile, MAPPER_L, true);
     for width in [240, 900] {
         menu.appearance.width = width;
@@ -1321,7 +1317,7 @@ fn fighter_dropdown_wraps_to_the_last_choice_without_stale_scroll() {
     assert_eq!(menu.dropdown_title(), Some("Fighter"));
     for (direction, expected, position) in [
         (kirby_assist_core::manual_controls::DPAD_UP, "Twelve", "12 / 12"),
-        (kirby_assist_core::policies::ledge_trap::DPAD_DOWN, "One", "1 / 12"),
+        (kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, "One", "1 / 12"),
     ] {
         input(&mut menu, profile, MAPPER_L | direction, true);
         input(&mut menu, profile, MAPPER_L, true);

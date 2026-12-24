@@ -1,4 +1,4 @@
-pub mod bindings {
+mod bindings {
     use super::*;
     #[derive(Clone, Copy)]
     pub struct ImVec2_c {

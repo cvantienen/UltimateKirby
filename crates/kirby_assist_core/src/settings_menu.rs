@@ -27,7 +27,7 @@ mod panel;
 use crate::config::settings::AssistSettings;
 use crate::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_SIDES, DPAD_UP};
-use crate::policies::ledge_trap::DPAD_DOWN;
+use crate::assistance::ledge_trap::DPAD_DOWN;
 use crate::shared::native_input::{
     ControlLayout, MAPPER_A, MAPPER_B, MAPPER_DPAD_BUTTONS, MAPPER_L, MAPPER_MINUS, MAPPER_PLUS,
     MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
@@ -68,6 +68,13 @@ impl HoldRepeat {
     /// A zero or changed direction restarts the delay and never repeats.
     pub(crate) fn step(&mut self, direction: u32) -> bool {
         self.repeat(direction, true)
+    }
+
+    /// Reject diagonals and reset the repeat delay even on non-repeatable presses.
+    fn direction_due(&mut self, pad: u32, pressed: u32, repeatable: bool) -> bool {
+        let single = pad.count_ones() == 1;
+        let repeat = self.step(if single && repeatable { pad } else { 0 });
+        single && (pressed & pad != 0 || repeat)
     }
 
     fn repeat(&mut self, direction: u32, accelerate: bool) -> bool {
@@ -474,7 +481,7 @@ impl MenuSelection {
                 continue;
             };
             if sequence.reaction.active() != (slot == PresetSlot::AutoReact)
-                || crate::policies::reaction_rules::validate_response(sequence).is_err()
+                || crate::assistance::reaction_rules::validate_response(sequence).is_err()
             {
                 continue;
             }
@@ -533,7 +540,7 @@ impl MenuSelection {
         if choices::is_blank(&sequence) {
             return Some("Add an action before testing or saving".into());
         }
-        crate::policies::reaction_rules::validate_response(sequence).err()
+        crate::assistance::reaction_rules::validate_response(sequence).err()
     }
     pub fn has_edits(&self) -> bool {
         self.tuning.0 != self.saved_tuning.0
@@ -830,8 +837,15 @@ impl MenuSelection {
         self.content_changed();
     }
 }
-/// Advances the selected choice to the next value.
-/// Moves to the next choice.
+
+/// Visit each candidate once, wrapping back to the starting point last.
+fn cycle_indices(mut index: usize, count: usize, forward: bool) -> impl Iterator<Item = usize> {
+    (0..count).map(move |_| {
+        index = cycle(index, count, forward);
+        index
+    })
+}
+
 fn cycle(index: usize, count: usize, forward: bool) -> usize {
     if count == 0 {
         return 0;

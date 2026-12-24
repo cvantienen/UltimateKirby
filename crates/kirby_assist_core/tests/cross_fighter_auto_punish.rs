@@ -5,7 +5,7 @@ use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, ObservedOpponent as Target};
 use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_ZR};
-use kirby_assist_core::policies::reaction_rules::{
+use kirby_assist_core::assistance::reaction_rules::{
     Candidate, Engine, Resolved, sample_optional_simple, simple_readiness,
 };
 use kirby_assist_core::sequence_config::Catalog;
@@ -208,7 +208,7 @@ fn timing_resolver_includes_recipe_setup_and_controller_latency() {
 #[test]
 fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
     use kirby_assist_core::fighters::fighter_kinds::LUCINA;
-    use kirby_assist_core::policies::reaction_rules::Feedback;
+    use kirby_assist_core::assistance::reaction_rules::Feedback;
     let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=down_tilt:1\n").unwrap();
     let rules = support::auto_react_rules(catalog.entries()[0].sequence);
     for (readiness, threat, deadline, reason) in [
@@ -253,7 +253,7 @@ fn timing_resolver_rejects_ambiguous_inputs_and_unknown_jump_setup() {
         assert_eq!(engine.sample_simple_ready(true, &rules,
             AssistSettings { fighter_kind: LUCINA, ..Default::default() },
             context(), target, None, [true; 3]).owned, 0);
-        assert_eq!(engine.feedback, kirby_assist_core::policies::reaction_rules::Feedback::UnknownTiming);
+        assert_eq!(engine.feedback, kirby_assist_core::assistance::reaction_rules::Feedback::UnknownTiming);
     }
 }
 
@@ -476,7 +476,7 @@ fn grab_backup_and_grab_dodge_floor_requirements_are_independent_of_auto_react()
 
 #[test]
 fn enabled_families_request_only_their_own_backup_and_dodge_observations() {
-    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticEvent;
     for (event, shield, dodge) in [
         ("auto_shield_backup", true, false),
         ("auto_grab_dodged", false, true),
@@ -540,10 +540,10 @@ fn unconfigured_fighters_do_not_allocate_but_reuse_prepared_roll_storage() {
 
 #[test]
 fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() {
-    use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+    use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
     let ordinary = rules(&[("auto_shield_backup", "up_smash:4")]);
     let ordinary_backup = ordinary
-        .automatic_sequence(kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup)
+        .automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::ShieldBackup)
         .expect("configured ordinary shield backup");
     let up_b = rules(&[("auto_shield_backup", "up_special:4")]);
     let profiles = FighterProfiles::default();
@@ -583,7 +583,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 },
                 AutomaticConfig {
                     backup: rules.automatic_sequence(
-                        kirby_assist_core::policies::reaction_rules::AutomaticEvent::ShieldBackup,
+                        kirby_assist_core::assistance::reaction_rules::AutomaticEvent::ShieldBackup,
                     ),
                     ..Default::default()
                 },

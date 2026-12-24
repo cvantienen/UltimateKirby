@@ -3,7 +3,7 @@
 mod copy;
 use super::*;
 use crate::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
-use crate::policies::ledge_trap::DPAD_DOWN;
+use crate::assistance::ledge_trap::DPAD_DOWN;
 use crate::settings_menu::RecipePanel;
 
 #[derive(Clone, Copy)]
@@ -157,14 +157,8 @@ fn navigate_group(
     if nav & (DPAD_LEFT | DPAD_RIGHT) == 0 {
         return (group, step_item(item, items, nav));
     }
-    let mut next = group;
-    for _ in 0..groups {
-        next = cycle(next, groups, nav & DPAD_RIGHT != 0);
-        if has_entries(next) {
-            return (next, 0);
-        }
-    }
-    (group, 0)
+    let next = cycle_indices(group, groups, nav & DPAD_RIGHT != 0).find(|&i| has_entries(i));
+    (next.unwrap_or(group), 0)
 }
 /// Replacing a move keeps its configured hold. Until-takeover (0 frames)
 /// transfers only to another shield button input.

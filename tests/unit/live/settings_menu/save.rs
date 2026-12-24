@@ -98,11 +98,11 @@ fn verified_writer_allocates_exact_length_before_writing_and_readback() {
 fn switch_missing_file_errors_do_not_hide_other_failures() {
     assert!(is_not_found(&io::Error::from(io::ErrorKind::NotFound)));
     assert!(is_not_found(&io::Error::from_raw_os_error(0x202)));
-    assert!(is_not_found(&io::Error::new(io::ErrorKind::Other, "Result code: 514")));
+    assert!(is_not_found(&io::Error::other("Result code: 514")));
     for error in [
         io::Error::from(io::ErrorKind::PermissionDenied),
         io::Error::from_raw_os_error(0x402),
-        io::Error::new(io::ErrorKind::Other, "Result code: 1026"),
+        io::Error::other("Result code: 1026"),
     ] {
         assert!(!is_not_found(&error));
     }
@@ -819,7 +819,7 @@ fn unchanged_recipe_save_does_not_replace_file_or_backup() {
     let mut j = job();
     let source = "[yoshi.roll.grab]\nname='Grab'\nstart_delay=4\nactions='walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range'\n";
     j.name = Some("Grab".into());
-    fs::write(&path, &source).unwrap();
+    fs::write(&path, source).unwrap();
     fs::write(&backup, "previous backup must stay").unwrap();
     for _ in 0..4 {
         let (_, changed) = write_recipe_paths(&j, &path, &temp, &backup).unwrap();

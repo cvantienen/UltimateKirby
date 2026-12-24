@@ -390,26 +390,27 @@ fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: 
         "LEDGE TRAPS"
     };
     let name = profile.name;
-    if selection.menu_action_cursor.is_some() {
-        format!("{name} · ACTIONS")
+    let title = if selection.menu_action_cursor.is_some() {
+        "ACTIONS"
     } else if selection.assist_rule_page() {
-        format!("{name} · ASSIST RULES")
+        "ASSIST RULES"
     } else if selection.tuning_page {
-        format!("{name} · FIGHTER SETTINGS")
-    } else if selection.quick_menu {
-        format!("{name} · {list}")
-    } else if selection.training_categories_active && !selection.recipe_editing && !selection.managing() {
-        format!("{name} · {list}")
+        "FIGHTER SETTINGS"
+    } else if selection.quick_menu
+        || (selection.training_categories_active && !selection.recipe_editing && !selection.managing())
+    {
+        list
     } else if selection.modes_menu {
-        format!("{name} · MODES")
+        "MODES"
     } else if selection.managing() {
-        format!("{name} · MANAGE LIST")
+        "MANAGE LIST"
     } else if selection.recipe_editing {
-        format!("{name} · EDIT RECIPE")
+        "EDIT RECIPE"
     } else {
         let row_number = values.iter().position(|v| v.row == selection.row).map_or(0, |i| i + 1);
-        format!("{name} · {list} · {row_number} of {}", values.len())
-    }
+        return format!("{name} · {list} · {row_number} of {}", values.len());
+    };
+    format!("{name} · {title}")
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.

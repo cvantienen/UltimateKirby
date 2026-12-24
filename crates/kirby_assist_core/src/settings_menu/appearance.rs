@@ -249,15 +249,12 @@ impl MenuSelection {
         if self.menu_hidden || !self.appearance_page() || !self.menu_navigation() {
             return None;
         }
-        let single = pad.count_ones() == 1;
-        let repeat = self.hold.step(if single { pad } else { 0 });
-        if single && (pressed & pad != 0 || repeat) {
+        if self.hold.direction_due(pad, pressed, true) {
             match pad {
                 DPAD_UP | DPAD_DOWN => {
-                    let mut next = self.appearance_row;
-                    for _ in 0..Self::APPEARANCE_ROWS {
-                        next = cycle(next, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
-                        if self.appearance_visible(next) { self.appearance_row = next; break; }
+                    let mut rows = cycle_indices(self.appearance_row, Self::APPEARANCE_ROWS, pad == DPAD_DOWN);
+                    if let Some(next) = rows.find(|&row| self.appearance_visible(row)) {
+                        self.appearance_row = next;
                     }
                 }
                 _ if self.appearance_row < 12 => self.adjust_appearance(pad == DPAD_RIGHT),

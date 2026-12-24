@@ -2,7 +2,7 @@
 use super::super::frame::FrameReads;
 use super::*;
 use kirby_assist_core::fighters::{fighter_data, native_states::{self, situation, status, work_ids}};
-use kirby_assist_core::policies::{autopilot_guard, reaction_rules};
+use kirby_assist_core::assistance::{autopilot_guard, reaction_rules};
 use kirby_assist_core::shared::observations::{battle_objects::{self, FightersInGame}, gameplay};
 
 /// Preserve the occupied roster slot for grab tracking. Filter a known source
@@ -207,7 +207,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
 ) -> Option<(Opponent, f32)> {
     let roster = reads.roster()?;
     use kirby_assist_core::fighters::native_states::situation::AIR;
-    use kirby_assist_core::policies::auto_spacing::proximity_entry;
+    use kirby_assist_core::assistance::auto_spacing::proximity_entry;
     use kirby_assist_core::shared::observations::battle_objects::distance_squared;
     use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 
@@ -428,7 +428,7 @@ pub(in super::super) unsafe fn rule_targets(
         let event = reaction_rules::simple_event_for_status(status);
         let watch_event = available && watch_events && event.is_some();
         let grab = available && watch_shield_punish
-            && kirby_assist_core::policies::out_of_shield::automatic_shield_target_status(status);
+            && kirby_assist_core::assistance::out_of_shield::automatic_shield_target_status(status);
         if (!grab && !watch_event && follow != Some(id)) || reads.capture_link(enemy) {
             continue;
         }
@@ -521,8 +521,8 @@ pub(in super::super) unsafe fn tracked_ledge_clock(reads: &FrameReads) -> Option
         cliff_position,
         situation: reads.situation_kind(object),
         // One read on the already locked actor, only while actually at ledge.
-        vulnerable: (kirby_assist_core::policies::ledge_trap::CLIFF_CATCH_MOVE
-            ..=kirby_assist_core::policies::ledge_trap::CLIFF_WAIT)
+        vulnerable: (kirby_assist_core::assistance::ledge_trap::CLIFF_CATCH_MOVE
+            ..=kirby_assist_core::assistance::ledge_trap::CLIFF_WAIT)
             .contains(&status)
             && game::target_vulnerability(object) == Some(true),
         position: reads.position(object),
@@ -681,7 +681,7 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
         }
         // An idle hang must not mask another fighter's selected getup.
         // Only an already playing timeline locks a target.
-        let slot = kirby_assist_core::policies::ledge_trap::option_slot(status)
+        let slot = kirby_assist_core::assistance::ledge_trap::option_slot(status)
             .or_else(|| drop.then_some(kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot::Drop));
         let responding = !preview && slot.is_some_and(|slot| settings.sequence_overrides[slot as usize].is_some());
         if nearest.as_ref().is_none_or(|(active, best, _)| {
@@ -701,8 +701,8 @@ pub(in super::super) unsafe fn grab_targets(
     own: *mut game::Object,
     own_id: u32,
     fallback: autopilot_guard::Envelope,
-) -> kirby_assist_core::policies::spot_dodge::GrabTargets {
-    use kirby_assist_core::policies::spot_dodge::GrabTargets;
+) -> kirby_assist_core::assistance::spot_dodge::GrabTargets {
+    use kirby_assist_core::assistance::spot_dodge::GrabTargets;
 
     let mut targets = GrabTargets::default();
     let Some(roster) = reads.roster() else {
@@ -720,7 +720,7 @@ pub(in super::super) unsafe fn grab_targets(
         let Some(grab) = fighter_data::ordinary_grab(enemy_kind, status) else {
             continue;
         };
-        use kirby_assist_core::policies::spot_dodge::GrabForecast;
+        use kirby_assist_core::assistance::spot_dodge::GrabForecast;
         let stopped = reads.is_stop(enemy);
         let frame = reads.motion_frame(enemy);
         let velocity = reads.movement_velocity(enemy, stopped);
@@ -746,7 +746,7 @@ pub(in super::super) unsafe fn grab_targets(
             if !(0.01..=10.).contains(&scale) { continue; }
             reach * scale
         } else { 0. };
-        targets[slot] = Some(kirby_assist_core::policies::spot_dodge::Target {
+        targets[slot] = Some(kirby_assist_core::assistance::spot_dodge::Target {
             id,
             status,
             motion: reads.motion_kind(enemy),

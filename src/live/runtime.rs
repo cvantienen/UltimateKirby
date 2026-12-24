@@ -181,7 +181,6 @@ pub(super) fn set_runtime_enabled(enabled: bool) -> bool {
 /// Independent HID worker; native scene ownership still comes from callbacks.
 #[cfg(not(test))]
 pub(super) mod master_switch {
-    //! The master gesture stays available independently of assistance and rendering.
     use super::*;
     use kirby_assist_core::runtime::runtime_toggle::RuntimeToggle;
 

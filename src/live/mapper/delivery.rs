@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn held_mapped_guard_does_not_restart_the_human_tech_lockout() {
-        use kirby_assist_core::shared::survival::tech_input::{TechContext, TechInput};
+        use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
         let mut state = State::new();
         let mut tech = TechInput::default();
         let mut context = TechContext {

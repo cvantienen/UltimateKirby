@@ -151,6 +151,12 @@ pub mod observation {
         pub local: u32,
     }
 
+    impl SnapshotId {
+        pub(crate) fn same_session(self, other: Self) -> bool {
+            self.local == other.local && self.generation == other.generation
+        }
+    }
+
     /// Identity and wall-clock limit of copied live information. Freshness alone
     /// does not establish controller-update or native-object validity.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -482,9 +482,23 @@ fn first_idle_counter_survives_a_later_result_and_counter_reset() {
     assert_eq!(u64::from_le_bytes(buffer.as_bytes()[248..256].try_into().unwrap()), (1 << 32) | 683);
 }
 
+fn assert_decoded(bytes: &[u8], assertions: &str) {
+    use std::process::{Command, Stdio};
+    let script = format!(r#"
+import sys
+from workbench_battle import decode
+result = decode(sys.stdin.buffer.read())
+{assertions}"#);
+    let mut child = Command::new("python3").args(["-B", "-c", &script])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(bytes).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
 #[test]
 fn opening_reports_retain_earlier_timestamps_and_zero_counter_provenance() {
-    use std::{io::Write, process::{Command, Stdio}};
     let now = Instant::now();
     let mut state = State::new(Recording::new(8192).unwrap(), now);
     let mut opening = [None; 8];
@@ -507,12 +521,7 @@ fn opening_reports_retain_earlier_timestamps_and_zero_counter_provenance() {
     let quality = state.match_quality().unwrap();
     let buffer = state.buffer.as_mut().unwrap();
     seal_quality(buffer, quality);
-    let decoder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/workbench_app");
-    let mut child = Command::new("python3").args(["-B", "-c", r#"
-import sys
-sys.path.insert(0,sys.argv[1])
-from workbench_battle import decode
-result = decode(sys.stdin.buffer.read())
+    assert_decoded(buffer.as_bytes(), r#"
 first, = result['records']
 assert first['time_us'] == 8000 and first['global_counter'] == 0
 assert result['summary']['coverage']['opening_mapper_reports'] == 2
@@ -520,16 +529,11 @@ assert [p['time_us'] for p in first['controllers']] == ['0','1000']
 assert [p['mapped_time_us'] for p in first['controllers']] == ['100','1100']
 assert all(p['before_first_sample'] and p['sample_association']=='same_counter' and p['update'] is None
            for p in first['controllers'])
-"#]).arg(decoder).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+"#);
 }
 
 #[test]
 fn slow_mapper_polls_and_final_detached_inputs_survive_the_binary_round_trip() {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
     let now = Instant::now();
     let origin = now - Duration::from_millis(100);
     let mut state = State::new(Recording::new(8192).unwrap(), now);
@@ -571,12 +575,7 @@ fn slow_mapper_polls_and_final_detached_inputs_survive_the_binary_round_trip() {
     assert_eq!(quality.metrics.omitted_controllers, 0);
     let buffer = state.buffer.as_mut().unwrap();
     seal_quality(buffer, quality);
-    let decoder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/workbench_app");
-    let mut child = Command::new("python3").args(["-B", "-c", r#"
-import sys
-sys.path.insert(0,sys.argv[1])
-from workbench_battle import decode
-result = decode(sys.stdin.buffer.read())
+    assert_decoded(buffer.as_bytes(), r#"
 first, last = result['records']
 assert [(r['global_counter'], r['counter_source']) for r in (first,last)] == [(0,'raw'),(1,'validated')]
 q = result['summary']['quality']
@@ -589,10 +588,7 @@ for row in (first,last):
     assert all(c['update'] is None and not c['verified_current'] for c in row['controllers'])
 assert first['controllers'][0]['time_us'] == '38000'
 assert first['controllers'][1]['mapped_time_us'] == '48000'
-"#]).arg(decoder).stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+"#);
 }
 
 #[test]
@@ -917,19 +913,12 @@ fn unread_tail_and_previously_fenced_polls_survive_teardown() {
     assert_eq!(buffer.metrics().omitted_controllers, 1);
     assert_eq!(state.skipped, 3);
     assert_eq!(buffer.as_bytes()[120], 1);
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("python3").args(["-B", "-c", r#"
-from workbench_battle import decode
-import sys
-result = decode(sys.stdin.buffer.read())
+    assert_decoded(buffer.as_bytes(), r#"
 row, = result['records']
 assert len(row['controllers']) == 1
 assert any(str(loss['from_update']) == '2' and str(loss['to_update']) == '4'
            and loss['from_time_us'] is None for loss in row['losses'])
-"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
-        .stdin(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
-    assert!(child.wait().unwrap().success());
+"#);
 }
 
 #[test]
@@ -990,20 +979,13 @@ fn streaming_pressure_keeps_the_controller_timeline_and_reports_skipped_details(
     assert_eq!(part.metrics().omitted_queries, 96);
     assert_eq!(state.status().records, 4);
     assert_eq!(state.status().quality.unwrap().metrics.dropped_on_full, 3);
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("python3").args(["-B", "-c", r#"
-import sys
-from workbench_battle import decode
-data = decode(sys.stdin.buffer.read())
-assert [r['global_counter'] for r in data['records']] == [1, 2, 3]
-assert all(len(r['controllers']) == len(r['fighters']) == 1 for r in data['records'])
-coverage = data['summary']['coverage']
+    assert_decoded(part.as_bytes(), r#"
+assert [r['global_counter'] for r in result['records']] == [1, 2, 3]
+assert all(len(r['controllers']) == len(r['fighters']) == 1 for r in result['records'])
+coverage = result['summary']['coverage']
 assert coverage['query_dropped'] == 96 and coverage['geometry_dropped'] == 15
-assert data['summary']['quality']['observation_coverage_complete'] == 'false'
-"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
-        .stdin(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(part.as_bytes()).unwrap();
-    assert!(child.wait().unwrap().success());
+assert result['summary']['quality']['observation_coverage_complete'] == 'false'
+"#);
 }
 
 #[test]
@@ -1361,6 +1343,13 @@ fn staging_recycles_the_buffer_without_reporting_a_save_before_verified_rename()
     assert!(!state.status().pending);
 }
 
+fn record_dense_update(state: &mut State, now: Instant, update: u64) {
+    state.observe_objects(sample(now, 1, update), now, &[], true, true);
+    let active = state.buffer.as_mut().unwrap();
+    active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
+        &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
+}
+
 #[test]
 fn packed_stream_reuses_three_capture_buffers_while_sd_is_stalled() {
     let (buffer, spares) = allocate_buffers(3, STREAM_PART_BYTES).unwrap();
@@ -1371,10 +1360,7 @@ fn packed_stream_reuses_three_capture_buffers_while_sd_is_stalled() {
     let mut originals = Vec::new();
     for update in 1..=1500 {
         let now = Instant::now();
-        state.observe_objects(sample(now, 1, update), now, &[], true, true);
-        let active = state.buffer.as_mut().unwrap();
-        active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
-            &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
+        record_dense_update(&mut state, now, update);
         if let Some(mut sealed) = state.take_ready_job(now, true, true) {
             let quality = state.writing_quality.take().unwrap();
             assert!(queue.push(sealed.as_bytes(), quality));
@@ -1404,12 +1390,8 @@ fn large_stream_preserves_updates_while_the_sd_writer_holds_the_first_part() {
     // This used to fill them after only 346 updates.
     for update in 1..=750 {
         let now = Instant::now();
-        let observation = sample(now, 1, update);
-        state.observe_objects(observation, now, &[], true, true);
-        let active = state.buffer.as_mut().unwrap();
-        active.attach_details(1, update, &[query(now, update); 640], &[], Coverage::default(),
-            &[geometry(now, update); 68], GeometryCoverage::default()).unwrap();
-        assert!(active.is_active());
+        record_dense_update(&mut state, now, update);
+        assert!(state.buffer.as_ref().unwrap().is_active());
         if writing.is_none() {
             writing = state.take_ready_job(now, true, true);
         }
@@ -1512,17 +1494,11 @@ fn rotation_preserves_missing_updates_across_chunks() {
     assert_eq!(buffer.metrics().gaps, 1);
     assert_eq!(u64::from_le_bytes(buffer.as_bytes()[136..144].try_into().unwrap()), 2);
     // A continuation must be independently decodable without its predecessor.
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("python3").args(["-B", "-c", r#"
-import sys
-from workbench_battle import decode
-summary = decode(sys.stdin.buffer.read())['summary']
+    assert_decoded(buffer.as_bytes(), r#"
+summary = result['summary']
 assert summary['quality']['global_counter_skipped'] == '2'
 assert summary['quality']['observation_coverage_complete'] == 'false'
-"#]).current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/workbench_app"))
-        .stdin(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(buffer.as_bytes()).unwrap();
-    assert!(child.wait().unwrap().success());
+"#);
 }
 
 #[test]

@@ -1,12 +1,12 @@
 use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_tuning::*;
-use kirby_assist_core::policies::{autopilot_guard, spot_dodge};
-use kirby_assist_core::policies::autopilot_guard::Hitbox;
-use kirby_assist_core::policies::spot_dodge::{Context, Target};
+use kirby_assist_core::assistance::{autopilot_guard, spot_dodge};
+use kirby_assist_core::assistance::autopilot_guard::Hitbox;
+use kirby_assist_core::assistance::spot_dodge::{Context, Target};
 use kirby_assist_core::sequence_config::{Catalog, persist};
-use kirby_assist_core::shared::survival::tech_prediction;
-use kirby_assist_core::shared::survival::tech_prediction::Body;
+use kirby_assist_core::assistance::survival::tech_prediction;
+use kirby_assist_core::assistance::survival::tech_prediction::Body;
 
 #[test]
 fn removed_roll_settings_are_rejected() {
@@ -221,7 +221,7 @@ fn saved_values_round_trip_per_fighter_and_leave_recipe_inputs_unchanged() {
     let c = Catalog::parse(&updated).unwrap();
     let expected = t;
     assert_eq!(c.tuning[&5], expected);
-    assert!(c.tuning.get(&6).is_none());
+    assert!(!c.tuning.contains_key(&6));
     let mut custom = Tuning::default();
     custom.set("grab_range", "30").unwrap();
     assert_eq!(

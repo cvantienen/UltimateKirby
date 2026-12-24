@@ -1,9 +1,9 @@
 //! Shared observation types, publication fences, and policy demand for a single callback.
 use super::*;
 use kirby_assist_core::fighters::{game_and_watch, kirby};
-use kirby_assist_core::policies::{auto_spacing, autopilot_guard, counter as counter_policy, out_of_shield, spot_dodge};
+use kirby_assist_core::assistance::{auto_spacing, autopilot_guard, counter as counter_policy, out_of_shield, spot_dodge};
 use kirby_assist_core::shared::observations::gameplay::{ObservedOpponent, Opponent};
-use kirby_assist_core::shared::survival::auto_di;
+use kirby_assist_core::assistance::survival::auto_di;
 
 #[derive(Clone, Copy)]
 pub(super) struct TechObservation {
@@ -208,7 +208,7 @@ pub(super) struct ObservationPolicySnapshot {
     /// Whether automatic policy actions are currently suspended.
     pub(super) automatic_suspended: bool,
     /// Counter settings captured once for this observation.
-    pub(super) counter_config: Option<kirby_assist_core::policies::counter::Config>,
+    pub(super) counter_config: Option<kirby_assist_core::assistance::counter::Config>,
     /// Physical spacing hold captured before native queries.
     pub(super) spacing_held: bool,
     pub(super) spacing_allowed: bool,
@@ -238,7 +238,7 @@ pub(super) struct ObservationPolicySnapshot {
     /// Ground-rule distance, height, and active settings.
     pub(super) rules_ground: Option<(f32, f32, bool)>,
     /// Simple-rule start conditions for the three rule slots.
-    pub(super) simple_starts: [Option<kirby_assist_core::policies::reaction_rules::SimpleStart>; 3],
+    pub(super) simple_starts: [Option<kirby_assist_core::assistance::reaction_rules::SimpleStart>; 3],
     /// Configured dodge lookahead in frames.
     pub(super) dodge_lookahead: f32,
     /// Input epoch used to correlate observation with physical input.
@@ -264,7 +264,7 @@ pub(super) struct ObservationPolicySnapshot {
     pub(super) guard_clock_source: Option<u32>,
     pub(super) grab_handoff_pending: bool,
     pub(super) grab_handoff_target: Option<u32>,
-    pub(super) floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
+    pub(super) floor_history: kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
     pub(super) auto_tech_enabled: bool,
     pub(super) fair_pending: bool,
 }
@@ -357,7 +357,7 @@ fn snapshot_observation_policy(
     let rules = reactions.and_then(|menu| menu.rule_config());
     let dodge_enabled = reactions.is_some_and(|menu| menu.grab_dodge_enabled());
     let grabs_enabled = reactions.is_some_and(|menu| menu.out_of_shield_enabled());
-    use kirby_assist_core::policies::reaction_rules::AutomaticEvent;
+    use kirby_assist_core::assistance::reaction_rules::AutomaticEvent;
     let event_mask = AutomaticEvent::enabled_mask(
         rules.is_some(),
         grabs_enabled,
@@ -426,7 +426,7 @@ fn snapshot_observation_policy(
         up_b_receipt,
         rules_ground,
         simple_starts: rules.map_or([None; 3], |rules| rules.simple_starts()),
-        dodge_lookahead: kirby_assist_core::policies::spot_dodge::delivery_lookahead(
+        dodge_lookahead: kirby_assist_core::assistance::spot_dodge::delivery_lookahead(
             analysis_settings.dodge_lookahead(),
             config.sequence_input_delay_frames,
         ),
@@ -435,7 +435,7 @@ fn snapshot_observation_policy(
         automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
         dodge_direct_up_b: menu
             .and_then(|menu| menu.grab_dodge_sequence())
-            .is_none_or(kirby_assist_core::policies::reaction_rules::starts_direct_up_b),
+            .is_none_or(kirby_assist_core::assistance::reaction_rules::starts_direct_up_b),
         want_up_special,
         ordinary_backup,
         floor_history: state.survival.floor_history,
@@ -455,7 +455,7 @@ fn snapshot_observation_policy(
             None
         },
         self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
-            || kirby_assist_core::policies::out_of_shield::shielding(native_status),
+            || kirby_assist_core::assistance::out_of_shield::shielding(native_status),
     }
 }
 /// Automatic-mode scope and follow-up watches derived from the policy snapshot.
@@ -464,7 +464,7 @@ pub(super) struct AutomaticFlags {
     /// Whether a command-grab capture link requires clock observation.
     pub(super) capture_link: bool,
     /// Scope rules governing automatic observations.
-    pub(super) scope: kirby_assist_core::policies::reaction_rules::AutomaticObservationScope,
+    pub(super) scope: kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope,
     /// Whether Kirby-specific trip observation is enabled.
     pub(super) trip_kirby: bool,
     /// Whether trip-target watches are active.
@@ -502,7 +502,7 @@ pub(super) unsafe fn derive_automatic_flags(
     // The baseline includes both capture links even with reaction rules off.
     // Other policies need the same safety gate independently of those rules.
     let capture_link = reads.capture_link(object);
-    let automatic_scope = kirby_assist_core::policies::reaction_rules::AutomaticObservationScope::new(
+    let automatic_scope = kirby_assist_core::assistance::reaction_rules::AutomaticObservationScope::new(
         !watch_responses,
         native_status,
         situation,

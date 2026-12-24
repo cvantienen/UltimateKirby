@@ -161,7 +161,7 @@ fn supported(main: usize, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> boo
         let Some(address) = main.checked_add(offset) else { return false };
         let mut buf = [0u8; 64];
         let data = &mut buf[..words.len() * 4];
-        if !read(address, data) || data.chunks_exact(4).zip(words).any(|(b, w)| b != w.to_le_bytes()) {
+        if !read(address, data) || data.as_chunks::<4>().0.iter().zip(words).any(|(b, w)| *b != w.to_le_bytes()) {
             return false;
         }
     }
@@ -206,8 +206,8 @@ impl Snapshot {
             kirby_assist_core::shared::observations::projectile_geometry::BodyBounds,
             [f32; 2],
         )>,
-    ) -> kirby_assist_core::policies::spot_dodge::GrabForecast {
-        use kirby_assist_core::policies::spot_dodge::GrabForecast::*;
+    ) -> kirby_assist_core::assistance::spot_dodge::GrabForecast {
+        use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
         use kirby_assist_core::shared::observations::projectile_geometry::{body_contact, Hitbox};
         let slots = &self.slots[..self.count];
         if slots.iter().flatten().any(|g| g.suppressed) {

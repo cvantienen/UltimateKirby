@@ -32,18 +32,15 @@ fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
         !m.auto_spacing_held(),
         "unassigned Y must not reactivate spacing"
     );
-    for (slot, mode_index) in [(PresetSlot::X, 1)] {
-        m.input(0, &p);
-        let button = slot.button();
-        m.input(button, &p);
-        let active = [m.auto_spacing_held(), m.counter_held()];
-        assert!(active[mode_index]);
-        m.input(0, &p);
-        assert!([m.auto_spacing_held(), m.counter_held()][mode_index]);
-        m.input(button, &p);
-        assert!(![m.auto_spacing_held(), m.counter_held()][mode_index]);
-        m.input(0, &p);
-    }
+    m.input(0, &p);
+    let button = PresetSlot::X.button();
+    m.input(button, &p);
+    assert!(m.counter_held());
+    m.input(0, &p);
+    assert!(m.counter_held());
+    m.input(button, &p);
+    assert!(!m.counter_held());
+    m.input(0, &p);
 
     let (p, mut m) = setup("", 6);
     m.menu_hidden = true;
@@ -523,7 +520,7 @@ fn obsolete_defense_builtins_are_rejected_before_reload() {
         let text = format!("[kirby.y.retired]\nbuiltin={token}\ndefault=true\n");
         assert_eq!(
             Catalog::parse(&text).unwrap_err(),
-            format!("line 2: unknown built-in button action")
+            "line 2: unknown built-in button action"
         );
     }
 }

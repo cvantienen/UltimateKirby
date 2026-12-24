@@ -2,8 +2,8 @@
 use super::super::frame::FrameReads;
 use super::*;
 use kirby_assist_core::fighters::native_states::{situation, status};
-use kirby_assist_core::policies::autopilot_guard::{self, Envelope, IncomingAssessment};
-use kirby_assist_core::policies::counter;
+use kirby_assist_core::assistance::autopilot_guard::{self, Envelope, IncomingAssessment};
+use kirby_assist_core::assistance::counter;
 use kirby_assist_core::shared::observations::battle_objects;
 use kirby_assist_core::shared::observations::gameplay::AirPhysics;
 use kirby_assist_core::shared::observations::projectile_geometry::{Body, BodyBounds, GuardBubble, body_contact};
@@ -143,7 +143,7 @@ unsafe fn scan_incoming_fighter_attack(
     let velocity = if own_stopped { [0.; 2] } else { velocity };
     let player = Motion { position, velocity, air: own_air };
     let mut bounds = None;
-    let shield = kirby_assist_core::policies::out_of_shield::shielding(reads.status_kind(own))
+    let shield = kirby_assist_core::assistance::out_of_shield::shielding(reads.status_kind(own))
         .then(|| game::queries::guard_bubble(own)).flatten();
 
     let mut result = IncomingAssessment::Clear;

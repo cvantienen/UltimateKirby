@@ -1,11 +1,11 @@
 //! Native acceptance, single-dodge delivery and manual throw handoff regressions.
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::out_of_shield::{Context as GrabContext, OutOfShield};
-use kirby_assist_core::policies::reaction_rules::Engine;
-use kirby_assist_core::policies::spot_dodge::{Context, ESCAPE, SpotDodge, Target};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner, native_grab_active};
+use kirby_assist_core::assistance::defense_response::Response;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::out_of_shield::{Context as GrabContext, OutOfShield};
+use kirby_assist_core::assistance::reaction_rules::Engine;
+use kirby_assist_core::assistance::spot_dodge::{Context, ESCAPE, SpotDodge, Target};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner, native_grab_active};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 
@@ -437,14 +437,14 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         Some(12.),
     );
     assert_eq!(out, ControllerOutput::default());
-    let packet = kirby_assist_core::shared::controller::action_owner::exclusive_output(
+    let packet = kirby_assist_core::assistance::controller::action_owner::exclusive_output(
         Some(Owner::OutOfShield),
         true,
         out,
     );
     assert_eq!(
         packet.owned,
-        kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS
+        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
     );
     assert_eq!(packet.stick, Some([0.; 2]));
     assert!(
@@ -581,11 +581,10 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
             [0.; 2],
             TurboOutput {
                 stick: Some([0., 1.]),
-                ..Default::default()
             },
             0,
             MAPPER_B,
-            kirby_assist_core::policies::ledge_trap::SEQUENCE_BUTTONS,
+            kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS,
         );
         let manual = overlay.apply_controls(
             ButtonTrace::default(),

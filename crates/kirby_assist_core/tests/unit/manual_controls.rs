@@ -1,7 +1,7 @@
 use crate as core_api;
-#[path = "mapper_model.rs"]
-mod mapper_model;
-use mapper_model::{suppress_reserved_taunts};
+#[path = "mapper_taunts.rs"]
+mod mapper_taunts;
+use mapper_taunts::suppress_reserved_taunts;
 // Existing regression cases for `manual_controls`. Kept outside the runtime code.
 use super::*;
 
@@ -109,7 +109,7 @@ fn turbo_movement_requires_grounded_active_movement() {
 }
 #[test]
 fn left_stick_trigger_and_attack_release_share_one_consistent_history() {
-    use crate::policies::ledge_trap::{DPAD_DOWN, LEDGE_TRIGGER};
+    use crate::assistance::ledge_trap::{DPAD_DOWN, LEDGE_TRIGGER};
     use crate::shared::native_input::MAPPER_A;
     let human = ButtonTrace {
         held: LEDGE_TRIGGER | DPAD_DOWN,
@@ -147,18 +147,18 @@ fn reserved_taunts_are_removed_from_mapped_result_without_affecting_other_action
         attack_and_up | crate::shared::native_input::MAPPED_TAUNT_DOWN
     );
     assert_eq!(
-        suppress_reserved_taunts(all, crate::policies::ledge_trap::DPAD_DOWN),
+        suppress_reserved_taunts(all, crate::assistance::ledge_trap::DPAD_DOWN),
         attack_and_up | crate::shared::native_input::MAPPED_TAUNT_SIDES
     );
     assert_eq!(
-        suppress_reserved_taunts(all, DPAD_SIDES | crate::policies::ledge_trap::DPAD_DOWN),
+        suppress_reserved_taunts(all, DPAD_SIDES | crate::assistance::ledge_trap::DPAD_DOWN),
         attack_and_up
     );
     assert_eq!(suppress_reserved_taunts(all, 0), all);
 }
 #[test]
 fn first_reservation_clears_stale_dpad_history_and_takeover_releases_human_attack() {
-    use crate::policies::ledge_trap::DPAD_DOWN;
+    use crate::assistance::ledge_trap::DPAD_DOWN;
     use crate::shared::native_input::{ASSIST_BUTTONS, MAPPER_A};
     let mut overlay = ManualOverlay::default();
     let human = ButtonTrace {
@@ -440,7 +440,7 @@ fn turbo_direct_callers_keep_bounded_finite_sticks() {
 
 #[test]
 fn l_assist_and_turbo_binding_have_independent_consumed_bits() {
-    use crate::policies::ledge_trap::LEDGE_TRIGGER;
+    use crate::assistance::ledge_trap::LEDGE_TRIGGER;
     use crate::shared::native_input::{MAPPER_L, MAPPER_X};
     assert_eq!(LEDGE_TRIGGER, MAPPER_L);
     assert_eq!(LEDGE_TRIGGER & TURBO_TRIGGER, 0);
@@ -579,7 +579,7 @@ fn only_unreserved_player_jumps_start_a_manual_wait() {
 
 #[test]
 fn controller_handoff_preserves_real_guard_edges_and_unrelated_jumps() {
-    use crate::shared::controller::action_owner::Owner;
+    use crate::assistance::controller::action_owner::Owner;
     use crate::shared::native_input::*;
     use crate::shared::observations::gameplay::ControllerOutput;
     for (owner, suppressed) in [
@@ -635,7 +635,6 @@ fn committed_auto_flick_respects_held_manual_direction() {
     let mut overlay = ManualOverlay::default();
     let output = TurboOutput {
         stick: Some([1., 0.]),
-        ..Default::default()
     };
     let frame = overlay.apply_controls(
         held,
@@ -668,7 +667,7 @@ fn committed_reaction_preserves_held_manual_special_without_leaking_attack() {
         },
         0,
         crate::shared::native_input::MAPPER_B,
-        crate::policies::ledge_trap::SEQUENCE_BUTTONS,
+        crate::assistance::ledge_trap::SEQUENCE_BUTTONS,
     );
     assert_eq!(
         frame.buttons.held & crate::shared::native_input::MAPPER_A,

@@ -1,9 +1,9 @@
 //! Lucina-specific down-special admission, counter execution and confirmed aiming.
 use crate::fighters::native_states::{self, situation, status};
 use crate::config::fighter::{self as tuning, Tuning};
-use crate::policies::counter::Threat;
-use crate::policies::ledge_trap::SEQUENCE_BUTTONS;
-use crate::policies::move_input::DeliveryBudget;
+use crate::assistance::counter::Threat;
+use crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
+use crate::assistance::move_input::DeliveryBudget;
 use crate::shared::observations::gameplay::ControllerOutput;
 use crate::shared::timing::{AnimationClock, AnimationSample};
 
@@ -56,7 +56,7 @@ pub fn aim_confirmed(kind: i32, status: i32, motion: u64, enabled: bool, directi
 pub fn ready(status: i32, situation: i32) -> bool {
     matches!(situation, situation::GROUND | situation::AIR)
         && !native_states::sequence_interrupted(status)
-        && !crate::shared::controller::action_owner::native_grab_active(status)
+        && !crate::assistance::controller::action_owner::native_grab_active(status)
         && status != status::SPECIAL_LW
 }
 
@@ -111,6 +111,9 @@ pub struct Context {
     pub animation: AnimationSample,
 }
 
+const ATTACK_MEMORY: usize = 16;
+type AttackerPose = (u32, i32, u64, f32);
+
 #[derive(Clone, Copy)]
 struct AttackHistory {
     id: u32,
@@ -121,10 +124,10 @@ struct AttackHistory {
 }
 
 impl AttackHistory {
-    fn attempts_for(self, threat: Threat) -> u8 {
+    fn attempts_for(self, pose: AttackerPose) -> u8 {
         if crate::shared::timing::same_motion_event(
             (self.id, self.status, self.motion, self.frame),
-            (threat.id, threat.status, threat.motion, threat.frame),
+            pose,
         ) {
             self.attempts
         } else {
@@ -141,7 +144,7 @@ pub struct Counter {
     began: i64,
     observed_tick: i64,
     threat_progress: f32,
-    last: Option<(u32, u64)>,
+    last_attempt: Option<(u32, u64)>,
     /// Final mapped counter delivery waits for native startup or a short deadline.
     receipt: bool,
     release_pending: bool,
@@ -152,8 +155,8 @@ pub struct Counter {
     receipt_budget: DeliveryBudget,
     poll_limit: u8,
     attempts: u8,
-    history: [Option<AttackHistory>; 16],
-    attacker_poses: [Option<(u32, i32, u64, f32)>; 16],
+    history: [Option<AttackHistory>; ATTACK_MEMORY],
+    attacker_poses: [Option<AttackerPose>; ATTACK_MEMORY],
     pose_cursor: usize,
     recovery_input: bool,
     confirmed_target: Option<u32>,
@@ -174,7 +177,7 @@ impl Runtime {
         &mut self,
         allowed: bool,
         observation: Option<(Config, Context, Option<Threat>)>,
-        attacker_poses: &[Option<(u32, i32, u64, f32)>],
+        attacker_poses: &[Option<AttackerPose>],
         aim_direction: Option<f32>,
     ) {
         for &pose in attacker_poses.iter().flatten() {
@@ -252,7 +255,7 @@ impl Counter {
             began: 0,
             observed_tick: 0,
             threat_progress: 0.0,
-            last: None,
+            last_attempt: None,
             receipt: false,
             release_pending: false,
             last_frame: 0.0,
@@ -262,8 +265,8 @@ impl Counter {
             receipt_budget: DeliveryBudget::new(),
             poll_limit: 24,
             attempts: 0,
-            history: [None; 16],
-            attacker_poses: [None; 16],
+            history: [None; ATTACK_MEMORY],
+            attacker_poses: [None; ATTACK_MEMORY],
             pose_cursor: 0,
             recovery_input: false,
             confirmed_target: None,
@@ -304,7 +307,7 @@ impl Counter {
             self.request_release();
         } else {
             // A stuck Special must not reserve the controller or retry the same attack.
-            if self.release_pending && self.last == self.target {
+            if self.release_pending && self.last_attempt == self.target {
                 self.attempts = u8::MAX;
             }
             self.cancel();
@@ -343,7 +346,7 @@ impl Counter {
     }
     /// Observe even non-threatening poses so repeated identical attacks rearm.
     /// Missing geometry must not itself erase the budget for a lingering attack.
-    pub fn observe_attacker_pose(&mut self, pose: (u32, i32, u64, f32)) {
+    pub fn observe_attacker_pose(&mut self, pose: AttackerPose) {
         let (id, status, motion, frame) = pose;
         if motion == 0 || !frame.is_finite() || frame < 0. {
             return;
@@ -353,7 +356,7 @@ impl Counter {
         if let Some(old) = index.and_then(|i| self.attacker_poses[i]) {
             if !crate::shared::timing::same_motion_event(old, pose) {
                 if self.last_object == id {
-                    self.last = None;
+                    self.last_attempt = None;
                     self.attempts = 0;
                     self.last_status = status;
                     self.last_motion = motion;
@@ -377,7 +380,8 @@ impl Counter {
 
     /// Reset the attack key when the observed attacker starts a new animation.
     pub fn observe_attacker(&mut self, threat: Threat) {
-        self.observe_attacker_pose((threat.id, threat.status, threat.motion, threat.frame));
+        let pose = (threat.id, threat.status, threat.motion, threat.frame);
+        self.observe_attacker_pose(pose);
         if self.last_object != threat.id {
             let previous = AttackHistory {
                 id: self.last_object,
@@ -386,43 +390,32 @@ impl Counter {
                 frame: self.last_frame,
                 attempts: self.attempts,
             };
-            if let Some(slot) =
-                self.history.iter_mut().find(|entry| entry.is_some_and(|old| old.id == self.last_object))
-            {
-                *slot = Some(previous);
-            } else if self.last_motion != 0 {
-                if let Some(slot) = self.history.iter_mut().find(|entry| entry.is_none()) {
-                    *slot = Some(previous);
-                }
+            let existing = self.history.iter().position(|entry| entry.is_some_and(|old| old.id == previous.id));
+            let slot = existing.or_else(|| {
+                if previous.motion == 0 { None } else { self.history.iter().position(Option::is_none) }
+            });
+            if let Some(index) = slot {
+                self.history[index] = Some(previous);
             }
-            let old = self.history.iter().flatten().find(|old| old.id == threat.id);
-            self.attempts = old.map_or_else(
-                || {
-                    if self.history.iter().all(Option::is_some) {
-                        2
-                    } else {
-                        0
-                    }
-                },
-                |old| old.attempts_for(threat),
-            );
-            self.last = (self.attempts > 0).then_some((threat.id, threat.motion));
+            self.attempts = match self.history.iter().flatten().find(|old| old.id == threat.id) {
+                Some(old) => old.attempts_for(pose),
+                None if self.history.iter().all(Option::is_some) => 2,
+                None => 0,
+            };
+            self.last_attempt = (self.attempts > 0).then_some((threat.id, threat.motion));
         } else if !crate::shared::timing::same_motion_event(
             (self.last_object, self.last_status, self.last_motion, self.last_frame),
-            (threat.id, threat.status, threat.motion, threat.frame),
+            pose,
         ) {
-            self.last = None;
+            self.last_attempt = None;
             self.attempts = 0;
         }
-        self.last_object = threat.id;
-        self.last_motion = threat.motion;
-        self.last_status = threat.status;
-        self.last_frame = threat.frame;
+        (self.last_object, self.last_status, self.last_motion, self.last_frame) = pose;
     }
     pub fn mapped(&mut self) {
         if !self.receipt && !self.release_pending {
             if let Some(target) = self.target {
-                self.last = Some(target);
+                self.last_attempt = Some(target);
                 self.receipt = true;
                 self.began = self.observed_tick;
                 self.receipt_budget.restart_phase();
@@ -468,7 +461,7 @@ impl Counter {
             self.cancel();
             // Getting hit starts a fresh recovery opportunity, even when the
             // attacker is still in the motion consumed by our previous counter.
-            self.last = None;
+            self.last_attempt = None;
             self.attempts = 0;
             self.history.fill(None);
         }
@@ -522,7 +515,7 @@ impl Counter {
             self.cancel();
         }
         if self.target.is_none() {
-            if !context.can_special || (self.last == Some(key) && self.attempts == u8::MAX) {
+            if !context.can_special || (self.last_attempt == Some(key) && self.attempts == u8::MAX) {
                 return ControllerOutput::default();
             }
             self.target = Some(key);
@@ -544,6 +537,6 @@ impl Default for Counter {
 
 #[cfg(test)]
 mod tests {
-    use crate::policies::counter::*;
+    use crate::assistance::counter::*;
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/policy_counter.rs"));
 }

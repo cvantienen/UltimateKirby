@@ -10,25 +10,32 @@ pub(super) fn worker_available() {
     WORKER_AVAILABLE.store(true, std::sync::atomic::Ordering::Release);
 }
 
+pub(super) fn sync_selection(selection: &mut MenuSelection, appearance: Appearance, status: &Option<String>) {
+    selection.appearance = appearance;
+    if selection.appearance_status != *status {
+        selection.appearance_status.clone_from(status);
+    }
+}
+
 pub(super) fn update_appearance(
     selection: &mut MenuSelection,
-    appearance: &mut kirby_assist_core::settings_menu::Appearance,
+    appearance: &mut Appearance,
     status: &mut Option<String>,
 ) {
     *appearance = selection.appearance;
     if *status != selection.appearance_status {
         status.clone_from(&selection.appearance_status);
     }
-    if let Some(message) = poll(*appearance) {
+    let mut report = |selection: &mut MenuSelection, message: String| {
         *status = Some(message.clone());
         selection.appearance_status = Some(message);
         selection.content_changed();
+    };
+    if let Some(message) = poll(*appearance) {
+        report(selection, message);
     }
     if std::mem::take(&mut selection.appearance_save_requested) {
-        let message = request(*appearance);
-        *status = Some(message.clone());
-        selection.appearance_status = Some(message);
-        selection.content_changed();
+        report(selection, request(*appearance));
     }
 }
 
@@ -44,8 +51,7 @@ static SAVE: Mutex<SaveState> = Mutex::new(SaveState::Idle);
 /// Restore the shared file before either gameplay or appearance is read.
 pub(super) fn recover(path: &str) -> Result<(), String> {
     let path = std::path::Path::new(path);
-    let temporary = path.with_file_name(format!("{}.tmp", path.file_name().unwrap_or_default().to_string_lossy()));
-    super::save::recover_with(path, &temporary, |candidate| {
+    super::save::recover_with(path, &super::save::preferences_temp(path), |candidate| {
         let source = read_bounded(candidate.to_str().ok_or("Invalid configuration path")?)
             .map_err(|e| e.to_string())?;
         kirby_assist_core::config::document::with_appearance(&source, Appearance::default()).map(|_| ())

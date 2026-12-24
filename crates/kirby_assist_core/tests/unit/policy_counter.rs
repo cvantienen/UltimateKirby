@@ -308,7 +308,7 @@ fn failed_counter_deliveries_keep_retrying_same_projected_threat() {
 
 #[test]
 fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
-    let hit = crate::policies::autopilot_guard::Hitbox {
+    let hit = crate::assistance::autopilot_guard::Hitbox {
         start: [0., 8., 0.],
         end: [0., 8., 0.],
         radius: 1.,
@@ -324,14 +324,14 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
         assert!(melee_status(status));
         assert_eq!(contact(hit, contact_horizon(None, false)), Some(0.));
     }
-    let passing = crate::policies::autopilot_guard::Hitbox {
+    let passing = crate::assistance::autopilot_guard::Hitbox {
         start: [0., 25., 0.],
         end: [0., 25., 0.],
         velocity: [3., 0.],
         ..hit
     };
     assert_eq!(contact(passing, contact_horizon(Some(7.), false)), None);
-    let approaching = crate::policies::autopilot_guard::Hitbox {
+    let approaching = crate::assistance::autopilot_guard::Hitbox {
         start: [10., 8., 0.],
         end: [10., 8., 0.],
         velocity: [-1., 0.],
@@ -346,7 +346,7 @@ fn live_contact_requires_geometry_and_known_lifetime_for_prediction() {
 
 #[test]
 fn falling_forecast_finds_contact_that_constant_velocity_misses() {
-    let hit = crate::policies::autopilot_guard::Hitbox {
+    let hit = crate::assistance::autopilot_guard::Hitbox {
         start: [0.0, 8.0, 0.0],
         end: [0.0, 8.0, 0.0],
         radius: 1.0,
@@ -367,7 +367,7 @@ fn falling_forecast_finds_contact_that_constant_velocity_misses() {
 
 #[test]
 fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
-    let hit = crate::policies::autopilot_guard::Hitbox {
+    let hit = crate::assistance::autopilot_guard::Hitbox {
         start: [0.0; 3],
         end: [0.0; 3],
         radius: 0.1,
@@ -384,7 +384,7 @@ fn fast_fall_sweeps_between_samples_without_reducing_observed_speed() {
 
 #[test]
 fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
-    let hit = crate::policies::autopilot_guard::Hitbox {
+    let hit = crate::assistance::autopilot_guard::Hitbox {
         start: [20.0, 8.0, 0.0],
         end: [20.0, 8.0, 0.0],
         radius: 1.0,
@@ -990,7 +990,7 @@ fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
         config(),
         origin,
         [0.0; 2],
-        crate::policies::autopilot_guard::Hitbox {
+        crate::assistance::autopilot_guard::Hitbox {
             start: [19.0, 8.0, 0.0],
             end: [19.0, 8.0, 0.0],
             radius: 2.0,
@@ -1002,7 +1002,7 @@ fn active_disjoint_is_not_discarded_by_attacker_root_screen() {
 #[test]
 fn active_melee_requires_hitbox_to_reach_grounded_counter() {
     let reaches = |start, velocity, own_velocity| {
-        let hitbox = crate::policies::autopilot_guard::Hitbox {
+        let hitbox = crate::assistance::autopilot_guard::Hitbox {
             start,
             end: start,
             radius: 2.0,
@@ -1388,7 +1388,7 @@ fn active_window_lifetime_is_rate_scaled_and_never_extends_past_deactivation() {
 
 #[test]
 fn contact_lifetime_delay_and_relative_motion_are_not_double_counted() {
-    let hit = crate::policies::autopilot_guard::Hitbox {
+    let hit = crate::assistance::autopilot_guard::Hitbox {
         start: [19., 8., 0.],
         end: [19., 8., 0.],
         radius: 2.,

@@ -1,5 +1,5 @@
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner};
-use kirby_assist_core::policies::autopilot_guard::Hitbox;
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
+use kirby_assist_core::assistance::autopilot_guard::Hitbox;
 use kirby_assist_core::fighters::fighter_profiles::presets::MenuPresets;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::fighters::fighter_tuning::{self, Tuning};

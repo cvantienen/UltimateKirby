@@ -16,13 +16,9 @@ fn wide(v: &mut u16, up: bool, min: u16) {
     };
 }
 pub(super) fn direction(v: &mut D, up: bool, onstage: bool) {
-    let mut i = DIRECTIONS.iter().position(|d| d == v).unwrap_or(0);
-    for _ in 0..DIRECTIONS.len() {
-        i = cycle(i, DIRECTIONS.len(), up);
-        if !onstage || !DIRECTIONS[i].needs_ledge() {
-            *v = DIRECTIONS[i];
-            break;
-        }
+    let current = DIRECTIONS.iter().position(|d| d == v).unwrap_or(0);
+    if let Some(i) = cycle_indices(current, DIRECTIONS.len(), up).find(|&i| !onstage || !DIRECTIONS[i].needs_ledge()) {
+        *v = DIRECTIONS[i];
     }
 }
 // Each editable parameter has exactly one accessor; editing, display and
@@ -155,9 +151,7 @@ fn adjust_reference(recipe: &mut Recipe, index: usize, right: bool, up: bool) {
 
 fn adjust_action_kind(recipe: &mut Recipe, index: usize, up: bool) {
     let count = PRESETS.len() + recipe.imported.len();
-    let mut kind = recipe.kinds[index];
-    for _ in 0..count {
-        kind = cycle(kind, count, up);
+    for kind in cycle_indices(recipe.kinds[index], count, up) {
         let action = recipe.action_for(kind);
         if !recipe.sequence.reaction.active() || !action.needs_ledge() {
             recipe.kinds[index] = kind;

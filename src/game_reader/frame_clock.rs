@@ -31,7 +31,7 @@ pub(super) fn counter() -> Option<u32> {
 // HDR 13.0.5 offsets::global_frame_counter. Read only the aligned low word.
 const OFFSET: usize = 0x52e8b44;
 pub(crate) fn address(version: &[u8], text: usize) -> Option<usize> {
-    if version != b"13.0.5" || text == 0 || text % 4096 != 0 { return None; }
+    if version != b"13.0.5" || text == 0 || !text.is_multiple_of(4096) { return None; }
     text.checked_add(OFFSET)
 }
 

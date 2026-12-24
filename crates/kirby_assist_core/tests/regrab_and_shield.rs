@@ -2,12 +2,12 @@ mod support;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::{
+use kirby_assist_core::assistance::ledge_trap::{
     CLIFF_CATCH_MOVE, CLIFF_CLIMB, CLIFF_WAIT, InputTimeline, LedgeTrap, LedgeVisits,
 };
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::Resolved;
+use kirby_assist_core::assistance::reaction_rules::Resolved;
 use kirby_assist_core::sequence_config::{Action, Catalog, persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {

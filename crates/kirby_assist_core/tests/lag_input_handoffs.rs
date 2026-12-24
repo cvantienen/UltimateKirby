@@ -1,14 +1,14 @@
 //! Released manual jumps and queued grabs under delayed native feedback.
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::manual_controls::ManualJumpFence;
-use kirby_assist_core::policies::defense_response::Response;
-use kirby_assist_core::policies::grab_handoff::GrabHandoff;
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
-use kirby_assist_core::policies::reaction_rules::Engine;
+use kirby_assist_core::assistance::defense_response::Response;
+use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::shared::controller::action_owner::{Intent, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{Intent, Owner};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 fn c(frame: f32) -> GameplayContext {
@@ -324,7 +324,7 @@ fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {
 
 #[test]
 fn committed_automatic_binding_locks_block_configured_short_hop_starts() {
-    use kirby_assist_core::shared::controller::action_owner::ActionOwnership;
+    use kirby_assist_core::assistance::controller::action_owner::ActionOwnership;
     for owner in [
         Owner::AutoReact,
         Owner::OutOfShield,

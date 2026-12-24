@@ -2,9 +2,9 @@
 mod support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::policies::reaction_rules::{Engine, Resolved};
+use kirby_assist_core::assistance::reaction_rules::{Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;

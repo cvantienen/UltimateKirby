@@ -1324,8 +1324,8 @@ pub(super) fn save_files(directory: &str, bytes: &[u8], details: Option<MatchQua
         };
         format!("_match-{}_stage-{stage}_{}m{:02}s_{end}", q.generation, seconds / 60, seconds % 60)
     }).unwrap_or_default();
-    let (path, temporary, file) = reserve(directory, &descriptor, stamp, unfinished, &idle)?;
-    write_verified(file, &temporary, 0, &[], bytes, &idle)?;
+    let (path, temporary, file) = reserve(directory, &descriptor, stamp, unfinished, idle)?;
+    write_verified(file, &temporary, 0, &[], bytes, idle)?;
     if filesystem::exists(&path)? {
         return Err(SaveError::Io(std::io::ErrorKind::AlreadyExists.into()));
     }
@@ -1358,7 +1358,7 @@ fn reserve(directory: &str, descriptor: &str, stamp: Duration, unfinished: &mut 
         // Reserve this stem before checking its completed files. A concurrent
         // writer can publish and release its reservation between attempts.
         // Skyline requires create even when exclusive creation is requested.
-        let file = match OpenOptions::new().write(true).create(true).create_new(true).open(&temporary) {
+        let file = match OpenOptions::new().write(true).truncate(false).create(true).create_new(true).open(&temporary) {
             Ok(file) => file,
             Err(error) if filesystem::already_exists(&error) => continue,
             Err(error) => return Err(SaveError::Io(error)),
@@ -1393,7 +1393,7 @@ fn write_verified(mut file: fs::File, temporary: &str, offset: u64, prefix: &[u8
     file.sync_all()?;
     drop(file);
     idle()?;
-    let mut verification = fs::File::open(&temporary)?;
+    let mut verification = fs::File::open(temporary)?;
     if verification.metadata()?.len() != end {
         return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "Battle log length mismatch")));
     }

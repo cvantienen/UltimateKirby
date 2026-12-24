@@ -68,9 +68,6 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
     true
 }
 
-/// Finishes the training passthrough mode, restoring the appropriate state based on the training scene.
-/// # Parameters
-/// * `training_mode` - Indicates whether the training scene is active.
 /// Ends passthrough and either resumes saved state or requests the
 /// settings menu according to the handoff mode.
 pub(super) fn finish_passthrough(training_mode: bool) {

@@ -161,9 +161,9 @@ impl Runtime {
 
     pub fn cancel_non_owner(
         &mut self,
-        keep: Option<crate::shared::controller::action_owner::Owner>,
+        keep: Option<crate::assistance::controller::action_owner::Owner>,
     ) {
-        use crate::shared::controller::action_owner::Owner;
+        use crate::assistance::controller::action_owner::Owner;
         if keep != Some(Owner::Trip) && self.trip_output.owned != 0 {
             self.cancel_trip();
         }
@@ -790,8 +790,8 @@ mod trip_followup {
                 }
                 if self.output.requested & MAPPER_A == 0 {
                     self.attempts += 1;
-                    return press_a(crate::policies::move_input::smash_stick(
-                        crate::policies::move_input::Smash::Forward,
+                    return press_a(crate::assistance::move_input::smash_stick(
+                        crate::assistance::move_input::Smash::Forward,
                         self.facing,
                     ));
                 }

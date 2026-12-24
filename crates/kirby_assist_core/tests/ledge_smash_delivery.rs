@@ -5,9 +5,9 @@ mod mapper_model;
 use mapper_model::{mapped_literal_buttons};
 mod support;
 
-use kirby_assist_core::policies::autopilot_guard::{GuardClock, GuardHold};
+use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-use kirby_assist_core::policies::ledge_trap::InputTimeline;
+use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
@@ -75,7 +75,6 @@ fn all_smash_axes_keep_attack_when_native_mapping_only_preserves_movement() {
             [0.; 2],
             TurboOutput {
                 stick: out.stick,
-                ..Default::default()
             },
             0,
             out.requested,
@@ -111,7 +110,6 @@ fn charged_smash_preserves_every_requested_packet_and_its_release_without_turbo_
             [0.; 2],
             TurboOutput {
                 stick: out.stick,
-                ..Default::default()
             },
             0,
             out.requested,
@@ -412,7 +410,7 @@ fn shield_up_b_and_pure_shield_do_not_inherit_a_catch_alias_from_an_earlier_grab
 
 #[test]
 fn ledge_runtime_missing_observation_clears_output_without_discarding_preview_history() {
-    use kirby_assist_core::policies::ledge_trap::Runtime;
+    use kirby_assist_core::assistance::ledge_trap::Runtime;
     use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
     use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
     let mut runtime = Runtime::new();

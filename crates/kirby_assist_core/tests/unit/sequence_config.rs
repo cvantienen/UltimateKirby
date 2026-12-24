@@ -306,7 +306,7 @@ fn timeline_deployment_validates_all_recipes() {
         .tuning
         .get(&crate::fighters::fighter_kinds::LUCINA)
         .unwrap();
-    assert!(crate::policies::counter::Config::for_fighter(
+    assert!(crate::assistance::counter::Config::for_fighter(
         crate::fighters::fighter_kinds::LUCINA,
         *lucina
     )
@@ -374,7 +374,7 @@ fn universal_duplicate_keys_remain_case_insensitive() {
 
 #[test]
 fn reaction_schema_rejects_retired_events_controls_and_spot_punish_mode() {
-    use crate::policies::reaction_rules::{Rule, Trigger};
+    use crate::assistance::reaction_rules::{Rule, Trigger};
     for event in Trigger::ALL {
         let source = format!("{}:30:12", event.token());
         let rule = Rule::parse(&source).unwrap();
@@ -414,14 +414,14 @@ fn reaction_schema_rejects_retired_events_controls_and_spot_punish_mode() {
 #[test]
 fn shipped_fighter_reactions_have_known_startup() {
     use crate::fighters::fighter_profiles::FighterProfiles;
-    use crate::policies::{opening::Contact, reaction_rules::Trigger};
+    use crate::assistance::{opening::Contact, reaction_rules::Trigger};
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
     let shared = std::fs::read_to_string(root.join("configs.toml")).unwrap();
-    crate::central_config::parse(&shared).unwrap();
-    crate::central_config::appearance(&shared).unwrap();
+    crate::config::document::parse(&shared).unwrap();
+    crate::config::document::appearance(&shared).unwrap();
     let profiles = FighterProfiles::default();
     let mut fighters = std::collections::BTreeSet::new();
     let mut missing = Vec::new();

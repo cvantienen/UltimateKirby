@@ -273,7 +273,6 @@ native_physical_menu!();
 
 /// Controller-only fallback shares menu bookkeeping without admitting assistance.
 pub(super) mod standalone_menu {
-    //! Controller-only menu fallback and Training handoff; never admits fighter assistance.
     use super::{local_route_current, track_menu_battle};
     use super::super::*;
     use kirby_assist_core::shared::native_input::ButtonTrace;

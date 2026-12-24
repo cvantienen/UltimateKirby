@@ -24,14 +24,17 @@ fn module_base(predicate: usize) -> Option<usize> {
     predicate.checked_sub(TRAINING_PREDICATE_OFFSET).filter(|base| *base != 0 && *base % 4096 == 0)
 }
 
+#[cfg(not(test))]
+pub(super) fn symbol(name: &std::ffi::CStr) -> Option<usize> {
+    let mut address = 0;
+    unsafe { skyline::nn::ro::LookupSymbol(&mut address, name.as_ptr().cast()); }
+    (address != 0).then_some(address)
+}
+
 /// Derives the main-module base; each reader still verifies its own instruction layout.
 #[cfg(not(test))]
 pub(super) fn main_base() -> Option<usize> {
-    let mut predicate = 0usize;
-    unsafe {
-        skyline::nn::ro::LookupSymbol(&mut predicate, b"_ZN3app9smashball16is_training_modeEv\0".as_ptr());
-    }
-    module_base(predicate)
+    module_base(symbol(c"_ZN3app9smashball16is_training_modeEv")?)
 }
 
 #[cfg(not(test))]

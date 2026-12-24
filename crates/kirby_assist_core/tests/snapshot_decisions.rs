@@ -6,15 +6,15 @@ use kirby_assist_core::live_input::{LiveConfig as Config, RawAutoControls};
 use kirby_assist_core::manual_controls::{
     DashPivotAssist, ManualContext, ManualOverlay, TurboState,
 };
-use kirby_assist_core::policies::ledge_trap::LedgeTrap;
-use kirby_assist_core::policies::ledge_trump::LedgeTrump;
+use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
+use kirby_assist_core::assistance::ledge_trump::LedgeTrump;
 use kirby_assist_core::runtime::session::{MatchSession, SessionTicket, SESSION_OBSERVATION_GAP};
-use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Owner};
+use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Owner};
 use kirby_assist_core::shared::observations::gameplay::{
     ControllerOutput, GameplayContext, NativeFighterPose,
 };
-use kirby_assist_core::shared::survival::combat_assist::{SdiContext, SdiState};
-use kirby_assist_core::shared::survival::tech_input::{TechInput, TechOutput};
+use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
+use kirby_assist_core::assistance::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -53,7 +53,7 @@ mod damage {
     pub(crate) type GeometryCache = (
         u32,
         u64,
-        Option<kirby_assist_core::shared::survival::auto_di::BlastZone>,
+        Option<kirby_assist_core::assistance::survival::auto_di::BlastZone>,
     );
 }
 mod tech {
@@ -155,7 +155,7 @@ fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
                 observation: None,
                 guard_ready: false,
                 guard_threat: false,
-                guard_assessment: kirby_assist_core::policies::autopilot_guard::IncomingAssessment::Clear,
+                guard_assessment: kirby_assist_core::assistance::autopilot_guard::IncomingAssessment::Clear,
                 guard_context: None,
             },
             combat: CombatFacts {
@@ -234,7 +234,7 @@ fn ready_state() -> (State, ObservationPublication) {
 fn ledge_option_preempts_ordinary_owner_but_not_grab_receipt_or_survival() {
     use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
     use kirby_assist_core::sequence_config::Catalog;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     use kirby_assist_core::shared::observations::gameplay::Opponent;
     use kirby_assist_core::fighters::native_states::status;
     let mut config = Config::default();
@@ -330,7 +330,7 @@ fn hold_spacing(state: &mut State, config: &Config) {
 
 #[test]
 fn spacing_observation_demand_yields_to_committed_response_then_resumes() {
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     let config = Config::default();
     let (mut state, _) = ready_state();
     hold_spacing(&mut state, &config);
@@ -451,7 +451,7 @@ fn playback_keeps_priority_observations_live_without_bypassing_capture_or_hitsto
 #[test]
 fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::spot_dodge::{Context, Target};
+    use kirby_assist_core::assistance::spot_dodge::{Context, Target};
     let config = Config::default();
     for delivered in [false, true] {
         let (mut state, _) = ready_state();
@@ -461,7 +461,7 @@ fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() 
         let own = Context { object: 7, status: status::GUARD, situation: 0, motion: 1,
             frame: 4., rate: 0., stopped: false, can_spot_dodge: true,
             position: [0.; 2], velocity: [0.; 2] };
-        let mut targets = kirby_assist_core::policies::spot_dodge::GrabTargets::default();
+        let mut targets = kirby_assist_core::assistance::spot_dodge::GrabTargets::default();
         targets[0] = Some(Target { id: 2, status: status::CATCH, motion: 2,
             frame: 5., rate: 1., position: [8., 0.], velocity: [0.; 2], facing: -1.,
             forecast: Default::default(), first: 6, last: 7, reach: 12. });
@@ -485,8 +485,8 @@ fn simultaneous_grab_exit_and_native_dodge_preserve_only_the_delivered_punish() 
 
 #[test]
 fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hitstop() {
-    use kirby_assist_core::policies::spot_dodge::{Context, Target};
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::spot_dodge::{Context, Target};
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     let config = Config::default();
     for blocked in 0..5 {
@@ -499,7 +499,7 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
             object: 7, status: 0, situation: 0, motion: 1, frame: 4., rate: 1.,
             stopped: false, can_spot_dodge: true, position: [0.; 2], velocity: [0.; 2],
         };
-        let mut targets = kirby_assist_core::policies::spot_dodge::GrabTargets::default();
+        let mut targets = kirby_assist_core::assistance::spot_dodge::GrabTargets::default();
         targets[0] = Some(Target {
             id: 2, status: kirby_assist_core::fighters::native_states::CATCH,
             motion: 2, frame: 2., rate: 1., position: [10., 0.], velocity: [0.; 2],
@@ -572,7 +572,7 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
 }
 
 fn enable_auto_shield(state: &mut State, config: &Config) {
-    use kirby_assist_core::policies::ledge_trap::DPAD_DOWN;
+    use kirby_assist_core::assistance::ledge_trap::DPAD_DOWN;
     use kirby_assist_core::manual_controls::DPAD_RIGHT;
     use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
     use kirby_assist_core::settings_menu::{MenuSelection, MenuRow};
@@ -636,7 +636,7 @@ fn guard_state(config: &Config) -> (State, ObservationPublication) {
 #[test]
 fn shield_hit_during_button_playback_does_not_start_an_unrelated_grab() {
     use kirby_assist_core::fighters::native_states::{status, situation::GROUND};
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_R};
     use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
     let config = Config::default();
@@ -659,7 +659,7 @@ fn shield_hit_during_button_playback_does_not_start_an_unrelated_grab() {
         motion: 2, frame: 1., rate: 1., position: [6., 0.], velocity: [0.; 2],
         air_physics: None, vulnerable_in: Some(0.), actionable_in: Some(120.) });
     step.facts.rule_observation = Some((own, targets, None));
-    step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+    step.facts.oos_context = Some(kirby_assist_core::assistance::out_of_shield::Context {
         object: 7, kind: 6, status: status::GUARD, motion: 1, frame: 4., rate: 1.,
         stopped: false, grounded: true, position: [0.; 2], facing: 1., shield_ready: true,
         can_grab: true, can_jump: false, can_up_special: false, threatened: false,
@@ -769,7 +769,7 @@ fn pending_grab_expires_in_a_duel_with_no_target_watches() {
 #[test]
 fn copied_opponent_clock_expires_guard_tail_while_own_guard_pose_is_frozen() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::assistance::autopilot_guard::GuardClock;
     let config = Config {
         ..Config::default()
     };
@@ -885,7 +885,7 @@ fn expired_or_disconnected_physical_sample_cancels_before_snapshot_sampling() {
 #[test]
 fn replay_produces_the_same_guard_reports_across_duplicate_polls_and_hitstop() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status::ATTACK, GUARD};
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::assistance::autopilot_guard::GuardClock;
     use kirby_assist_core::manual_controls::TurboOutput;
     use kirby_assist_core::shared::native_input::ButtonTrace;
 
@@ -984,7 +984,7 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
 fn replay_auto_shield_holds_through_imminent_contact() {
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     use kirby_assist_core::fighters::native_states::{situation::GROUND, GUARD};
-    use kirby_assist_core::policies::autopilot_guard::IncomingAssessment;
+    use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment;
     let config = Config::default();
     let (mut state, publication) = guard_state(&config);
     state.combat.ledge_active = false;
@@ -1010,7 +1010,7 @@ fn replay_auto_shield_holds_through_imminent_contact() {
 #[test]
 fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
-    use kirby_assist_core::policies::autopilot_guard::GuardClock;
+    use kirby_assist_core::assistance::autopilot_guard::GuardClock;
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_R, MAPPER_ZR};
     let config = Config::default();
     for (button, stick) in [(0, [0.; 4]), (MAPPER_A, [0.; 4]), (MAPPER_B, [0.; 4]),
@@ -1054,7 +1054,7 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
 #[test]
 fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_scan_is_missing() {
     use kirby_assist_core::fighters::{game_and_watch as gw, native_states::{fighter_status, status}};
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     use kirby_assist_core::shared::timing::AnimationSample;
     let config = Config::default();
     let mut captured = snapshot(&config);
@@ -1097,7 +1097,7 @@ fn confirmation_or_interruption_releases_reflection_even_when_the_projectile_sca
 
 #[test]
 fn missing_observations_release_inactive_owners() {
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     let config = Config::default();
     for owner in [Owner::GrabDodge, Owner::OptionRead, Owner::AutoReact, Owner::Ledge,
         Owner::Trump, Owner::Fair, Owner::Trip, Owner::Reflect, Owner::Spacing] {
@@ -1186,7 +1186,7 @@ mod live {
 mod mapper_replay {
     use crate::*;
     use kirby_assist_core::manual_controls::TURBO_TRIGGER;
-    use kirby_assist_core::shared::controller::action_owner::Intent;
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
     use kirby_assist_core::shared::native_input::*;
     use manual_tools::{DamageStickSample, ToolSamples};
     use physical_menu::OverlayFrame;
@@ -1256,7 +1256,7 @@ mod mapper_replay {
 
     #[test]
     fn reaction_original_receipts_and_rollback_survive_a_busy_state_and_new_snapshot() {
-        use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved};
+        use kirby_assist_core::assistance::reaction_rules::{Candidate, Resolved};
         use kirby_assist_core::sequence_config::Catalog;
         use kirby_assist_core::shared::observations::gameplay::ObservedOpponent;
         let sequence = Catalog::parse("[mario.auto_react.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n")
@@ -1287,7 +1287,7 @@ mod mapper_replay {
             state.session_route.observed_object = Some(7);
             state.delivery.evaluated_snapshot = Some(BASELINE);
             state.combat.reactions.evaluate(|engine| {
-                kirby_assist_core::policies::reaction_rules::sample_optional_simple(
+                kirby_assist_core::assistance::reaction_rules::sample_optional_simple(
                     engine, true, Some(&rules), settings, context, targets, None, [true; 3])
             });
             let selected = state.combat.reactions.output();
@@ -1459,7 +1459,7 @@ mod mapper_replay {
                     GameplayContext { status: status::ATTACK, can_control: false, ..context }
                 } else { context };
                 captured.facts.spacing_observation = Some((
-                    kirby_assist_core::policies::auto_spacing::Config {
+                    kirby_assist_core::assistance::auto_spacing::Config {
                         fighter_kind: fighter_kinds::LUCINA, ..Default::default()
                     }, own, target,
                 ));
@@ -1578,14 +1578,14 @@ mod mapper_replay {
                 };
                 previous = held;
                 let mut samples = manual_tools::sample_tools(&mut state, &frame, &gate);
-                let di = Some([0.8, 0.]);
-                samples.damage.di_stick = di;
-                samples.damage.damage_stick = di;
+                let di = [0.8, 0.];
+                samples.damage.di_stick = Some(di);
+                samples.damage.damage_stick = Some(di);
                 let winner = proposals::arbitrate_owner(&mut state, &gate, &samples);
                 assert_eq!(winner.winner, Some(Owner::Safety));
                 let request = overlay::compose_native_request(&gate, &samples, &winner, &prep);
                 let manual = overlay::apply_manual_overlay(&mut state, &frame, &request);
-                assert_eq!(manual.stick, di.unwrap());
+                assert_eq!(manual.stick, di);
                 assert_eq!(manual.buttons.pressed & MAPPER_X != 0, press);
                 assert_eq!(manual.buttons.released & MAPPER_X != 0, release);
                 assert_eq!(manual.manual_jump(), press);
@@ -1707,7 +1707,7 @@ fn ledge_block_case(offset: f32, velocity: f32, rear: bool) {
             enemy.position[0] = offset;
             enemy.velocity[0] = velocity;
         }
-        step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+        step.facts.oos_context = Some(kirby_assist_core::assistance::out_of_shield::Context {
             object: 7, kind: KIRBY, status, motion: 1, frame: tick as f32, rate: 1.,
             grounded: true, stopped, position: [0.; 2], facing: 1., shield_ready: tick == 4,
             can_grab: tick == 4, can_jump: tick == 4, can_up_special: false, threatened: false,
@@ -1740,7 +1740,7 @@ fn shieldstun_without_a_target_scan_releases_on_first_safe_guard_update() {
     step.own.native.situation = GROUND;
     step.own.native.shield_stun_frames = Some(2);
     step.facts.rule_observation = None;
-    step.facts.oos_context = Some(kirby_assist_core::policies::out_of_shield::Context {
+    step.facts.oos_context = Some(kirby_assist_core::assistance::out_of_shield::Context {
         object: 7, kind: 6, status: status::GUARD_DAMAGE, motion: 1, frame: 4., rate: 1.,
         grounded: true, stopped: false, position: [0.; 2], facing: 1., shield_ready: false,
         can_grab: false, can_jump: false, can_up_special: false, threatened: false,

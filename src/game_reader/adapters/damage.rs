@@ -3,8 +3,8 @@
 //! Converts short-lived native damage-state reads into copied blast
 //! zone geometry and optional trajectory estimates.
 use crate::game_reader as game;
-use kirby_assist_core::shared::survival::auto_di::{BlastZone, Trajectory};
-use kirby_assist_core::shared::survival::{combat_assist::SdiContext, launch_di_window};
+use kirby_assist_core::assistance::survival::auto_di::{BlastZone, Trajectory};
+use kirby_assist_core::assistance::survival::{combat_assist::SdiContext, launch_di_window};
 /// Cache key containing the object id, damage-stop countdown, and copied blast-zone geometry.
 pub(super) type GeometryCache = (u32, u64, Option<BlastZone>);
 /// Copied position and blast bounds for SDI safety, independent of launch physics.

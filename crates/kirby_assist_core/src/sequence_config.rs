@@ -18,7 +18,7 @@ use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::shared::native_input::BUTTON_TOKENS;
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub use toml_format::layout;
+pub use parser::legacy::layout;
 mod library {
     //! Compact dormant recipe definitions. Only the selected fighter is expanded
     //! into owned live menus; no per-fighter static timeline allocations are leaked.
@@ -423,7 +423,7 @@ pub struct Sequence<Storage = [Action; MAX_ACTIONS]> {
     pub while_held: bool,
     /// Opt-in: stop this tape if the fighter becomes airborne.
     pub ground_only: bool,
-    pub reaction: crate::policies::reaction_rules::Rule,
+    pub reaction: crate::assistance::reaction_rules::Rule,
 }
 impl<Storage> Sequence<Storage> {
     /// Dormant entries store only the used prefix. Live tapes keep fixed capacity.
@@ -447,7 +447,7 @@ impl Default for Sequence {
             builtin: None,
             while_held: false,
             ground_only: false,
-            reaction: crate::policies::reaction_rules::Rule::default(),
+            reaction: crate::assistance::reaction_rules::Rule::default(),
         }
     }
 }

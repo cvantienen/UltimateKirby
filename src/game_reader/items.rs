@@ -3,52 +3,43 @@
 use super::{memory, native};
 use std::sync::OnceLock;
 
+type ItemCount = unsafe extern "C" fn(*const native::Object) -> usize;
+type ActiveItem = unsafe extern "C" fn(*const native::Object, u64) -> *const native::Object;
+type ItemAccessor = unsafe extern "C" fn(*const native::Object) -> u64;
+
 struct Api {
     slot: usize,
-    count: unsafe extern "C" fn(*const native::Object) -> usize,
-    item: unsafe extern "C" fn(*const native::Object, u64) -> *const native::Object,
-    accessor: unsafe extern "C" fn(*const native::Object) -> u64,
+    count: ItemCount,
+    item: ActiveItem,
+    accessor: ItemAccessor,
 }
 static API: OnceLock<Api> = OnceLock::new();
 
-unsafe fn symbol(name: &[u8]) -> Option<usize> {
-    let mut address = 0;
-    skyline::nn::ro::LookupSymbol(&mut address, name.as_ptr());
-    (address != 0).then_some(address)
+fn resolve_api() -> Option<Api> {
+    use memory::symbol;
+    let slot = symbol(c"_ZN3lib9SingletonIN3app11ItemManagerEE9instance_E")?;
+    let count = symbol(c"_ZN3app8lua_bind44ItemManager__get_num_of_active_item_all_implEPNS_11ItemManagerE")?;
+    let item = symbol(c"_ZN3app8lua_bind33ItemManager__get_active_item_implEPNS_11ItemManagerEm")?;
+    let accessor = symbol(c"_ZN3app8lua_bind31Item__item_module_accessor_implEPNS_4ItemE")?;
+    if !slot.is_multiple_of(8) || !memory::readable(slot, 8)
+        || [count, item, accessor].into_iter().any(|a| !a.is_multiple_of(4) || !memory::readable(a, 4))
+    {
+        return None;
+    }
+    // These export names and signatures must match the pinned native ABI.
+    unsafe {
+        Some(Api {
+            slot,
+            count: std::mem::transmute::<usize, ItemCount>(count),
+            item: std::mem::transmute::<usize, ActiveItem>(item),
+            accessor: std::mem::transmute::<usize, ItemAccessor>(accessor),
+        })
+    }
 }
 
 pub(crate) fn init() {
-    unsafe {
-        let Some(slot) = symbol(b"_ZN3lib9SingletonIN3app11ItemManagerEE9instance_E\0") else {
-            return;
-        };
-        let Some(count) = symbol(
-            b"_ZN3app8lua_bind44ItemManager__get_num_of_active_item_all_implEPNS_11ItemManagerE\0",
-        ) else {
-            return;
-        };
-        let Some(item) =
-            symbol(b"_ZN3app8lua_bind33ItemManager__get_active_item_implEPNS_11ItemManagerEm\0")
-        else {
-            return;
-        };
-        let Some(accessor) =
-            symbol(b"_ZN3app8lua_bind31Item__item_module_accessor_implEPNS_4ItemE\0")
-        else {
-            return;
-        };
-        if slot % 8 != 0
-            || !memory::readable(slot, 8)
-            || [count, item, accessor].into_iter().any(|a| a % 4 != 0 || !memory::readable(a, 4))
-        {
-            return;
-        }
-        let _ = API.set(Api {
-            slot,
-            count: std::mem::transmute(count),
-            item: std::mem::transmute(item),
-            accessor: std::mem::transmute(accessor),
-        });
+    if let Some(api) = resolve_api() {
+        let _ = API.set(api);
     }
 }
 

@@ -96,13 +96,10 @@ impl MenuSelection {
     /// Moves the selection among rows in the current page.
     pub(super) fn navigate_row(&mut self, forward: bool) {
         let rows = self.display_rows();
-        let mut index = rows.iter().position(|r| *r == self.row).unwrap_or(0);
-        for _ in 0..rows.len() {
-            index = cycle(index, rows.len(), forward);
-            if !self.tuning_page && self.row_available(rows[index]) {
-                self.row = rows[index];
-                break;
-            }
+        if self.tuning_page { return; }
+        let current = rows.iter().position(|r| *r == self.row).unwrap_or(0);
+        if let Some(i) = cycle_indices(current, rows.len(), forward).find(|&i| self.row_available(rows[i])) {
+            self.row = rows[i];
         }
     }
     /// Returns the current page's row order before visibility filtering.

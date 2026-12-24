@@ -282,7 +282,7 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
     }
     let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
     for _ in 0..cursor {
-        input(m, p, MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN, training);
+        input(m, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, training);
         input(m, p, MAPPER_L, training);
     }
     assert_eq!(m.menu_action_cursor, Some(cursor));

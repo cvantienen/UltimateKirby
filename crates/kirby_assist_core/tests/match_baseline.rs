@@ -4,12 +4,15 @@ thread_local! { static CAPTURE_ENABLED: std::cell::Cell<bool> = const { std::cel
 thread_local! {
     static CAPTURED_GEOMETRY: RefCell<(Vec<game_reader::recording::GeometryObservation>, game_reader::recording::GeometryCoverage)> = RefCell::new((Vec::new(), Default::default()));
 }
+#[path = "support/stable_objects.rs"]
+mod stable_objects;
+use stable_objects::StableObjects;
 use std::cell::{Cell, RefCell};
 static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use std::time::{Duration, Instant};
 
 thread_local! {
-    static WORLD: RefCell<Vec<Box<native::Object>>> = const { RefCell::new(Vec::new()) };
+    static WORLD: RefCell<StableObjects<native::Object>> = const { RefCell::new(Vec::new()) };
     static TRAINING: Cell<bool> = const { Cell::new(false) };
     static READY: Cell<bool> = const { Cell::new(true) };
     static RECORDED_SAMPLES: Cell<u32> = const { Cell::new(0) };
@@ -820,14 +823,14 @@ fn independent_object_tracker_validates_categories_and_removes_inactive_objects(
     }
     unsafe { game_reader::objects::remember(native::module_accessor(1)); }
     let collected = collect_objects();
-    assert_eq!(collected.iter().count(), 2);
+    assert_eq!(collected.len(), 2);
     assert!(collected.iter().all(|object| object.active_attacks == 1));
     WORLD.with(|w| w.borrow_mut().iter_mut().find(|o| o.id == 0x10000001).unwrap().active = false);
-    assert_eq!(collect_objects().iter().count(), 1);
+    assert_eq!(collect_objects().len(), 1);
     game_reader::reader::invalidate();
-    assert_eq!(collect_objects().iter().count(), 1);
+    assert_eq!(collect_objects().len(), 1);
     game_reader::objects::clear();
-    assert_eq!(collect_objects().iter().count(), 0);
+    assert_eq!(collect_objects().len(), 0);
 }
 
 #[test]

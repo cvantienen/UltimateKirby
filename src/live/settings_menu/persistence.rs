@@ -94,7 +94,7 @@ fn save_all(
             if job.sequence.actions().iter().all(|action| *action == kirby_assist_core::sequence_config::Action::Empty) {
                 return Err(format!("{} needs an action", job.choice));
             }
-            kirby_assist_core::policies::reaction_rules::validate_response(job.sequence)
+            kirby_assist_core::assistance::reaction_rules::validate_response(job.sequence)
                 .map_err(|e| format!("{} · {e}", job.choice))?;
             jobs.push(job);
         }

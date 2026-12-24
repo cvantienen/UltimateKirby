@@ -6,14 +6,14 @@ struct HostState {
     combat: CombatState,
 }
 struct CombatState {
-    reactions: kirby_assist_core::policies::reaction_rules::Runtime,
+    reactions: kirby_assist_core::assistance::reaction_rules::Runtime,
 }
 struct PresentationState {
     settings_menu: Option<settings_menu::SettingsMenu>,
 }
 static STATE: std::sync::Mutex<HostState> = std::sync::Mutex::new(HostState {
     presentation: PresentationState { settings_menu: None },
-    combat: CombatState { reactions: kirby_assist_core::policies::reaction_rules::Runtime::new() },
+    combat: CombatState { reactions: kirby_assist_core::assistance::reaction_rules::Runtime::new() },
 });
 mod logging {
     pub fn retain_startup(message: &str) {

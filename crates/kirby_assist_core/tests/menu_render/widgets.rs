@@ -308,16 +308,15 @@ fn studio_and_property_tables_prioritize_content_and_values() {
     }
     TRACE.with(|t| {
         let t = t.borrow();
-        for (table, ratio) in [("##property", 2.0 / 3.0)] {
-            let widths: Vec<_> = t
-                .column_widths
-                .iter()
-                .filter(|(name, _, _)| name == table)
-                .collect();
-            assert!(widths.len() >= 2, "missing {table}");
-            assert!((widths[0].2 / widths[1].2 - ratio).abs() < 0.01);
-            assert!(widths.iter().all(|(_, _, width)| *width > 100.0));
-        }
+        let (table, ratio) = ("##property", 2.0 / 3.0);
+        let widths: Vec<_> = t
+            .column_widths
+            .iter()
+            .filter(|(name, _, _)| name == table)
+            .collect();
+        assert!(widths.len() >= 2, "missing {table}");
+        assert!((widths[0].2 / widths[1].2 - ratio).abs() < 0.01);
+        assert!(widths.iter().all(|(_, _, width)| *width > 100.0));
         assert_eq!((t.colors, t.vars, t.fonts, t.tables), (0, 0, 0, 0));
     });
 }
@@ -631,7 +630,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
     let mut modes = Vec::new();
     for button in [
         0,
-        MAPPER_L | kirby_assist_core::policies::ledge_trap::DPAD_DOWN,
+        MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN,
         MAPPER_L | MAPPER_A,
         MAPPER_L | MAPPER_B,
         MAPPER_L | MAPPER_Y,

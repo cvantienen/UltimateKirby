@@ -1,5 +1,6 @@
 //! Configuration parity and safety for file-authored automatic responses.
 mod support;
+use support::fighter_settings as settings;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
@@ -7,11 +8,11 @@ use kirby_assist_core::shared::observations::gameplay::{
     GameplayContext, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
-use kirby_assist_core::policies::out_of_shield::{AutomaticConfig, Context, OutOfShield};
-use kirby_assist_core::policies::reaction_rules::{Candidate, Resolved, Trigger};
+use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
+use kirby_assist_core::assistance::reaction_rules::{Candidate, Resolved, Trigger};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::config::settings::AssistSettings;
-use kirby_assist_core::policies::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
+use kirby_assist_core::assistance::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
 use support::{auto_recipe as recipe, shield_context as own, shield_gameplay as lc};
 
 fn sample_shield(
@@ -21,7 +22,7 @@ fn sample_shield(
     targets: [Option<Target>; 8],
     follow: Option<Opponent>,
     startup: Option<f32>,
-    settings: kirby_assist_core::config::settings::AssistSettings,
+    settings: AssistSettings,
 ) -> kirby_assist_core::shared::observations::gameplay::ControllerOutput {
     policy.sample_automatic_configured(
         true, shield, lc(shield), targets, follow, true, 20., startup, settings, config,
@@ -40,15 +41,9 @@ fn opponent(status: i32, x: f32, y: f32, frame: f32) -> Opponent {
         ..support::timed_opponent(frame, [x, y])
     }
 }
-fn settings(kind: i32) -> AssistSettings {
-    AssistSettings {
-        fighter_kind: kind,
-        ..Default::default()
-    }
-}
 fn config<'a>(_g: &'a Sequence, s: &'a Sequence, b: &'a Sequence) -> AutomaticConfig<'a> {
     AutomaticConfig {
-        shield_grab: Some(&s),
+        shield_grab: Some(s),
         backup: Some(b),
     }
 }
@@ -414,23 +409,22 @@ fn supplied_catalog_exposes_native_grab_modes_and_configured_entries() {
             continue;
         }
         if p.profile(kind).is_some() {
-            for trigger in [Trigger::AutoShieldGrab] {
-                let count = c
-                    .entries()
+            let trigger = Trigger::AutoShieldGrab;
+            let count = c
+                .entries()
+                .iter()
+                .filter(|e| e.fighter_kind == kind && e.sequence.reaction.trigger == trigger)
+                .count();
+            assert!(count <= 1, "kind {kind} {trigger:?}");
+            assert!(
+                c.entries()
                     .iter()
-                    .filter(|e| e.fighter_kind == kind && e.sequence.reaction.trigger == trigger)
-                    .count();
-                assert!(count <= 1, "kind {kind} {trigger:?}");
-                assert!(
-                    c.entries()
-                        .iter()
-                        .filter(|e| e.fighter_kind == kind
-                            && e.sequence.reaction.trigger == Trigger::AutoShieldBackup)
-                        .count()
-                        <= 1,
-                    "at most one explicitly authored backup; generic templates are inert"
-                );
-            }
+                    .filter(|e| e.fighter_kind == kind
+                        && e.sequence.reaction.trigger == Trigger::AutoShieldBackup)
+                    .count()
+                    <= 1,
+                "at most one explicitly authored backup; generic templates are inert"
+            );
         }
     }
 }
@@ -532,7 +526,7 @@ fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
 
 #[test]
 fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_churn() {
-    use kirby_assist_core::shared::controller::action_owner::{ActionOwnership, Intent, Owner, exclusive_output};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner, exclusive_output};
     let s = recipe("auto_grab_dodged", 20., 12., "input:a:0:0:2");
     let mut d = dodged();
     let mut owners = ActionOwnership::new();
@@ -723,7 +717,7 @@ fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
 #[test]
 fn oos_releases_on_first_clear_snapshot_but_never_during_hitstop() {
     use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::policies::out_of_shield::Runtime;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
     let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
     let mut runtime = Runtime::new();
     let mut c = own(kind, status::GUARD_DAMAGE, 4.);
@@ -755,7 +749,7 @@ fn oos_releases_on_first_clear_snapshot_but_never_during_hitstop() {
 
 #[test]
 fn dodge_punish_requires_mapped_catch_and_cannot_leak_a_later_special() {
-    use kirby_assist_core::policies::spot_dodge::Runtime;
+    use kirby_assist_core::assistance::spot_dodge::Runtime;
     use kirby_assist_core::shared::native_input::{MAPPED_CATCH, MAPPED_GUARD};
     let sequence = recipe("auto_grab_dodged", 20., 12., "input:r:0:0:1,up_special:4");
     for buttons in [0, MAPPED_GUARD, MAPPED_CATCH | MAPPED_GUARD] {

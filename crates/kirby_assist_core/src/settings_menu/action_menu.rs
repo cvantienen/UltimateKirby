@@ -187,7 +187,7 @@ impl MenuSelection {
             return Some(sample.consume(MAPPER_L));
         }
         if let Some(cursor) = self.menu_action_cursor {
-            let move_cursor = sample.direction_due(&mut self.hold, sample.vertical()) && sample.vertical();
+            let move_cursor = sample.vertical_due(&mut self.hold);
             if select {
                 if self.choose_dropdown(cursor) {
                     return Some(sample.consume(MAPPER_L));
@@ -232,7 +232,7 @@ impl MenuSelection {
                 self.battle_log_scroll = 0;
                 self.content_changed();
             }
-            let move_cursor = sample.direction_due(&mut self.hold, sample.vertical()) && sample.vertical();
+            let move_cursor = sample.vertical_due(&mut self.hold);
             if move_cursor {
                 let previous = self.battle_log_scroll;
                 self.battle_log_scroll = if sample.pad == DPAD_DOWN {

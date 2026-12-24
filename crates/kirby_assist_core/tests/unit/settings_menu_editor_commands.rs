@@ -144,8 +144,7 @@ fn picker_is_complete_and_cancel_or_apply_same_action_preserves_hold_and_delay()
 #[test]
 fn replacing_manual_hold_with_non_shield_input_uses_finite_duration() {
     let mut e = RecipeEditor::default();
-    let mut source = Sequence::default();
-    source.len = 1;
+    let mut source = Sequence { len: 1, ..Default::default() };
     source.actions[0] = Action::ShieldUntilManual;
     e.ensure(KEY, source);
     let kind = PRESETS
@@ -176,7 +175,7 @@ fn custom_saved_inputs_remain_available_after_reorder_and_replace() {
     source.actions[0] = key(MAPPER_A | MAPPER_R, 0.37, -0.21, 13);
     e = RecipeEditor::default();
     e.ensure(KEY, source);
-    assert!(candidates(&e.recipes[&KEY], 8).len() >= 1);
+    assert!(!candidates(&e.recipes[&KEY], 8).is_empty());
     assert!(e.structural(KEY, 0, Tool::MoveDown));
     let r = &e.recipes[&KEY];
     let saved = candidates(r, 8)[0];
@@ -302,8 +301,7 @@ fn cancelling_copy_drops_temporary_names_without_changing_recipes() {
 #[test]
 fn jump_label_and_picker_follow_edited_duration() {
     let mut e = RecipeEditor::default();
-    let mut source = Sequence::default();
-    source.len = 1;
+    let mut source = Sequence { len: 1, ..Default::default() };
     source.actions[0] = key(MAPPER_X, 0., 0., 1);
     e.ensure(KEY, source);
     e.cursor = e.field_index(KEY, Field::Duration(0)).unwrap();
@@ -343,10 +341,10 @@ fn copying_inputs_keeps_destination_reaction_conditions() {
     source.len = 1;
     source.actions[0] = PRESETS[3].1;
     source.reaction =
-        crate::policies::reaction_rules::Rule::parse("auto_roll:20:12").unwrap();
+        crate::assistance::reaction_rules::Rule::parse("auto_roll:20:12").unwrap();
     let mut target = source;
     target.actions[0] = PRESETS[16].1;
-    target.reaction = crate::policies::reaction_rules::Rule::default();
+    target.reaction = crate::assistance::reaction_rules::Rule::default();
     let auto = (PresetSlot::AutoReact as usize, 0);
     for (dst, src, destination, from) in [(KEY, auto, target, source), (auto, KEY, source, target)] {
         let mut e = RecipeEditor::default();
@@ -398,9 +396,7 @@ fn editor_cheatsheet_matches_presets_when_present() {
 
 #[test]
 fn button_panel_composes_all_gameplay_buttons_and_preserves_sticks_hold_and_delay() {
-    let mut source = Sequence::default();
-    source.len = 1;
-    source.start_delay = 7;
+    let mut source = Sequence { len: 1, start_delay: 7, ..Default::default() };
     source.actions[0] = Action::Controller {
         buttons: 0,
         stick: [0.4, -0.3],

@@ -4,15 +4,15 @@ use super::PROFILES;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
-use kirby_assist_core::policies::posture::TiltSettings;
+use kirby_assist_core::assistance::posture::TiltSettings;
 use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
 use kirby_assist_core::live_input::LiveConfig;
 use std::collections::BTreeMap;
 
 #[path = "settings_menu/persistence.rs"]
 mod persistence;
-use kirby_assist_core::policies::reaction_rules::{AutomaticEvent, Resolved};
-use kirby_assist_core::policies::out_of_shield::AutomaticConfig;
+use kirby_assist_core::assistance::reaction_rules::{AutomaticEvent, Resolved};
+use kirby_assist_core::assistance::out_of_shield::AutomaticConfig;
 #[cfg(test)]
 #[allow(unused_imports)]
 use persistence::request_single_save as request_saves;
@@ -39,6 +39,21 @@ pub(super) struct MenuInput {
 }
 
 impl MenuInput {
+    fn for_gameplay(self, gameplay: bool) -> Self {
+        Self {
+            bindings_blocked: self.bindings_blocked || !gameplay,
+            safety_jump: self.safety_jump && gameplay,
+            training: self.training && gameplay,
+            ..self
+        }
+    }
+
+    fn prepare_bindings(&self, selection: &mut MenuSelection) {
+        selection.block_binding_starts(self.bindings_blocked);
+        selection.preserve_safety_jump(self.safety_jump);
+        selection.set_binding_input(self.physical, self.layout);
+    }
+
     /// Presentation-only input for a connected controller. A live route supplies
     /// its admitted fighter and any additional binding permissions.
     pub(super) fn from_controller(config: &LiveConfig, physical: u32, training: bool) -> Self {
@@ -279,20 +294,16 @@ impl SelectionCache {
 pub(super) fn bindings_only(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
     use kirby_assist_core::shared::native_input::MAPPER_MINUS;
     selection.menu_hidden = true;
-    selection.block_binding_starts(input.bindings_blocked);
-    selection.preserve_safety_jump(input.safety_jump);
-    selection.set_binding_input(input.physical, input.layout);
+    input.prepare_bindings(selection);
     selection.input_with_permissions(input.buttons & !MAPPER_MINUS, options, false, false) & !MAPPER_MINUS
 }
 
 /// Routes local edits and permits live recipe tests only in Training gameplay.
 pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
-    let MenuInput { bindings_blocked, safety_jump, buttons, physical, layout, training, .. } = input;
+    let MenuInput { bindings_blocked, buttons, training, .. } = input;
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
-    selection.block_binding_starts(bindings_blocked);
-    selection.preserve_safety_jump(safety_jump);
-    selection.set_binding_input(physical, layout);
+    input.prepare_bindings(selection);
     let choices_before = (selection.choices, selection.recipe_revision);
     let consumed = if selection.waits_for_save(save::busy())
         && selection.editing_allowed() && selection.preview_allowed() == training
@@ -310,6 +321,13 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
         selection.refresh_native_bindings(options);
     }
     consumed
+}
+
+#[cfg(not(test))]
+fn publish_changed(revision: &mut Option<u64>, profile: &FighterProfile, selection: &MenuSelection, mash: bool) {
+    if *revision != Some(selection.revision) && menu::publish(profile, selection, mash) {
+        *revision = Some(selection.revision);
+    }
 }
 
 // Both live and retained menu pages edit the same session preference.
@@ -475,12 +493,12 @@ impl SettingsMenu {
         kirby_assist_core::fighters::game_and_watch::Config::for_fighter(kind, selection.tuning)
     }
     /// Builds an enabled counter from this fighter's saved settings.
-    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::policies::counter::Config> {
+    pub fn counter_config(&self, kind: i32) -> Option<kirby_assist_core::assistance::counter::Config> {
         let selection = self.for_fighter(kind)?.scoped()?;
         if !selection.counter_held() {
             return None;
         }
-        kirby_assist_core::policies::counter::Config::for_fighter(kind, selection.tuning)
+        kirby_assist_core::assistance::counter::Config::for_fighter(kind, selection.tuning)
     }
     /// Returns resolved rules only when they contain enabled menu controls.
     pub fn rule_config(&self) -> Option<&Resolved> {
@@ -586,33 +604,22 @@ impl SettingsMenu {
         #[cfg(test)]
         let _ = active;
     }
-    /// True releases old proposals when navigating or changing a tool.
     /// Routes menu-only physical input while a match and its selected controller
     /// remain valid but the local fighter callback is temporarily absent.
     /// This retains the current selection and presentation without authorizing
     /// gameplay settings, native input injection, or new binding activation.
     pub fn input_retained_presentation(&mut self, input: MenuInput) -> u32 {
-        let profile = self
-            .kind
-            .filter(|_| input.available)
-            .and_then(|kind| Some((kind, PROFILES.get()?.profile(kind)?)))
-            .filter(|(kind, _)| self.selections.contains_key(kind));
-        let Some((kind, profile)) = profile else {
+        let active = self.kind.filter(|_| input.available).and_then(|kind| {
+            Some((kind, PROFILES.get()?.profile(kind)?, self.selections.get_mut(&kind)?))
+        });
+        let Some((kind, profile, selection)) = active else {
             self.pass_through(input.buttons);
             return 0;
         };
-        let selection = self.selections.get_mut(&kind).unwrap();
         selection.set_fighter_browser(false, &[]);
-        selection.appearance = self.appearance;
-        if selection.appearance_status != self.appearance_status {
-            selection.appearance_status.clone_from(&self.appearance_status);
-        }
+        preferences::sync_selection(selection, self.appearance, &self.appearance_status);
         self.scope = false;
-        self.consumed = route_input(
-            selection,
-            &profile.menu_options,
-            MenuInput { bindings_blocked: true, safety_jump: false, training: false, ..input },
-        );
+        self.consumed = route_input(selection, &profile.menu_options, input.for_gameplay(false));
         update_appearance(selection, &mut self.appearance, &mut self.appearance_status);
         apply_mash_toggle(&mut self.auto_mash, input.mash_default, selection);
         self.builtin_consumed = selection.builtin_consumed;
@@ -623,16 +630,13 @@ impl SettingsMenu {
         #[cfg(not(test))]
         {
             menu::publish_battle_hud(selection);
-            if self.view_revision != Some(selection.revision)
-                && menu::publish(profile, selection, self.auto_mash.unwrap_or(input.mash_default))
-            {
-                self.view_revision = Some(selection.revision);
-            }
+            publish_changed(&mut self.view_revision, profile, selection, self.auto_mash.unwrap_or(input.mash_default));
         }
         self.consumed
     }
 
     /// Routes one physical-input sample, refreshes derived caches, and publishes changed views.
+    /// Returns true when navigation or a tool change requires releasing old proposals.
     pub fn input(&mut self, input: MenuInput) -> bool {
         self.input_with_menu(input, true)
     }
@@ -686,10 +690,7 @@ impl SettingsMenu {
         self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
-        selection.appearance = self.appearance;
-        if selection.appearance_status != self.appearance_status {
-            selection.appearance_status.clone_from(&self.appearance_status);
-        }
+        preferences::sync_selection(selection, self.appearance, &self.appearance_status);
         selection.set_fighter_browser(browsing, if browsing { fighter_roster() } else { &[] });
         if let Some(page) = self.pending_page.take().filter(|_| browsing) {
             selection.reset_inputs();
@@ -711,12 +712,7 @@ impl SettingsMenu {
             self.resume_saved_state = false;
         }
         let options = &profile.menu_options;
-        let route = MenuInput {
-            bindings_blocked: input.bindings_blocked || !gameplay,
-            safety_jump: input.safety_jump && gameplay,
-            training: input.training && gameplay,
-            ..input
-        };
+        let route = input.for_gameplay(gameplay);
         self.consumed = if menu_enabled {
             route_input(selection, options, route)
         } else {
@@ -758,10 +754,8 @@ impl SettingsMenu {
         }
 
         #[cfg(not(test))]
-        if menu_enabled && self.view_revision != Some(selection.revision)
-            && menu::publish(profile, selection, self.auto_mash.unwrap_or(input.mash_default))
-        {
-            self.view_revision = Some(selection.revision);
+        if menu_enabled {
+            publish_changed(&mut self.view_revision, profile, selection, self.auto_mash.unwrap_or(input.mash_default));
         }
         changed
     }

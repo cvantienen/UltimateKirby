@@ -2,7 +2,7 @@
 #![allow(dead_code, non_snake_case)]
 extern crate self as nnsdk;
 
-pub mod nn {
+mod nn {
     pub mod hid {
         use std::cell::RefCell;
         thread_local! {

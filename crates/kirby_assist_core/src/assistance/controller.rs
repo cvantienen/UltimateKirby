@@ -6,7 +6,7 @@ pub mod action_owner {
     //! Explicit cancellation and completion release both input and decision locks.
     use super::mode_rules::ModeRules;
     use crate::shared::observations::gameplay::ControllerOutput;
-    use crate::shared::survival::tech_input::TechOutput;
+    use crate::assistance::survival::tech_input::TechOutput;
     /// Native grab startup, pull, hold, pummel, release and throw belong to the
     /// player's grab interaction. No automated punish may inject a throw here.
     pub fn native_grab_active(status: i32) -> bool {
@@ -83,7 +83,7 @@ pub mod action_owner {
             Some(_) => true,
         };
         if takeover {
-            output.owned |= crate::policies::ledge_trap::SEQUENCE_BUTTONS;
+            output.owned |= crate::assistance::ledge_trap::SEQUENCE_BUTTONS;
             output.stick.get_or_insert([0.; 2]);
         }
         output
@@ -257,7 +257,7 @@ pub mod action_owner {
 
         /// An unsubmitted spacing attack may yield. Always finish a delivered
         /// attack's release even if manual attack input arrives.
-        pub fn spacing_requested(manual_attack: bool, output: crate::policies::auto_spacing::Output) -> bool {
+        pub fn spacing_requested(manual_attack: bool, output: crate::assistance::auto_spacing::Output) -> bool {
             let controls = output.controller;
             (controls.owned != 0 || controls.stick.is_some())
                 && (!manual_attack || !output.attack && controls.owned & crate::shared::native_input::MAPPER_A != 0)

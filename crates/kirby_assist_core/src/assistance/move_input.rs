@@ -3,10 +3,7 @@
 //! Native status/motion confirmation remains the caller's acceptance signal.
 use crate::shared::native_input;
 use crate::shared::observations::gameplay;
-use crate::shared::native_input::{MAPPER_A, MAPPER_X};
 
-pub const ATTACK: u32 = MAPPER_A;
-pub const SHORT_HOP_ATTACK: u32 = MAPPER_X | MAPPER_A;
 /// Acceptance budget, not attack startup or a timing offset. Buffered online
 /// inputs can reach native state after several advancing frames. Keep the
 /// sequence owner alive while waiting, without holding Jump or delaying a
@@ -55,25 +52,32 @@ impl DeliveryBudget {
 /// or input delay. Remember receipt only; never emit/retry inputs while waiting.
 #[derive(Default)]
 pub(crate) struct UpBReceipt {
-    delivery: DeliveryBudget,
+    receipt_polls: DeliveryBudget,
 }
 impl UpBReceipt {
     pub const fn new() -> Self {
-        Self { delivery: DeliveryBudget::new() }
+        Self { receipt_polls: DeliveryBudget::new() }
+    }
+    /// A rejected packet spends an attempt but cannot begin a native receipt.
+    pub fn acknowledge(&mut self, attempts: &mut DeliveryBudget, tick: i64, delivered: bool) {
+        attempts.record_poll(tick);
+        if delivered {
+            self.mapped(tick);
+        }
     }
     pub fn mapped(&mut self, tick: i64) {
-        self.delivery.record_poll(tick);
+        self.receipt_polls.record_poll(tick);
     }
     pub fn tick(&mut self, tick: i64) {
         if self.sent() {
-            self.delivery.record_poll(tick);
+            self.receipt_polls.record_poll(tick);
         }
     }
     pub fn sent(&self) -> bool {
-        self.delivery.started()
+        self.receipt_polls.started()
     }
     pub fn expired(&self) -> bool {
-        self.delivery.exhausted()
+        self.receipt_polls.exhausted()
     }
 }
 /// What an automatic direct Up-B tape must do after this sample's checks.
@@ -123,7 +127,7 @@ impl UpBFlow {
             ..Self::new()
         };
     }
-    /// Clears the armed state and resets the hold and release timers.
+    /// Forget the current sequence and its delivery and confirmation budgets.
     pub fn disarm(&mut self) {
         *self = Self::new();
     }
@@ -139,13 +143,9 @@ impl UpBFlow {
     pub fn awaiting(&self) -> bool {
         self.receipt_pending() && self.waiting
     }
-    /// A rejected packet spends one attempt but cannot start a receipt.
     pub fn acknowledge(&mut self, tick: i64, delivered: bool) {
         if self.armed && !self.seen {
-            self.delivery.record_poll(tick);
-            if delivered {
-                self.receipt.mapped(tick);
-            }
+            self.receipt.acknowledge(&mut self.delivery, tick, delivered);
         }
     }
     pub fn tick(&mut self, tick: i64) {
@@ -157,7 +157,7 @@ impl UpBFlow {
     pub fn advance(&mut self, context: gameplay::GameplayContext, kind: i32) -> UpBVerdict {
         use crate::fighters::native_states::{status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE};
         let native =
-            crate::policies::reaction_rules::automatic_up_b_status(kind, context.status, context.previous_status);
+            crate::assistance::reaction_rules::automatic_up_b_status(kind, context.status, context.previous_status);
         let confirm = match up_b_receipt::evaluate(
             self.seen,
             native,
@@ -195,7 +195,7 @@ impl UpBFlow {
             && (context.situation != crate::fighters::native_states::situation::GROUND
                 || context.stopped
                 || !context.can_act
-                || !(crate::policies::reaction_rules::automatic_start_status(context.status)
+                || !(crate::assistance::reaction_rules::automatic_start_status(context.status)
                     || self.defense && context.status == ESCAPE)
                 || self.delivery.exhausted());
         if wrong || ended || cannot_start {
@@ -246,7 +246,7 @@ pub(crate) mod up_b_receipt {
             return ReceiptAction::Continue;
         }
 
-        if !crate::policies::reaction_rules::automatic_up_b_receipt_status(
+        if !crate::assistance::reaction_rules::automatic_up_b_receipt_status(
             context.status,
             context.situation,
             from_dodge,

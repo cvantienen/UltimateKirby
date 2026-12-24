@@ -189,8 +189,8 @@ fn invalid_draft_never_falls_back_to_the_old_recipe_snapshot() {
     m.open_editor(&p, PresetSlot::Neutral);
     for button in [
         MAPPER_B,
-        crate::policies::ledge_trap::DPAD_DOWN,
-        crate::policies::ledge_trap::DPAD_DOWN,
+        crate::assistance::ledge_trap::DPAD_DOWN,
+        crate::assistance::ledge_trap::DPAD_DOWN,
         MAPPER_A,
     ] {
         m.manage_input(&p, button, button);

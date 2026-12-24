@@ -1,5 +1,5 @@
 //! Portable eligibility, clock provenance, and bounded action diagnostics.
-use super::controller::action_owner::Owner;
+use crate::assistance::controller::action_owner::Owner;
 use super::observations::observation::SnapshotId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub struct DecisionRecord {
     pub proposed: u16,
     pub blocked: u16,
     pub grab_blocked: u16,
-    pub tech_reason: crate::shared::survival::tech_input::TechReason,
+    pub tech_reason: crate::assistance::survival::tech_input::TechReason,
     pub tech_cooldown: u16,
 }
 
@@ -122,13 +122,6 @@ impl DecisionRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ClockIdentity {
-    pub simulation: Option<u64>,
-    pub observation: Option<SnapshotId>,
-    pub delivery_poll: Option<i64>,
-}
-
 /// Confirmation requires explicit native feedback, never just mapped buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActionLifecycle {
@@ -140,20 +133,21 @@ impl ActionLifecycle {
         self.snapshot = Some(snapshot);
         self.phase = Some(ActionPhase::Selected);
     }
-    pub fn submit(&mut self, snapshot: SnapshotId) -> bool {
-        if self.snapshot != Some(snapshot) || self.phase != Some(ActionPhase::Selected) { return false; }
-        self.phase = Some(ActionPhase::Submitted);
+    fn advance(&mut self, snapshot: SnapshotId, expected: ActionPhase, next: ActionPhase) -> bool {
+        if self.snapshot != Some(snapshot) || self.phase != Some(expected) {
+            return false;
+        }
+        self.phase = Some(next);
         true
+    }
+    pub fn submit(&mut self, snapshot: SnapshotId) -> bool {
+        self.advance(snapshot, ActionPhase::Selected, ActionPhase::Submitted)
     }
     pub fn mapped(&mut self, snapshot: SnapshotId) -> bool {
-        if self.snapshot != Some(snapshot) || self.phase != Some(ActionPhase::Submitted) { return false; }
-        self.phase = Some(ActionPhase::Mapped);
-        true
+        self.advance(snapshot, ActionPhase::Submitted, ActionPhase::Mapped)
     }
     pub fn confirm(&mut self, snapshot: SnapshotId, native_confirmed: bool) -> bool {
-        if !native_confirmed || self.snapshot != Some(snapshot) || self.phase != Some(ActionPhase::Mapped) { return false; }
-        self.phase = Some(ActionPhase::Confirmed);
-        true
+        native_confirmed && self.advance(snapshot, ActionPhase::Mapped, ActionPhase::Confirmed)
     }
     pub fn cancel(&mut self) { self.phase = Some(ActionPhase::Cancelled); }
 }
@@ -246,7 +240,7 @@ impl<const N: usize> DecisionTrace<N> {
             return;
         }
         if let Some((old, expected)) = self.pending {
-            if old.snapshot.local != record.snapshot.local || old.snapshot.generation != record.snapshot.generation {
+            if !old.snapshot.same_session(record.snapshot) {
                 self.cancel_for(Rejection::SessionChanged);
             } else {
                 self.retain_owner(record.owner, record.target);
@@ -279,7 +273,7 @@ impl<const N: usize> DecisionTrace<N> {
     pub fn observe_startup(&mut self, id: SnapshotId, kind: i32, status: i32) {
         use crate::fighters::native_states as native;
         let Some((mut record, action)) = self.pending else { return; };
-        if record.snapshot.local != id.local || record.snapshot.generation != id.generation {
+        if !record.snapshot.same_session(id) {
             self.cancel_for(Rejection::SessionChanged);
             return;
         }

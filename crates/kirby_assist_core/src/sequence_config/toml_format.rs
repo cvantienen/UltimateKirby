@@ -1,7 +1,6 @@
 //! Startup and explicit-save TOML adapters; execution uses only parsed catalogs.
 use super::{Catalog, MAX_ENTRIES, MAX_FILE_BYTES, MAX_TEMPLATES};
 use toml::Value;
-#[path = "toml_persist.rs"]
 pub mod persist;
 
 pub(super) fn string_property(key: &str) -> bool {
@@ -182,6 +181,3 @@ impl Catalog {
 #[cfg(test)]
 #[path = "../../tests/unit/sequence_toml_format.rs"]
 mod tests;
-
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub use super::parser::legacy::layout;

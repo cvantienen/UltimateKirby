@@ -8,7 +8,7 @@
 //! To support another button, verify its native position, update the table, and
 //! test held/pressed/released behavior plus preservation of unrelated inputs.
 
-use crate::shared::controller::action_owner::Owner;
+use crate::assistance::controller::action_owner::Owner;
 use crate::shared::observations::gameplay::ControllerOutput;
 
 // MappedInputs::buttons is a different word from ControlModule button IDs.

@@ -1,6 +1,6 @@
 //! Explicit offline import only. Never edit an existing installation.
 use super::{read_source, Catalog, FighterProfiles};
-use kirby_assist_core::{central_config, live_input::LiveConfig};
+use kirby_assist_core::{config::document, live_input::LiveConfig};
 use std::{fs, io::Write, path::Path};
 use toml::{Table, Value};
 
@@ -37,7 +37,7 @@ fn convert(
         if config.values().all(|value| !value.is_table()) {
             config = Table::from_iter([("settings".into(), Value::Table(config))]);
         }
-        central_config::parse(&toml::to_string(&config).map_err(|e| e.to_string())?)?;
+        document::parse(&toml::to_string(&config).map_err(|e| e.to_string())?)?;
         merge(&mut root, config)?;
     }
     if let Some(source) = input("menu.json")? {
@@ -63,7 +63,7 @@ fn convert(
         .entry("battle_log_stream_enabled")
         .or_insert(Value::Boolean(false));
     let shared = toml::to_string_pretty(&shared).map_err(|e| e.to_string())?;
-    let (_, mut catalog) = central_config::parse(&shared)?;
+    let (_, mut catalog) = document::parse(&shared)?;
     let mut files = vec![("configs.toml".into(), shared)];
     let profiles = FighterProfiles::default();
     profiles.validate()?;
@@ -78,7 +78,7 @@ fn convert(
     }
     catalog.validate(&profiles)?;
     if files.iter().map(|(_, text)| text.len() as u64).sum::<u64>()
-        > central_config::MAX_AGGREGATE_BYTES
+        > document::MAX_AGGREGATE_BYTES
     {
         return Err("Converted configuration exceeds the startup limit".into());
     }
@@ -127,12 +127,12 @@ mod tests {
             "menu.json" => r#"{"theme":3,"scale":115}"#,
             _ => unreachable!(),
         }.into()))).unwrap();
-        let (config, catalog) = central_config::parse(&files[0].1).unwrap();
+        let (config, catalog) = document::parse(&files[0].1).unwrap();
         assert!(config.controls.auto_tech && config.controls.takeover);
         assert_eq!(config.player_index, 3);
         assert!(!config.battle_log_stream_enabled);
         assert_eq!(catalog.templates.len(), 1);
-        assert_eq!(central_config::appearance(&files[0].1).unwrap().theme, 3);
+        assert_eq!(document::appearance(&files[0].1).unwrap().theme, 3);
         let fighter = Catalog::parse_fighter_toml(&files[1].1, "kirby").unwrap();
         assert_eq!(fighter.entries()[0].name.as_deref(), Some("123"));
         assert!(fighter.entries()[0].default);

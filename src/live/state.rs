@@ -109,7 +109,7 @@ pub(super) struct CombatState {
     /// Tracks manual jump ownership and startup fencing.
     pub(super) manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence,
     /// Tracks native grab-to-follow-up handoff state.
-    pub(super) grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff,
+    pub(super) grab_handoff: kirby_assist_core::assistance::grab_handoff::GrabHandoff,
     // Separate state for side-D-pad consumption and temporary left-stick control.
     /// Optional turbo-button state and repeat timing.
     pub(super) turbo: Option<TurboState>,
@@ -119,9 +119,9 @@ pub(super) struct CombatState {
     pub(super) manual_context: Option<ManualContext>,
     /// Targeted posture value for the current helper action.
     pub(super) posture_target: Option<f32>,
-    pub(super) tilt_turn: kirby_assist_core::policies::posture::TiltTurn,
+    pub(super) tilt_turn: kirby_assist_core::assistance::posture::TiltTurn,
     /// Tracks directional aliases caused by tilt-side controls.
-    pub(super) posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases,
+    pub(super) posture_side_aliases: kirby_assist_core::assistance::posture::TiltSideAliases,
     /// Whether the current posture route passed floor-safety checks.
     pub(super) posture_floor_safe: bool,
     // Observation-derived eligibility, not just whether a trigger is held.
@@ -131,9 +131,9 @@ pub(super) struct CombatState {
     /// Kirby-only follow-up state and controller proposals.
     pub(super) kirby: kirby_followups::Runtime,
     /// Active ledge-trap response state.
-    pub(super) ledge: kirby_assist_core::policies::ledge_trap::Runtime,
+    pub(super) ledge: kirby_assist_core::assistance::ledge_trap::Runtime,
     /// Tracks recent ledge visits for bounded response behavior.
-    pub(super) ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits,
+    pub(super) ledge_visits: kirby_assist_core::assistance::ledge_trap::LedgeVisits,
     /// Whether a ledge interaction is active in the current observation.
     pub(super) ledge_active: bool,
     /// Projectile-reflector policy state, including receipts.
@@ -141,15 +141,15 @@ pub(super) struct CombatState {
     /// Counter policy and current controller proposal.
     pub(super) counter: kirby_assist_core::fighters::lucina::Runtime,
     pub(super) trump: LedgeTrump,
-    pub(super) spacing: kirby_assist_core::policies::auto_spacing::Runtime,
+    pub(super) spacing: kirby_assist_core::assistance::auto_spacing::Runtime,
     /// Optional reaction-rule engine for configured matchup responses.
-    pub(super) reactions: kirby_assist_core::policies::reaction_rules::Runtime,
+    pub(super) reactions: kirby_assist_core::assistance::reaction_rules::Runtime,
 }
 
 pub(super) struct SurvivalState {
     /// Collision-timed auto-tech scheduler with mapper acknowledgment.
     pub(super) tech_input: Option<TechInput>,
-    pub(super) floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory,
+    pub(super) floor_history: kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
     /// Current tech scheduler output before mapper acknowledgment.
     pub(super) tech_output: TechOutput,
     /// SDI state machine for the active victim hitstop.
@@ -157,20 +157,20 @@ pub(super) struct SurvivalState {
     /// Copied context used by SDI sampling.
     pub(super) sdi_context: Option<SdiContext>,
     /// Automatic DI policy state.
-    pub(super) di: Option<kirby_assist_core::shared::survival::auto_di::AutoDi>,
+    pub(super) di: Option<kirby_assist_core::assistance::survival::auto_di::AutoDi>,
     /// Copied blast-zone and launch context for DI prediction.
-    pub(super) di_context: Option<kirby_assist_core::shared::survival::auto_di::Context>,
+    pub(super) di_context: Option<kirby_assist_core::assistance::survival::auto_di::Context>,
     /// Copied position and blast bounds for SDI safety without launch physics.
-    pub(super) damage_safety: Option<([f32; 2], kirby_assist_core::shared::survival::auto_di::BlastZone)>,
+    pub(super) damage_safety: Option<([f32; 2], kirby_assist_core::assistance::survival::auto_di::BlastZone)>,
     /// Last calculated damage trajectory for the active hit.
-    pub(super) damage_trajectory: Option<kirby_assist_core::shared::survival::auto_di::Trajectory>,
+    pub(super) damage_trajectory: Option<kirby_assist_core::assistance::survival::auto_di::Trajectory>,
     /// Cached object ID, hitstop time, and copied blast-zone geometry.
-    pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::shared::survival::auto_di::BlastZone>)>,
+    pub(super) damage_geometry: Option<(u32, u64, Option<kirby_assist_core::assistance::survival::auto_di::BlastZone>)>,
     /// Out-of-shield response policy state.
-    pub(super) oos: kirby_assist_core::policies::out_of_shield::Runtime,
-    pub(super) guard: kirby_assist_core::policies::autopilot_guard::Runtime,
+    pub(super) oos: kirby_assist_core::assistance::out_of_shield::Runtime,
+    pub(super) guard: kirby_assist_core::assistance::autopilot_guard::Runtime,
     /// Optional spot-dodge policy and target state.
-    pub(super) spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime,
+    pub(super) spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime,
 }
 
 #[derive(Default)]
@@ -189,24 +189,24 @@ impl CombatState {
     const fn new() -> Self {
         Self {
             manual_jump_fence: kirby_assist_core::manual_controls::ManualJumpFence::new(),
-            grab_handoff: kirby_assist_core::policies::grab_handoff::GrabHandoff::new(),
+            grab_handoff: kirby_assist_core::assistance::grab_handoff::GrabHandoff::new(),
             turbo: None,
             dash_pivot: None,
             manual_context: None,
             posture_target: None,
-            tilt_turn: kirby_assist_core::policies::posture::TiltTurn::new(),
-            posture_side_aliases: kirby_assist_core::policies::posture::TiltSideAliases::new(),
+            tilt_turn: kirby_assist_core::assistance::posture::TiltTurn::new(),
+            posture_side_aliases: kirby_assist_core::assistance::posture::TiltSideAliases::new(),
             posture_floor_safe: false,
             turbo_ready: false,
             kirby: kirby_followups::Runtime::new(),
-            ledge: kirby_assist_core::policies::ledge_trap::Runtime::new(),
-            ledge_visits: kirby_assist_core::policies::ledge_trap::LedgeVisits::new(),
+            ledge: kirby_assist_core::assistance::ledge_trap::Runtime::new(),
+            ledge_visits: kirby_assist_core::assistance::ledge_trap::LedgeVisits::new(),
             ledge_active: false,
             reflector: kirby_assist_core::fighters::game_and_watch::Runtime::new(),
             counter: kirby_assist_core::fighters::lucina::Runtime::new(),
             trump: LedgeTrump::new(),
-            spacing: kirby_assist_core::policies::auto_spacing::Runtime::new(),
-            reactions: kirby_assist_core::policies::reaction_rules::Runtime::new(),
+            spacing: kirby_assist_core::assistance::auto_spacing::Runtime::new(),
+            reactions: kirby_assist_core::assistance::reaction_rules::Runtime::new(),
         }
     }
 }
@@ -215,7 +215,7 @@ impl SurvivalState {
     const fn new() -> Self {
         Self {
             tech_input: None,
-            floor_history: kirby_assist_core::shared::survival::tech_prediction::FloorMotionHistory::new(),
+            floor_history: kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory::new(),
             tech_output: TechOutput { press: false, owns_guard: false },
             sdi: None,
             sdi_context: None,
@@ -224,9 +224,9 @@ impl SurvivalState {
             damage_safety: None,
             damage_trajectory: None,
             damage_geometry: None,
-            oos: kirby_assist_core::policies::out_of_shield::Runtime::new(),
-            guard: kirby_assist_core::policies::autopilot_guard::Runtime::new(),
-            spot_dodge: kirby_assist_core::policies::spot_dodge::Runtime::new(),
+            oos: kirby_assist_core::assistance::out_of_shield::Runtime::new(),
+            guard: kirby_assist_core::assistance::autopilot_guard::Runtime::new(),
+            spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime::new(),
         }
     }
 }
@@ -278,19 +278,19 @@ impl State {
     /// Only final arbitration can decide whether a recovery jump shares this report.
     pub(super) fn binding_gates(&self, status: Option<i32>) -> (bool, bool) {
         let Some(status) = status.filter(|status| *status >= 0) else { return (true, false) };
-        if kirby_assist_core::shared::controller::action_owner::native_grab_active(status) {
+        if kirby_assist_core::assistance::controller::action_owner::native_grab_active(status) {
             return (true, false);
         }
-        let recovery = kirby_assist_core::policies::ledge_trap::sequence_interrupted(status);
+        let recovery = kirby_assist_core::assistance::ledge_trap::sequence_interrupted(status);
         let reserved = self.delivery.action_owner.current_owner()
             .is_some_and(|owner| !matches!(owner, Owner::Spacing | Owner::Counter));
         (reserved || recovery, recovery)
     }
 
     /// Resolve physical holds once per consumer without acquiring or releasing an owner.
-    pub(super) fn held_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::HeldModes {
+    pub(super) fn held_modes(&self) -> kirby_assist_core::assistance::controller::mode_rules::HeldModes {
         let menu = self.presentation.settings_menu.as_ref();
-        kirby_assist_core::shared::controller::mode_rules::HeldModes::resolve_controller(
+        kirby_assist_core::assistance::controller::mode_rules::HeldModes::resolve_controller(
             self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
             menu.is_some_and(|m| m.counter_held()),
             self.combat.counter.reserves_input(),
@@ -311,9 +311,9 @@ impl State {
             && self.delivery.action_owner.allows(Owner::Spacing)
     }
 
-    fn lifecycle_modes(&self) -> kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
+    fn lifecycle_modes(&self) -> kirby_assist_core::assistance::controller::mode_rules::LifecycleModes {
         let menu = self.presentation.settings_menu.as_ref();
-        kirby_assist_core::shared::controller::mode_rules::LifecycleModes {
+        kirby_assist_core::assistance::controller::mode_rules::LifecycleModes {
             spacing_held: menu.is_some_and(|m| m.auto_spacing_held()),
             counter_held: self.held_modes().counter_watch,
             grab_dodge_enabled: menu.is_some_and(|m| m.grab_dodge_enabled()),

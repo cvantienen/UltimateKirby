@@ -37,7 +37,7 @@ fn startup_text_reader_preserves_utf8_and_reports_invalid_text_and_io_errors() {
 /// Verifies shared templates remain shared and unrelated menus stay unexpanded.
 #[test]
 fn startup_keeps_shared_templates_but_never_expands_other_fighter_menus() {
-    let (_, mut catalog) = kirby_assist_core::central_config::parse(
+    let (_, mut catalog) = kirby_assist_core::config::document::parse(
         "[template.defend]\nstart_delay=0\nactions='shield:4'\n",
     ).unwrap();
     for (owner, source) in [
@@ -86,7 +86,7 @@ fn startup_preserves_authored_mode_swap_slots_without_migration() {
     for r3 in ["", "[kirby.r3.explicit]\nname='My R3'\nbuiltin='normal'\n"] {
         let source = format!("[kirby.dpad_up.swap]\nname='Old swap'\nbuiltin='l_mode_swap'\ndefault=true\n{r3}");
         let original = Catalog::parse_fighter_toml(&source, "kirby").unwrap();
-        let (expected_config, _) = kirby_assist_core::central_config::parse("[settings]\nauto_tech=false").unwrap();
+        let (expected_config, _) = kirby_assist_core::config::document::parse("[settings]\nauto_tech=false").unwrap();
         let (config, _, library) = prepare_runtime(expected_config, original.clone(), FighterProfiles::default()).unwrap();
         assert!(!config.controls.auto_tech);
         let preserved = library.for_fighter(kirby_assist_core::fighters::fighter_kinds::KIRBY);
@@ -97,11 +97,11 @@ fn startup_preserves_authored_mode_swap_slots_without_migration() {
 
 #[test]
 fn startup_settings_use_only_central_section_or_rust_defaults() {
-    let (config, _) = kirby_assist_core::central_config::parse("").unwrap();
+    let (config, _) = kirby_assist_core::config::document::parse("").unwrap();
     assert!(!config.controls.auto_tech);
-    let (config, _) = kirby_assist_core::central_config::parse("[settings]\nauto_tech=true\n").unwrap();
+    let (config, _) = kirby_assist_core::config::document::parse("[settings]\nauto_tech=true\n").unwrap();
     assert!(config.controls.auto_tech);
-    assert!(kirby_assist_core::central_config::parse("[universal.settings]\nauto_tech=true").is_err());
+    assert!(kirby_assist_core::config::document::parse("[universal.settings]\nauto_tech=true").is_err());
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn bad_fighter_files_keep_the_admitted_catalog_and_allow_later_files() {
 /// fixture cannot detect a broken fighter file or silent startup recovery.
 #[test]
 fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
-    use kirby_assist_core::policies::reaction_rules::Trigger;
+    use kirby_assist_core::assistance::reaction_rules::Trigger;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../deployment/ultimate/kirby_assist");
     let toml_files = |folder: &std::path::Path| {
@@ -139,7 +139,7 @@ fn shipped_toml_loads_all_fighters_and_automatic_responses_without_recovery() {
     assert_eq!(toml_files(&fighters), expected);
     let shared = std::fs::read_to_string(dir.join("configs.toml")).unwrap();
     let (config, mut catalog, warnings) =
-        kirby_assist_core::central_config::parse_for_startup(&shared).unwrap();
+        kirby_assist_core::config::document::parse_for_startup(&shared).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     let mut bytes = shared.len() as u64;
     let profiles = FighterProfiles::default();
