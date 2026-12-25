@@ -27,6 +27,16 @@ pub(crate) static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::Atom
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static INTRO: AtomicBool = AtomicBool::new(false);
 static SUBSCRIBER: OnceLock<api::Mapper> = OnceLock::new();
+static OBSERVERS: [OnceLock<api::Observer>; 8] = [const { OnceLock::new() }; 8];
+
+/// Register a passive, process-lifetime consumer independently of TCP and the mapper.
+/// # Safety
+/// The callback must remain loaded and must not retain pointers or block.
+#[no_mangle]
+pub unsafe extern "C" fn game_reader_observe_v7(version: u32, callback: api::Observer) -> bool {
+    version == api::VERSION && REGISTERED.load(Ordering::Acquire)
+        && OBSERVERS.iter().any(|slot| slot.set(callback).is_ok())
+}
 fn subscriber_active() -> bool {
     ENABLED.load(Ordering::Acquire) && SUBSCRIBER.get().is_some()
 }
@@ -48,6 +58,10 @@ unsafe extern "C" fn exchange(
             return bridge::decode(input)
                 .and_then(|request| facts::read(request, output))
                 .unwrap_or(0);
+        }
+        api::input::REPORT_ASSISTED => {
+            let Some(input) = bridge::decode(input) else { return 0 };
+            if !game::controller_capture::report_assisted(input) { return 0; }
         }
         api::STATUS => {
             let t = game::transport::status();
@@ -116,7 +130,7 @@ unsafe extern "C" fn exchange(
     bridge::encode(&(), output).unwrap_or(0)
 }
 
-fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Baseline {
+fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>, consume_intro: bool) -> api::Baseline {
     let mut b = api::Baseline {
         index,
         stage: -1,
@@ -135,7 +149,7 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Ba
             .map_or(-1, i8::from);
         b.training = u8::from(game::is_training_mode());
     }
-    b.intro = u8::from(INTRO.swap(false, Ordering::AcqRel));
+    b.intro = u8::from(if consume_intro { INTRO.swap(false, Ordering::AcqRel) } else { INTRO.load(Ordering::Acquire) });
     if let Some(s) = sample {
         if let Some(f) = s
             .fighter(s.local, std::time::Instant::now())
@@ -152,10 +166,10 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Ba
                 out.kind = actor.kind;
                 out.status = actor.status;
                 out.situation = actor.situation;
+                out.entry = actor.additional.entry_id.unwrap_or(-1);
                 if actor.stable_combat_pose() {
                     out.pose_valid = 1;
                     out.team = actor.team;
-                    out.entry = actor.additional.entry_id.unwrap_or(-1);
                     out.previous_status = actor.previous_status;
                     out.stopped = actor.stopped.into();
                     out.links = actor.capture_links.map(u8::from);
@@ -195,6 +209,35 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>) -> api::Ba
     b
 }
 
+unsafe fn notify_observers(reader: &mut game::Reader, wrapper: *mut c_void, index: i32) {
+    thread_local! {
+        static SCENE: std::cell::Cell<Option<(i32, bool)>> = const { std::cell::Cell::new(None) };
+        static GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    if matches!(observations::battle_phase(), Some(observations::BattlePhase::Idle | observations::BattlePhase::Results)) {
+        SCENE.set(None);
+        return;
+    }
+    let Some(tick) = reader.tick else { return };
+    let Some(pad) = controller::local_controller(wrapper, index) else { return };
+    if controller::connected(pad) == 0 { return; }
+    let Some(sample) = reader.read(Some(index)) else { return };
+    let mut base = baseline(index, Some(&sample), false);
+    if base.sampled == 0 || !game::verified_tick(tick) || !observations::valid_local_route(base.local, index) {
+        return;
+    }
+    let scene = Some((base.stage, sample.context.training));
+    if SCENE.replace(scene) != scene {
+        GENERATION.set(GENERATION.get().wrapping_add(1));
+    }
+    base.generation = GENERATION.get();
+    base.update = tick.into();
+    let physical = (*pad).report();
+    for observer in OBSERVERS.iter().filter_map(OnceLock::get) {
+        observer(tick, &base, &physical);
+    }
+}
+
 // This stack context never leaves the synchronous controller callback.
 struct Mapping {
     call: Option<unsafe extern "C" fn(*mut c_void, i32, *mut c_void, *mut c_void, bool)>,
@@ -203,23 +246,12 @@ struct Mapping {
     output: *mut c_void,
     wrapper: *mut c_void,
     arg: bool,
-    pad: *mut controller::Controller,
-    physical: api::Report,
-    proposed: *const api::Report,
     mapped: *mut api::MappedInputs,
 }
 unsafe extern "C" fn invoke(ctx: *mut c_void) {
     let m = &mut *ctx.cast::<Mapping>();
     if let Some(call) = m.call.take() {
-        // Restoring an unchanged report would undo the native mapper's own updates.
-        let overlay = !m.pad.is_null() && controller::overlay_changed(&m.physical, &*m.proposed);
-        if overlay {
-            (*m.pad).apply_report(*m.proposed);
-        }
         call(m.mappings, m.index, m.output, m.wrapper, m.arg);
-        if overlay {
-            (*m.pad).apply_report(m.physical);
-        }
         if !m.mapped.is_null() {
             let mapped = controller::mapped_inputs(m.output);
             *m.mapped = api::MappedInputs {
@@ -233,8 +265,7 @@ unsafe extern "C" fn invoke(ctx: *mut c_void) {
     }
 }
 #[skyline::hook(offset = MAPPING_OFFSET.load(Ordering::Relaxed))]
-/// Temporarily overlays a changed controller report on native controller data,
-/// chains the mapper, then restores physical state.
+/// Observe physical input before dispatch and copy the native result afterward.
 /// # Safety
 /// Native arguments must match the pinned mapper ABI (ABI stands for Application Binary Interface) and point to live mapping data.
 unsafe fn map_controls(
@@ -261,11 +292,16 @@ unsafe fn map_controls(
         }
     }
     let _capture = recording.then(|| game::controller_capture::begin(wrapper, index, output));
+    if OBSERVERS[0].get().is_some() {
+        if let Some(reader) = reader.as_mut() {
+            notify_observers(reader, wrapper, index);
+        }
+    }
     if let Some(callback) = SUBSCRIBER.get() {
         let sample = reader
             .as_mut()
             .and_then(|r| game::sample_mapper(wrapper, index, r));
-        let base = baseline(index, sample.as_ref());
+        let base = baseline(index, sample.as_ref(), true);
         let _lease = game::SampleLease::install(sample);
         let pad = controller::local_controller(wrapper, index).unwrap_or(std::ptr::null_mut());
         let physical = pad
@@ -286,9 +322,6 @@ unsafe fn map_controls(
             std::ptr::addr_of_mut!(proposed)
         };
         let mut mapping = Mapping {
-            pad,
-            physical,
-            proposed: report,
             mapped,
             call: Some(original!()),
             mappings,
@@ -298,7 +331,7 @@ unsafe fn map_controls(
             arg,
         };
         let ctx = std::ptr::addr_of_mut!(mapping).cast();
-        callback(index, report.cast(), mapped.cast(), &base, invoke, ctx);
+        callback(index, report.cast(), mapped.cast(), &base, invoke, ctx, pad.cast());
         invoke(ctx);
     } else {
         original!()(mappings, index, output, wrapper, arg);
@@ -372,7 +405,7 @@ static REGISTERED: AtomicBool = AtomicBool::new(false);
 /// # Safety
 /// The callback must remain valid until title exit and match the negotiated ABI.
 #[no_mangle]
-pub unsafe extern "C" fn game_reader_subscribe_v6(
+pub unsafe extern "C" fn game_reader_subscribe_v7(
     version: u32,
     callback: api::Mapper,
 ) -> Option<api::Exchange> {

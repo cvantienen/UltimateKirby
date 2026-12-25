@@ -270,15 +270,10 @@ fn local_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str, tr
     menu.input_with_permissions(0, presets, true, training);
     menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
     menu.input_with_permissions(MAPPER_L, presets, true, training);
-    for _ in 0..2 {
-        if menu.menu_actions().contains(&label) { break; }
-        menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
-        menu.input_with_permissions(MAPPER_L, presets, true, training);
-    }
     let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
     for _ in 0..index {
         menu.input_with_permissions(MAPPER_L, presets, true, training);
-        menu.input_with_permissions(MAPPER_L | DPAD_DOWN, presets, true, training);
+        menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
     }
     menu.input_with_permissions(MAPPER_L, presets, true, training);
     menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);

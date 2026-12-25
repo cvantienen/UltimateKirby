@@ -4,30 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Game Logger · Kirby Workbench</title>
+    <link rel="stylesheet" href="/ui/theme.css" />
     <link rel="stylesheet" href="/ui/battle.css" />
   </head>
   <body>
     <header>
       <a href="/?page=home">← Workbench</a>
       <h1>Game Logger</h1>
-      <button id="sources-toggle" aria-expanded="true" aria-controls="sources">☰ Settings</button>
-      <nav aria-label="Game Logger sections"><a href="#telemetry">Playback</a><a href="#fighter-details">Fighters</a><a href="#native-reads">Native reads</a><a href="#timeline">Timeline</a><a href="#recording-overview">Overview</a></nav>
+      <button id="sources-toggle" aria-expanded="true" aria-controls="sources">Sources &amp; display</button>
+      <nav aria-label="Game Logger sections"><a href="#telemetry">Playback</a><a href="#player-hud">Players</a><a href="#inspector">Data</a><a href="#fighter-details">Fighters</a><a href="#native-reads">Native reads</a><a href="#timeline">Timeline</a><a href="#recording-overview">Overview</a></nav>
       <output id="record-light">Not recording</output>
       <button id="record-toggle" disabled>Start recording</button>
     </header>
     <main>
       <aside id="sources" aria-label="Recording sources">
         <section>
-          <h2>Live TCP telemetry</h2>
-          <p>Enable TCP telemetry on a trusted LAN (read-only, port 42420). Connect to view without saving. Start recording to save on this computer only. Stop recording to download or continue watching.</p>
+          <h2>Live telemetry</h2>
+          <p>Connect over a trusted LAN (read-only TCP 42420). Watching does not save a recording.</p>
           <label>Switch private IPv4<input id="tcp-host" placeholder="192.168.1.10" /></label>
           <div class="controls"><button id="tcp-connect">Connect</button><button id="tcp-stop" disabled>Disconnect</button></div>
           <p id="tcp-status" role="status">Disconnected</p>
           <div class="controls">
-            <button id="record-download" disabled>Download .kbtm</button>
             <button id="session-coverage" disabled>Save query coverage</button>
           </div>
-          <p id="record-status" role="status">Recordings stay in the Workbench state folder under battle-logs.</p>
+          <p id="record-status" role="status">Start recording writes one .kbtm file directly to Downloads.</p>
           <label>Replay .kbtm (up to 4 GiB / 1 million samples)<input id="tcp-file" type="file" accept=".kbtm" /></label>
           <p>Alternatively, disconnect and record from Terminal:</p>
           <code>python3 tools/receive_telemetry.py SWITCH_IP --archive session.kbtm</code>
@@ -87,13 +87,29 @@
         </section>
       </aside>
       <article>
-        <p id="status" role="status">Connect to a Switch or open a recording in Settings.</p>
+        <p id="status" role="status">Connect to a Switch or open a recording in Sources &amp; display.</p>
+        <div class="controls desk-tools">
+          <label>Playback width <input id="panel-width" type="range" min="32" max="75" value="56" /></label>
+          <label>Data height <input id="data-height" type="range" min="15" max="75" value="27" /></label>
+          <button id="all-data">Show all data</button>
+          <button id="reset-layout">Reset layout</button>
+        </div>
+        <section id="watch" aria-label="Pinned fields"></section>
         <div class="review-grid">
           <div class="playback-stack">
           <section id="telemetry" aria-label="Game playback">
-            <div class="panel-heading"><h2 id="view-title">Playback</h2><output id="clock">0.000s</output></div>
+            <div class="panel-heading"><h2 id="view-title">Playback</h2><output id="clock">0.000s</output>
+              <button id="spectator-view" type="button" aria-pressed="false" title="Enlarge playback and suspend inspector rendering">Spectator view</button>
+            </div>
             <canvas id="arena" width="800" height="450" role="img"
               aria-label="Telemetry replay. Fighter observations appear below."></canvas>
+            <div id="time-scale" hidden>
+              <div class="controls">
+                <label>Zoom <select id="zoom"><option value="1">Full</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="50">50×</option></select></label>
+                <span id="time-bounds"></span>
+              </div>
+              <div id="markers" role="group" aria-label="Markers from current event page"></div>
+            </div>
             <input id="seek" aria-label="Recorded time" type="range" min="0" max="0" value="0" step="1" disabled />
             <div class="controls playback-controls">
               <button id="play" disabled>Play</button>
@@ -120,13 +136,30 @@
           </section>
           <p id="scene-status"></p>
           <section id="inspector">
-            <div class="panel-heading"><h2>Live data</h2><label><input type="checkbox" id="raw-format" /> Raw</label><button id="hold-raw" aria-pressed="false">Freeze data</button></div>
-            <input type="search" id="raw-search" aria-label="Filter raw data" placeholder="Filter fields, IDs or values…" />
+            <div class="panel-heading"><h2>Sample data</h2><span id="field-state"></span><label><input type="checkbox" id="raw-format" /> Raw</label><button id="hold-raw" aria-pressed="false">Freeze data</button></div>
+            <div class="controls field-tools">
+              <input type="search" id="raw-search" aria-label="Filter raw data" placeholder="Filter fields, IDs or values…" />
+              <button id="pin-field" title="Watch matching fields as samples change">Pin filter</button>
+            </div>
             <pre id="raw" tabindex="0">No sample</pre>
             <p id="sample-checksum" class="shortcut-help"></p>
           </section>
           </div>
           <div class="observation-stack">
+          <section id="player-hud">
+            <div class="panel-heading"><h2>Player HUDs</h2><span>Game inputs · not physical buttons</span></div>
+            <div id="players">Waiting for fighter observations</div>
+          </section>
+          <section id="trends">
+            <div class="panel-heading"><h2>Recent samples</h2>
+              <select id="trend-metric" aria-label="Graph metric">
+                <option value="damage">Damage (%)</option><option value="speed">Speed (velocity magnitude)</option>
+                <option value="interval">Sample interval (ms)</option><option value="unavailable">Unavailable queries</option>
+              </select>
+            </div>
+            <div class="plot"><canvas id="trend-chart" role="img" aria-label="Recent observed values against session seconds"></canvas></div>
+            <p id="trend-caption">No samples</p>
+          </section>
           <details id="fighter-details" open><summary>Fighters &amp; objects · game inputs, not physical buttons</summary><div id="fighters"></div><div id="objects"></div></details>
           <details id="native-reads" open><summary>Native reads and geometry</summary><p>Geometry and platform passthrough remain unknown unless explicitly observed.</p><div id="queries">No sample</div></details>
           <section id="timeline">
@@ -171,6 +204,16 @@
     <script src="/ui/battle_objects.js"></script>
     <script src="/ui/battle_effects.js"></script>
     <script src="/ui/battle_canvas.js"></script>
+    <template id="stick-template">
+      <svg viewBox="-20 -20 40 40" role="img" class="stick">
+        <circle r="18" fill="var(--bg)" stroke="currentColor" />
+        <path d="M-18 0H18M0-18V18" stroke="var(--line2)" />
+        <circle class="thumb" r="4" fill="currentColor" />
+        <text text-anchor="middle" y="5" fill="currentColor">?</text>
+      </svg>
+    </template>
+    <script src="/ui/vendor/chart.js"></script>
+    <script src="/ui/battle_dashboard.js"></script>
     <script src="/ui/battle.js"></script>
   </body>
 </html>

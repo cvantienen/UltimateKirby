@@ -356,7 +356,6 @@ pub struct MenuSelection {
     pub reader_unavailable: bool,
     pub telemetry_toggle_requested: bool,
     pub editor_toggle_requested: bool,
-    pub telemetry_section: usize,
     pub telemetry_scroll: u8,
     /// Category navigation is suspended while browsing reaction rules.
     pub training_categories_active: bool,

@@ -272,17 +272,6 @@ pub(crate) unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
     igPopStyleColor(1);
 }
 
-pub(crate) unsafe fn list_item(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
-    let inset = 6.0 * scale;
-    let width = (igGetContentRegionAvail().x - inset * 2.0).max(1.0);
-    let height = igCalcTextSize(label.as_ptr(), std::ptr::null(), false, width).y;
-    let start = igGetCursorPosY();
-    surface(height + 2.0 * scale, scale, tint, selected);
-    igIndent(inset);
-    wrapped(label, width, if selected { tint } else { palette::text() });
-    igUnindent(inset);
-    finish_cursor((start + height + 2.0 * scale).max(igGetCursorPosY()));
-}
 
 unsafe fn choice_columns(label: &CStr, value: &CStr, width: f32, scale: f32) -> Option<(f32, f32)> {
     let gap = 8.0 * scale;

@@ -35,12 +35,66 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
     dom.window.eval(fs.readFileSync(path.join(root,file+'.js'),'utf8')+`\nwindow.${symbol}=${symbol};`);
   const manifest=require('../../workbench_ui/battle_assets/manifest.json');
   for(const entry of manifest.fighters)dom.window.BattleAssets.register(definitions[entry.path]);
-  dom.window.eval(fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
+  dom.window.eval(fs.readFileSync(path.join(root,'battle_dashboard.js'),'utf8') + '\n' +
+    fs.readFileSync(path.join(root,'battle.js'),'utf8') + '\nwindow.__battleTestEval = expression => eval(expression);');
   dom.window.__paintCalls=[];dom.window.__fighterCalls=[];
   dom.window.__battleTestEval('const originalPaint=paint; paint=(tag,a,text)=>{window.__paintCalls.push({tag,a,text});originalPaint(tag,a,text);}; const originalFighter=BattleCanvas.drawFighter; BattleCanvas.drawFighter=(ctx,f,...rest)=>{window.__fighterCalls.push({...f});originalFighter(ctx,f,...rest);};');
   const flush=()=>new Promise(resolve=>setImmediate(resolve)); await flush();
   return {dom,calls,downloads,draws,flush,poll:()=>poll(),tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
 }
+
+test('HUD scopes game input to the observed slot and preserves high controller bits', async t => {
+  const input = {source:'native', provenance:'game_consumed_input', object:42};
+  const sample = {...rows[0], queries:[
+    {...input,name:'effective_stick_x',value:0}, {...input,name:'effective_stick_y',value:1},
+    {...input,name:'effective_button_on',button_name:'jump',value:true},
+    {...input,object:99,name:'effective_button_on',button_name:'attack',value:true},
+  ], controllers:[{index:3,provenance:'local_mapper_packet',physical:{buttons:'0x8000000000000001'},
+    mapped:{buttons:'0x0',sticks:[64,0,0,0]}}]};
+  const h = await setup(false, summary, [sample,...rows.slice(1)]); t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  const hud = h.$('players');
+  assert.equal(hud.querySelector('.thumb').getAttribute('cy'), '-14');
+  assert.equal(hud.querySelectorAll('.thumb').length, 1);
+  assert.match(hud.querySelector('.pressed').textContent, /jump/);
+  assert.doesNotMatch(hud.textContent, /attack|Bit 63/);
+  assert.match(h.$('controller').textContent, /Bit 63/);
+  assert.equal(h.$('controller').querySelector('.thumb').getAttribute('cx'), '7');
+  h.$('next').click(); await h.flush();
+  assert.equal(hud.querySelector('.pressed'), null);
+});
+
+test('pins follow playback while frozen, and Show all restores unfiltered JSON', async t => {
+  const h = await setup(); t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  h.$('raw-search').value = 'damage'; h.$('pin-field').click(); h.$('hold-raw').click();
+  h.$('native-reads').open = false;
+  h.$('next').click(); await h.flush();
+  assert.match(h.$('watch').textContent, /damage: 10/);
+  assert.match(h.$('raw').textContent, /damage: 0/);
+  h.$('all-data').click();
+  assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].damage, 10);
+  assert.ok(h.$('native-reads').open);
+  h.$('watch').querySelector('button').click();
+  assert.equal(h.$('watch').children.length, 0);
+});
+
+test('marker seeks by sample, zoom follows boundaries, and chart resets on backtracking', async t => {
+  const h = await setup(); t.after(()=>h.dom.window.close());
+  let chart;
+  h.dom.window.Chart = class { constructor(_, config) { chart = this; this.data = config.data; } update() {} destroy() {} };
+  await openFixture(h);
+  h.$('markers').querySelector('button').click(); await h.flush();
+  h.$('zoom').value = '5'; h.$('zoom').onchange();
+  assert.equal(h.$('seek').min, '200000'); assert.equal(h.$('seek').max, '300000');
+  h.$('trend-metric').onchange();
+  assert.deepEqual(Array.from(chart.data.datasets[0].data,p=>p.y), [0,10]);
+  h.$('last').click(); await h.flush();
+  assert.equal(h.$('seek').max, '500000'); assert.equal(h.$('markers').children.length, 0);
+  h.$('first').click(); await h.flush(); h.$('trend-metric').onchange();
+  assert.equal(chart.data.datasets[0].data.length, 1);
+  assert.equal(h.$('seek').min, '0');
+});
 
 test('capture losses prevent trails, smoothing and inferred damage sparks',async t=>{
   const logRows=rows.map((row,index)=>({...row,time_us:index*16000,stage:0,losses:index===1?[{reason:2,name:'Invalid observation'}]:[],fighters:row.fighters.map(f=>({...f,situation:0,kind:0,stocks:'3'}))}));
@@ -823,7 +877,7 @@ test('Game Logger replays a scene-only timeline and clears fighter observations'
   assert.match(h.$('sample-stats').textContent,/Sample: 2\/2/);
 });
 
-test('Game Logger records and downloads the authenticated live session',async t=>{
+test('Game Logger finalizes the recording in Downloads without a second browser copy',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   const requests=[];
   h.dom.window.fetch=async(url,options)=>{
@@ -835,15 +889,30 @@ test('Game Logger records and downloads the authenticated live session',async t=
   };
   h.$('tcp-connect').click();await h.flush();
   assert.match(h.$('record-status').textContent,/Recording/);
-  assert.equal(h.$('record-download').disabled,true);
-  for(const id of ['tcp-stop','record-download']){
-    assert.equal(h.$(id).disabled,false);h.$(id).click();await h.flush();
-  }
+  h.$('tcp-stop').click(); await h.flush();
   assert.deepEqual(requests.filter(r=>r.operation!=='poll').slice(1).map(r=>[r.operation,r.token]),
-    [['disconnect','stream'],['download','stream']]);
-  assert.ok(h.downloads.includes('test.kbtm'));
+    [['disconnect','stream']]);
+  assert.match(h.$('record-status').textContent,/Saved .*Downloads\/test\.kbtm/);
+  assert.equal(h.$('record-download'),null);
+  assert.deepEqual(h.downloads,[]);
 });
 
+
+test('KBTM follow catches up when a seek crosses pages during an event request', async t => {
+  const h = await setup(true); t.after(() => h.dom.window.close());
+  const w = h.dom.window;
+  const starts = [];
+  w.fetch = async (_, options) => {
+    const {start} = JSON.parse(options.body);
+    starts.push(start);
+    return {ok:true, json:async () => ({event_start:start, event_total:51,
+      events:[{index:start, time_us:start * 1000, text:`Sample ${start}`}]})};
+  };
+  await w.__battleTestEval('tcp={live:false}; selected=0; events(0,true).then(()=>{}); selected=50');
+  await h.flush();
+  assert.deepEqual(starts, [0,50]);
+  assert.match(h.$('events').textContent, /Sample 50/);
+});
 
 test('KBTM windows animate motion, retain trails and pause on native samples',async t=>{
   const h=await setup(true);t.after(()=>h.dom.window.close());
@@ -866,6 +935,56 @@ test('KBTM windows animate motion, retain trails and pause on native samples',as
   await h.flush();
 });
 
+test('spectator view skips hidden inspector work and restores the current sample', async t => {
+  const h = await setup(false, summary, choreographyRows()); t.after(()=>h.dom.window.close());
+  await openFixture(h);
+  const w = h.dom.window;
+  h.$('spectator-view').click();
+  const first = h.$('raw').textContent;
+  w.__battleTestEval('renderSample(records[1])');
+  assert.equal(h.$('raw').textContent, first);
+  assert.equal(w.__fighterCalls.at(-1).x,20);
+  h.$('spectator-view').click();
+  assert.match(h.$('raw').textContent, /damage: 10/);
+  assert.match(h.$('players').textContent,/10.0%.*Damage/);
+});
+
+test('live burst keeps a continuous clock but cuts directly to results and mapped inputs', async t => {
+  const h = await setup(); t.after(()=>h.dom.window.close());
+  const w = h.dom.window;
+  let now = 0;
+  w.performance.now = () => now;
+  const samples = Array.from({length:10}, (_,index)=>({row:{fighters:[],update:String(index+1)},
+    generation:'7',index,is_frame:true,elapsed_us:index*16667}));
+  w.batch = samples.slice(0,5);
+  w.__battleTestEval('tcp={live:true}; bufferLive({recent:window.batch})');
+  now = 32;
+  const before = w.__battleTestEval('liveTime(performance.now())');
+  w.batch = samples.slice(5);
+  w.__battleTestEval('bufferLive({recent:window.batch})');
+  assert.equal(w.__battleTestEval('liveTime(performance.now())'),before);
+  assert.equal(w.__battleTestEval('liveTime(500)'),samples.at(-1).elapsed_us);
+  w.batch = [{index:10,elapsed_us:180000,is_frame:false,scene:{phase:'Results',buttons:0x20120},winner:5,end_generation:'7'}];
+  w.__battleTestEval('bufferLive({recent:window.batch}); renderArena(records.at(-1))');
+  assert.equal(w.__battleTestEval('liveTime(performance.now())'),180000);
+  const text = h.draws.filter(d=>d.method==='fillText').map(d=>d.args[0]);
+  assert.ok(text.some(s=>s.includes('0, 2')));
+  assert.ok(text.some(s=>s.includes('A  L  R3')));
+});
+
+test('KBTM preloads only new samples and discards obsolete responses after seeking', async t => {
+  const h = await setup(true); t.after(()=>h.dom.window.close());
+  const w=h.dom.window;
+  const samples = choreographyRows().map((row,index)=>({index,row,elapsed_us:row.time_us,next_us:row.time_us+100000}));
+  w.first = samples[0];
+  w.fetch = async () => ({ok:true,json:async()=>({...samples[1],neighbors:[samples[0]]})});
+  await w.__battleTestEval('tcp={live:false,window:[window.first]}; records=tcp.window.map(telemetryRow); preloadReplay(tcp)');
+  assert.equal(w.__battleTestEval('records.map(s=>s.index).join()'),'0,1');
+  w.fetch = async () => ({ok:true,json:async()=>samples[2]});
+  await w.__battleTestEval('const pending=preloadReplay(tcp); seekGeneration++; pending');
+  assert.equal(w.__battleTestEval('records.length'),2);
+});
+
 test('live animation keeps inspector on the rendered sample without extrapolating',async t=>{
   const h=await setup();t.after(()=>h.dom.window.close());
   const w=h.dom.window;
@@ -875,11 +994,47 @@ test('live animation keeps inspector on the rendered sample without extrapolatin
   assert.equal(w.__fighterCalls.at(-1).x,10);
   h.$('raw-format').click();
   assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,0);
+  assert.match(h.$('players').textContent, /0\.0%.*Guard/);
+  assert.ok(h.$('time-scale').hidden);
+  assert.equal(h.$('players').querySelector('.thumb'), null);
   w.__battleTestEval('tick(tcp.origin+500)');
+  assert.match(h.$('players').textContent, /20\.0%.*Guard/);
   assert.equal(JSON.parse(h.$('raw').textContent).fighters[0].x,40);
   assert.equal(w.__fighterCalls.at(-1).x,40);
   assert.ok(h.$('next').disabled && h.$('last').disabled);
   await h.flush();
+});
+
+test('live scene follows the visible sample and distinguishes preview gaps from capture drops', async t => {
+  const h = await setup(); t.after(() => h.dom.window.close());
+  const w = h.dom.window;
+  const recent = choreographyRows().map((row, index) => ({row, index, is_frame:true,
+    generation:'7', elapsed_us:index * 20000, menu:{visible:true, page:['Style','TCP','Buttons'][index]}}));
+  w.fixture = {session:'19', generation:'7', frames:3, samples:3, status:'Live', recent, menu:recent[2].menu};
+  w.__battleTestEval('tcp={live:true}; showTCP(window.fixture)');
+  assert.match(h.$('scene-status').textContent, /visible · Style/);
+  w.__battleTestEval('tick(tcp.origin + 100)');
+  assert.match(h.$('scene-status').textContent, /visible · Buttons/);
+  w.fixture = {...w.fixture, samples:9, frames:9, recent:[{...recent[2],index:8,elapsed_us:160000}]};
+  w.__battleTestEval('showTCP(window.fixture)');
+  assert.match(h.$('status').textContent, /Preview missed 5 samples/);
+  w.fixture = {...w.fixture, status:'Closed', recent:[]};
+  w.__battleTestEval('showTCP(window.fixture)');
+  assert.match(h.$('view-title').textContent, /Closed/);
+  assert.ok(h.$('play').disabled);
+  await h.flush();
+});
+
+test('frozen fields identify their sample and filters reset on source change', async t => {
+  const h = await setup(); t.after(() => h.dom.window.close());
+  await openFixture(h);
+  h.$('raw-search').value = 'damage';
+  h.$('hold-raw').click();
+  h.$('next').click(); await h.flush();
+  assert.match(h.$('field-state').textContent, /Frozen · sample 1.*Filtered/);
+  h.$('library').value = ''; h.$('library').onchange(); await h.flush();
+  assert.equal(h.$('raw-search').value, '');
+  assert.equal(h.$('field-state').textContent, '');
 });
 
 test('reported overlay pages, unknowns and hiding replace the previous canvas state',async t=>{

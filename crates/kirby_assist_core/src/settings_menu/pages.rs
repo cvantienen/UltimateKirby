@@ -26,13 +26,10 @@ impl MenuSelection {
     pub const TELEMETRY_CATEGORY: u8 = 5;
     pub const DIAGNOSTICS_CATEGORY: u8 = 6;
     pub const TELEMETRY_SCROLL_STEPS: u8 = 8;
-    pub const TELEMETRY_SECTIONS: [&'static str; 3] = [
-        "Overview", "Assist decisions", "Training diagnostics",
-    ];
 
     pub fn assistance_switch_visible(&self) -> bool {
         self.menu_action_cursor.is_none() && !self.recipe_editing && !self.managing()
-            && !self.assist_rule_page() && (self.tcp_page() || self.modes_menu)
+            && !self.assist_rule_page() && (self.tuning_page || self.tcp_page() || self.modes_menu)
     }
 
     pub fn telemetry_page(&self) -> bool {
@@ -135,7 +132,7 @@ impl MenuSelection {
         self.menu_editing_allowed
     }
     pub fn preview_allowed(&self) -> bool {
-        self.editing_allowed() && self.uses_recipe_drafts()
+        !self.assistance_off && self.editing_allowed() && self.uses_recipe_drafts()
     }
     pub fn uses_recipe_drafts(&self) -> bool {
         !self.menu_preview_disabled
@@ -170,7 +167,6 @@ impl MenuSelection {
         self.popup_scroll = 0;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;
-        self.telemetry_section = usize::from(self.diagnostics_page());
         self.telemetry_scroll = 0;
         self.button_menu = self.training_category == 1;
         self.modes_menu = self.training_category == Self::ASSISTANCE_CATEGORY;

@@ -6,9 +6,17 @@ With the paired plugin installed, use **TCP** → **Actions** with **L + R3**. I
 
 Use a trusted private LAN only. The Switch listens on TCP port **42420**. The read-only stream includes gameplay and controller data without authentication or encryption. Never forward the port. No battle logs are written to the SD card.
 
+## Using the standalone reader from another mod
+
+Build with `cd crates/game_reader && cargo skyline build --release`. Install only `libgame_reader.nro` for read-only recording. No controller policy or controller writes run in this module. If using the separate input plugin, **rebuild and replace both plugins together**: ABI 7 intentionally rejects ABI 6 callbacks.
+
+Use `game_reader_api` and resolve `game_reader_observe_v7` as `Observe` at common-module load. Call it with `VERSION` and a process-lifetime `Observer`. Up to eight observers receive `(validated_tick, *const Baseline, *const Report)` synchronously for a verified local mapper route, without TCP or a selected player. Copy needed fields before returning; never retain pointers, block or reenter. Registration returns false when unavailable, full or incompatible. Observer `update` is the wrapping global tick; its scene generation is independent of TCP. Use the stream for full-roster and spectator capture.
+
+`game_reader_subscribe_v7` is a separate exclusive mapper integration, not required for passive observation. Its final argument is a borrowed native controller pointer (nullable), valid only during this call. Only the external input plugin applies and restores its own button/axis changes around the original mapper. Optional `input::REPORT_ASSISTED` accepts one `AssistedInput` per synchronized mapper call. Flags are consumer-defined; the paired plugin reports menu route (1), assistance route (2), and changed report (4). A route alone does not mean input changed. Absent flags are not zero.
+
 ## View or capture
 
-In [Workbench → Game Logger](WORKBENCH.md#game-logger), **Connect** is view-only. **Start recording** saves to `battle-logs/` on the computer. **Stop recording** finalizes the clip and keeps the stream live. Disconnect or peer closure also finalizes it. Each clip starts with a fresh hello, current counter baseline and available scene/overlay context, not previous fighter frames. Envelope time and sequence restart at zero; native frame payloads are unchanged. Inspect drops and failures: replay covers received observations, not every stock menu or lost frame. Workbench recording stops at 4 GiB or one million samples. The reader samples selected-controller HID buttons during battle as well as outside it; changes are independent of mapped gameplay input. For CLI capture, disconnect Workbench first. Run one receiver at a time from the checkout root, replacing `SWITCH_IP` with the console’s private IPv4 address:
+In [Workbench → Game Logger](WORKBENCH.md#game-logger), **Connect** is view-only. **Start recording** writes one `.kbtm` directly to `~/Downloads/` on the computer running Workbench. **Stop recording** finalizes the same clip and keeps the stream live. Disconnect or peer closure also finalizes it. Each clip starts with a fresh hello, current counter baseline and available scene/overlay context, not previous fighter frames. Envelope time and sequence restart at zero; native frame payloads are unchanged. Inspect drops and failures: replay covers received observations, not every stock menu or lost frame. Workbench recording stops at 4 GiB or one million samples. The reader samples selected-controller HID buttons during battle as well as outside it; changes are independent of mapped gameplay input. For CLI capture, disconnect Workbench first. Run one receiver at a time from the checkout root, replacing `SWITCH_IP` with the console’s private IPv4 address:
 
 ```sh
 python3 tools/receive_telemetry.py SWITCH_IP --archive session.kbtm
@@ -19,6 +27,8 @@ Omit `--archive session.kbtm` for live statistics only. Stop with Ctrl-C. Use a 
 ```sh
 python3 tools/receive_telemetry.py --replay session.kbtm --validate
 ```
+
+For lossless streaming compression on the receiving computer, use `--archive session.kbtm.gz` and `--replay session.kbtm.gz --validate`. Gzip preserves repeated polls, envelopes and timestamps. Workbench uses uncompressed `.kbtm`; decompress before importing. The eight-slot queue protects the first frame of each generation and match ends by evicting ordinary packets first. The network worker encodes copied frames and deduplicates identical geometry, not separate input polls. Check drops even on a fast connection.
 
 ## Wire format
 
@@ -73,6 +83,14 @@ The 256-byte header embeds recording quality and omission counters. The followin
 | 3 | 16-byte scope and omission counts |
 | 4 | 64-byte loss record with reason/domain, flags, count, and bounded timing/identity data |
 | 5 / 6 | Bounded attack and shape geometry |
+| 0x7001 | `<16s16sI4I>` game and recorder versions, ABI, generation counters for unknown phase, rejected snapshot, initial and final validation failures |
+| 0x7002 | `<IQiIIIIiBBQ>` original tick/update, mapper index, NPad, style, controller ID, object, entry, flick jump, validity and external flags; then three `<Q6f>` states (physical, assisted, mapped). Validity bits 1/2/4 indicate assisted state, flags and mapped state. Unknown route: object `0xffffffff`, entry `-1`, flick jump `255`. |
+| 0x7003 | `<IffB>` object, ground contact X/Y and passability, not platform extent |
+| 0x7004 | `<IHBI>` object, query ID, reason and count. Reasons: unavailable, nonfinite, capacity, unverified manager/entry, unsupported or unstable mode (1–5). Up to 64 distinct issues per frame. |
+
+Use the updated decoder for these extensions. `synchronized_inputs` are carried by a later frame; join by generation and **their own** tick/update, never the transport frame. A poll crossing ticks can appear only as a detached packet. The final poll may have no later frame. Only uniquely verified human routes get player IDs. JSONL `quality_report` separates critical failures from optional gaps; `observations` names instrumented failures. Aggregate-only omissions cannot identify a specific failed getter. `stage_observations` groups camera boundaries in SDK order, ledges and passable contacts. `action_state`, `resources` and `recovery` describe observed transitions and meters, not guaranteed legal moves.
+
+`match_class` reports training, battle, unknown or evidence-based online candidates. Quickplay with a routed human, CPU and no time limit suggests warm-up. An all-human Arena roster with unmapped local polls suggests spectating. Neither is proof. Non-playing scene context can identify menus. Results retry on callback for three seconds after leaving play; a new match closes the previous generation even if ranks never became available. Winner bits denote player entries, including ties.
 
 Scalar query IDs and argument types are defined once in `tools/workbench_app/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
 

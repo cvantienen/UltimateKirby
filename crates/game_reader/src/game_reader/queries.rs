@@ -253,14 +253,16 @@ fn observe_query(key: Key, value: u64, update: u64) {
     if !collecting_recording() { return; }
     if matches!(key.query, Query::StatusChanging | Query::NextStatusKind
         | Query::PreviousSituationKind | Query::MotionEnded) && value == u64::MAX {
-        unavailable_observation(); return;
+        missing_query(key.id, key.query, 1); return;
     }
     if key.query.value_type() == 4 && !f32::from_bits(value as u32).is_finite() {
-        unavailable_observation(); return;
+        missing_query(key.id, key.query, 2); return;
     }
     OBSERVATIONS.with(|observations| {
         let mut observations = observations.borrow_mut();
         if observations.queries.len() == observations.queries.capacity() {
+            #[cfg(not(test))]
+            super::metadata::issue(key.id, key.query as u16, 3);
             observations.coverage.query_dropped = observations.coverage.query_dropped.saturating_add(1);
             return;
         }
@@ -269,6 +271,12 @@ fn observe_query(key: Key, value: u64, update: u64) {
             value_type: key.query.value_type(), args: key.args, value,
         });
     });
+}
+
+fn missing_query(_object: u32, _query: Query, _reason: u8) {
+    #[cfg(not(test))]
+    super::metadata::issue(_object, _query as u16, _reason);
+    unavailable_observation();
 }
 
 fn unavailable_observation() {

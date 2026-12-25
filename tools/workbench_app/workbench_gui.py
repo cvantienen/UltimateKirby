@@ -7,9 +7,10 @@ Active sequence replacement requires a prepared plan and explicit confirmation.
 from __future__ import annotations
 
 import json
+from datetime import datetime
+from html import escape
 import re
 import secrets
-import shutil
 import sys
 import threading
 import time
@@ -153,6 +154,34 @@ def initial_state(app):
     }
 
 
+def render_timeline(rows, query):
+    term = query.strip().casefold()
+    items = []
+    for row in reversed(rows):
+        if term and term not in json.dumps(row, ensure_ascii=False).casefold():
+            continue
+        details = row['details']
+        fields = (row['action'], details.get('version'), details.get('build'), details.get('target'))
+        title = ' · '.join(str(value) for value in fields if value)
+        status = row['status']
+        tone = {'success': 'ok', 'failed': 'fail'}.get(status, 'muted')
+        timestamp = str(row['time'])
+        try:
+            local_time = datetime.fromisoformat(timestamp).astimezone().strftime('%Y-%m-%d %H:%M:%S %Z')
+        except (ValueError, OverflowError, OSError):
+            local_time = timestamp
+        items.append(
+            '<div class="history-row"><div class="meta">'
+            f'<strong>{escape(title)}</strong><div class="{tone}">{escape(str(status))} · '
+            f'<time datetime="{escape(timestamp)}">{escape(local_time)}</time></div></div>'
+            f'<button class="small" data-log-id="{escape(str(row["id"]))}">View operation output</button></div>'
+        )
+    if not items:
+        message = 'No matching runs. Try another filter.' if rows else 'No recorded operations yet.'
+        return f'<p class="muted">{message}</p>'
+    return ''.join(items)
+
+
 def launch(app):
     controller = Controller(app)
     from workbench_battle import BattleLogs, MAX_BYTES, MAX_REPORT_BYTES
@@ -245,11 +274,14 @@ def launch(app):
                 assets = {
                     '/ui/vendor/buttons.css': ('vendor/buttons.css', 'text/css'),
                     '/ui/vendor/forms.css': ('vendor/forms.css', 'text/css'),
+                    '/ui/vendor/htmx.js': ('vendor/htmx.js', 'text/javascript'),
+                    '/ui/theme.css': ('theme.css', 'text/css'),
                     '/ui/dashboard.css': ('dashboard.css', 'text/css'),
                     '/ui/dashboard.js': ('dashboard.js', 'text/javascript'),
                     '/ui/sequences.js': ('sequences.js', 'text/javascript'),
                     '/ui/operations.js': ('operations.js', 'text/javascript'),
                     '/ui/battle.js': ('battle.js', 'text/javascript'),
+                    '/ui/battle_dashboard.js': ('battle_dashboard.js', 'text/javascript'),
                     '/ui/battle_canvas.js': ('battle_canvas.js', 'text/javascript'),
                     '/ui/battle_assets.js': ('battle_assets.js', 'text/javascript'),
                     '/ui/battle_animation.js': ('battle_animation.js', 'text/javascript'),
@@ -278,6 +310,9 @@ def launch(app):
                     rejected = list(smoke_rejections)
                 self.respond(200, {**controller.snapshot(), 'offline_smoke': app.offline_smoke,
                                    'smoke_rejections': rejected})
+            elif route.path == '/api/timeline':
+                query = parse_qs(route.query).get('q', [''])[0]
+                self.respond(200, render_timeline(controller.recent_history(), query), 'text/html')
             elif route.path == '/api/log':
                 id = parse_qs(route.query).get('id', [''])[0]
                 row = next((r for r in controller.rows if r['id'] == id), None)
@@ -320,18 +355,7 @@ def launch(app):
                 if route.path == '/api/battle':
                     self.respond(200, battle.perform(data))
                 elif route.path == '/api/battle/telemetry':
-                    result = telemetry.perform(data)
-                    if data['operation'] == 'download':
-                        with result:
-                            self.send_response(200)
-                            self.send_header('Content-Type', 'application/octet-stream')
-                            self.send_header('Content-Length', str(Path(result.name).stat().st_size))
-                            self.send_header('Content-Disposition', 'attachment; filename="game.kbtm"')
-                            self.send_header('Cache-Control', 'no-store')
-                            self.end_headers()
-                            shutil.copyfileobj(result, self.wfile)
-                    else:
-                        self.respond(200, result)
+                    self.respond(200, telemetry.perform(data))
                 elif self.path == '/api/lan':
                     if not isinstance(data, dict):
                         raise ValueError('Invalid LAN request')

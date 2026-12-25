@@ -9,7 +9,9 @@ Run `python3 tools/workbench.py` from the repository root. Python 3.11+ supplies
 | Transfer configuration | **Edit & transfer** → choose direction and scope, preview, then confirm |
 | Analyze a recording | **Game Logger** → connect live, replay `.kbtm` or import `.bin` |
 
-Run `python3 tools/workbench.py --web --offline-smoke` for the local UI smoke test. Offline playback does not require a console.
+Use the sidebar to switch tools without discarding a draft. Under **Build & releases → Release activity**, filter the latest 30 runs by action, version, target or outcome. Filtering affects the timeline only. Choose **View operation output** to inspect a run, then **Return to current log** to resume live output.
+
+Run `python3 tools/workbench.py --web --offline-smoke` for the local UI smoke test. Offline playback does not require a console. The dashboard and Game Logger share `theme.css`. Python renders the timeline and bundled HTMX refreshes it locally; no CDN or Node runtime is needed. To rebuild browser dependencies, run `npm ci && npm run bundle` in `tools/workbench_ui`.
 
 ## Switch servers
 
@@ -53,13 +55,23 @@ python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 
 ## Game Logger
 
-The default save folder is `../<checkout>-workbench-state/battle-logs/` relative to the checkout. Settings shows the actual folder, including `--state-dir` or `KIRBY_ASSIST_STATE_DIR` overrides. The header shows **REC** and the sample count while writing `game-<id>.kbtm`. Watching alone uses an in-memory preview. A clip includes current scene/menu context for replay, not earlier fighter frames. Stopping before any new observation discards the empty clip.
+Use **Spectator view** to enlarge the arena, collapse Sources and suspend the detailed inspector, player cards and chart drawing without stopping capture. **Show dashboard** restores the current sample. Live preview buffers roughly 60–140 ms to absorb uneven packet delivery. Recorded playback loads upcoming `.kbtm` samples in advance. **Smooth positions** uses neighboring observations only across continuous ticks; pausing, stepping, joints and collision layers use sampled positions.
 
-On wide screens, scroll through fighter values and expanded native reads beside playback. **Freeze data** holds only the searchable field list, not playback or recording. With no filter, **Raw** displays a complete JSON sample ready to copy. During recording, stop or disconnect before switching sources. Downloads retain the clip’s filename.
+Shield strength, capture rings, object motion, trails and stage art are visual aids, not proof of a hit. Scene cards show reported mode, mapped buttons and available result entries. A missing fighter frame is not reconstructed from stale combat data.
 
-**Follow** tracks playback and manual seeks. Paging through events pauses following without pausing playback. Check **Follow** to resume tracking, or **Find playhead** to locate the current sample once. Opening another recording turns Follow back on.
+Watching alone uses an in-memory preview. Only **Start recording** creates a clip, directly in `~/Downloads/game-<id>.kbtm` on the computer running Workbench. No second clip is stored in `battle-logs/`. The header shows **REC** and the sample count. A clip includes current scene/menu context for replay, not earlier fighter frames. Stopping before any new observation discards the empty clip.
 
-- **Live TCP telemetry**: Enable [Telemetry](TELEMETRY.md) on a trusted LAN. Enter the Switch’s private IPv4 address and choose **Connect** to view without saving. The query count tracks distinct registered query types seen since connection, not a percentage of game coverage. Choose **Start recording** to create a `.kbtm` in the computer’s Workbench state folder under `battle-logs/`. **Stop recording** saves the clip without disconnecting. Download the latest clip before starting another or reconnecting; earlier files remain on the computer. Disconnect or peer closure also finalizes a recording. Recording stops at 4 GiB or one million samples. Choose **Disconnect** before starting another receiver.
+On wide screens, scroll through fighter values and expanded native reads beside playback. **Freeze data** holds only the searchable field list, not playback or recording. **Sample data** identifies a frozen sample or an active filter. Switching sources clears both. With no filter, **Raw** displays the complete decoded sample ready to copy. During recording, stop or disconnect before switching sources. Downloads retain the clip’s filename.
+
+Live scene and menu labels follow the displayed sample. Connection statistics describe the latest poll. **Preview missed** counts samples that expired from the rolling preview between polls, not every sample skipped during rendering. This is separate from reader drops and does not establish recording loss. **Closed** or **Error** means the displayed sample is no longer updating.
+
+**Player HUDs** use slot and object ID, not player tags. The two circles show main and secondary stick direction; `?` means unavailable. Filled button labels are active game inputs, not evidence of a physical press. Under **Controller inputs**, physical and mapped reports show set bit numbers separately. Mapped axes use signed 8-bit scale; the numeric readings remain authoritative.
+
+**Recent samples** plots up to 180 displayed observations by session time. Choose damage, speed, sample interval or unavailable query count. Points do not interpolate missing values. Seeking backward or changing matches clears the plot. Use **Pin filter** to watch matching fields above the dashboard while inspecting other data. Pins follow the displayed sample even when the field list is frozen. **Show all data** resumes the inspector, clears search and event filters, opens details and shows decoded JSON. Use the width and height sliders to adjust the layout.
+
+**Zoom** narrows the scrubber around the playhead. Markers show timed events from the current event page within the visible range; select one to jump to its recorded sample. For overlapping markers, use the event list. **Follow** tracks playback and manual seeks. Paging through events pauses following without pausing playback. Check **Follow** to resume tracking, or **Find playhead** to locate the current sample once. Opening another recording turns Follow back on.
+
+- **Live TCP telemetry**: Enable [Telemetry](TELEMETRY.md) on a trusted LAN. Enter the Switch’s private IPv4 address and choose **Connect** to view without saving. The query count tracks distinct registered query types seen since connection, not a percentage of game coverage. **Stop recording** finalizes the same file in Downloads without disconnecting. Disconnect or peer closure also finalizes an active recording. Recording stops at 4 GiB or one million samples. Choose **Disconnect** before starting another receiver.
 - **Save query coverage**: Download a JSON list of observed and unobserved battle query names for the whole live connection, including time outside recorded clips. Unobserved queries may require a different fighter, object or situation. This is not proof of a failed read.
 - **Replay .kbtm**: Choose a local [stream archive](TELEMETRY.md) (up to 4 GiB and one million samples). After indexing, play or seek by time. No console or frame extraction is needed.
 - **Import .bin**: Open an existing recording for local playback and raw or JSON export.

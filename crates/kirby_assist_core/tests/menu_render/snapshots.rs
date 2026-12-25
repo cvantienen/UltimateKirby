@@ -100,7 +100,9 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         assert!(snapshot.navigation.is_some());
         assert_eq!(snapshot.training_category, category);
         assert!(snapshot.location.to_str().unwrap().contains(MenuSelection::TRAINING_CATEGORIES[category as usize]));
-        assert!(!snapshot.commands.is_empty());
+        let shortcuts_only = category == MenuSelection::ASSISTANCE_CATEGORY || m.appearance_page();
+        assert_eq!(snapshot.commands.is_empty(), shortcuts_only || m.tuning_page);
+        assert_eq!(snapshot.action_bar.is_none(), shortcuts_only);
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -163,7 +165,8 @@ fn training_help_is_present_once_without_losing_controls() {
         .header
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
-    assert!(!snapshot.commands.is_empty());
+    assert!(snapshot.commands.is_empty());
+    assert!(snapshot.action_bar.is_none());
     assert_eq!(snapshot.training_category, 2);
     assert!(snapshot.location.to_str().unwrap().contains("Assist"));
 }

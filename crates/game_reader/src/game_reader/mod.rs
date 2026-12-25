@@ -12,6 +12,8 @@ pub(crate) mod hurtboxes;
 #[cfg(not(test))]
 pub(crate) mod items;
 mod memory;
+#[cfg(not(test))]
+mod metadata;
 mod native;
 #[cfg(not(test))]
 mod native_volumes;
@@ -32,6 +34,9 @@ pub use reader::latest;
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
 
+pub(crate) fn verified_tick(tick: u32) -> bool {
+    frame_clock::counter() == Some(tick)
+}
 pub(crate) fn verified_layout() -> bool {
     frame_clock::counter().is_some()
 }

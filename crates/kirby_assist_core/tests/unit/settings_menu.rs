@@ -1018,7 +1018,7 @@ fn navigating_during_a_click_cannot_confirm_a_different_command() {
     menu.input(MAPPER_L, &presets);
     assert_eq!(menu.menu_action_cursor, Some(0));
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
-    menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets);
+    menu.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &presets);
     menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
     menu.input(MAPPER_L, &presets);
     assert_eq!(menu.menu_action_cursor, Some(1));
@@ -1072,7 +1072,25 @@ fn save_wait_owns_fresh_navigation_and_requires_release_after_completion() {
 }
 
 #[test]
-fn horizontal_navigation_returns_to_editor_without_confirmation() {
+fn fighter_settings_global_toggle_stops_playback_and_preserves_options() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.menu_hidden = false;
+    menu.set_training_category(3);
+    menu.input(MAPPER_L, &presets);
+    let original = (menu.choices, menu.tuning, menu.tuning_row);
+    menu.preview_slot = Some(PresetSlot::Neutral);
+    for _ in 0..60 { menu.input(MAPPER_L | MENU_L3, &presets); }
+    assert!(menu.assistance_off && menu.preview_slot.is_none());
+    assert!(!menu.preview_allowed());
+    menu.input(MAPPER_L, &presets);
+    menu.input(MAPPER_L | MENU_L3, &presets);
+    assert!(!menu.assistance_off && menu.preview_slot.is_none());
+    assert_eq!((menu.choices, menu.tuning, menu.tuning_row), original);
+}
+
+#[test]
+fn horizontal_navigation_selects_and_down_returns_without_confirmation() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.menu_hidden = false;
@@ -1081,7 +1099,11 @@ fn horizontal_navigation_returns_to_editor_without_confirmation() {
     menu.input(MAPPER_L, &presets);
     menu.input(MAPPER_L | DPAD_RIGHT, &presets);
     menu.input(MAPPER_L, &presets);
+    assert_eq!(menu.menu_action_cursor, Some(1));
     menu.input(MAPPER_L | DPAD_LEFT, &presets);
+    assert_eq!(menu.menu_action_cursor, Some(0));
+    menu.input(MAPPER_L, &presets);
+    for _ in 0..60 { menu.input(MAPPER_L | DPAD_DOWN, &presets); }
     assert!(menu.menu_action_cursor.is_none());
     assert!(menu.recipe_editing);
 }
@@ -1178,11 +1200,19 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
 }
 
 #[test]
-fn session_toggle_commands_only_offer_pages_and_back() {
-    let mut menu = MenuSelection::new(&MenuPresets::default());
+fn session_toggle_skips_back_only_menu() {
+    let presets = MenuPresets::default();
+    let mut menu = MenuSelection::new(&presets);
+    menu.menu_hidden = false;
+    menu.input(0, &presets);
     menu.set_training_category(2);
     menu.row = MenuRow::AutoTech;
-    assert_eq!(menu.menu_actions(), ["Dismiss"]);
+    assert!(menu.menu_actions().is_empty());
+    menu.input(MAPPER_L | MENU_STICK_CLICK, &presets);
+    menu.input(MAPPER_L, &presets);
+    assert!(menu.menu_action_cursor.is_none());
+    menu.input(MAPPER_L | DPAD_DOWN, &presets);
+    assert_ne!(menu.row, MenuRow::AutoTech);
 }
 
 pub(super) fn choose_page(menu: &mut MenuSelection, presets: &MenuPresets, page: u8) -> u32 {

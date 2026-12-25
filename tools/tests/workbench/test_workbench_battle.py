@@ -225,6 +225,19 @@ def test_streamed_match_coverage_and_block_import(tmp_path, monkeypatch):
     assert set(reopened.directory.iterdir()) == expected
 
 
+def test_lossless_audit_export_preserves_packed_and_plain_parts(tmp_path):
+    import gzip
+    from battle_coverage import compress_archive, read_parts
+    source = tmp_path / 'match.bin'
+    output = tmp_path / 'match.bin.gz'
+    source.write_bytes(match_bytes(match_chunk(1, True), pack_recording(match_chunk(2))))
+    compress_archive(source, output)
+    assert gzip.decompress(output.read_bytes()) == source.read_bytes()
+    assert [data for _, data in read_parts([output])] == [data for _, data in read_parts([source])]
+    with pytest.raises(FileExistsError):
+        compress_archive(source, output)
+
+
 def test_match_index_and_chunk_integrity_after_restart(tmp_path):
     import json
     logs = BattleLogs(app(tmp_path))
@@ -589,6 +602,97 @@ def test_v4_malformed_extensions_rejected(extension):
         decode(recording_v4(extension))
 
 
+def synchronized_tlv(index=1, obj=42, entry=2, flick=1, valid=7, flags=2**64 - 1):
+    physical = struct.pack('<Q6f', 1, -.5, .25, 0, 1, .25, .5)
+    assisted = struct.pack('<Q6f', 2, 1, .25, 0, 0, .75, 1) if valid & 1 else bytes(32)
+    mapped = struct.pack('<Q6f', 4, 127, -128, 0, 0, 0, 0) if valid & 4 else bytes(32)
+    return tlv(0x7002, struct.pack('<IQiIIIIiBBQ', 99, 9, index, 32, 17, 3, obj, entry, flick, valid, flags)
+               + physical + assisted + mapped)
+
+
+def test_recorder_tlvs_keep_original_sample_identity_separate_from_transport():
+    meta = tlv(0x7001, struct.pack('<16s16sI4I', b'13.0.5', b'1.2.3', 11, 2, 0, 4, 5))
+    contact = tlv(0x7003, struct.pack('<IffB', 42, -2.5, 0, 1))
+    raw = recording_v4(meta + synchronized_tlv() + contact + controller_tlv() + coverage_tlv())
+    parsed = decode(raw)
+    row, = parsed['records']
+    metadata = parsed['summary']['recorder_metadata']
+    assert (metadata['game_version'], metadata['recorder_version'], metadata['reader_abi']) == ('13.0.5', '1.2.3', 11)
+    failures = parsed['summary']['quality_report']['critical_failures']
+    assert failures['phase_unknown'] == 2 and failures['initial_fence_changed'] == 4
+    assert failures['final_fence_changed'] == 5 and 'snapshot_rejected' not in failures
+    assert row['ground_contacts'] == [dict(object=42, x=-2.5, y=0, passable=True)]
+    assert len(row['controllers']) == 1 and row['controllers'][0]['update'] == '10'
+    poll, = row['synchronized_inputs']
+    assert (poll['global_counter'], poll['update'], poll['index']) == (99, '9', 1)
+    assert (poll['object'], poll['entry'], poll['flick_jump']) == (42, 2, True)
+    assert (poll['npad'], poll['style'], poll['controller_id']) == (32, 17, 3)
+    assert poll['flags'] == '0xffffffffffffffff'
+    assert poll['physical']['triggers'] == [.25, .5] and poll['assisted']['buttons'] == '0x2'
+    assert poll['mapped']['sticks'] == [127, -128, 0, 0]
+
+
+def test_query_diagnostics_and_training_are_explicit():
+    issue = tlv(0x7004, struct.pack('<IHBI', 42, 54, 4, 2))
+    raw = recording_v4(issue + query_tlv(53, object_id=0xffffffff) + coverage_tlv(unavailable=2))
+    parsed = decode(raw)
+    assert parsed['records'][0]['match_class'] == 'training'
+    assert parsed['summary']['quality_report']['observations'] == [dict(
+        object=42, query=54, name='fighter_is_cpu', reason='unverified_manager_or_entry', count=2, update='10')]
+    with pytest.raises(ValueError, match='observation issue'):
+        decode(recording_v4(tlv(0x7004, bytes(11)) + coverage_tlv()))
+
+
+def test_online_modes_require_more_than_a_mode_word():
+    from workbench_battle import _gameplay_evidence
+    row = decode(recording_v4(query_tlv(53, value=0, object_id=0xffffffff)
+                              + query_tlv(68, object_id=0xffffffff)
+                              + query_tlv(70, 3, 0x07010200, object_id=0xffffffff)
+                              + query_tlv(54, value=0) + query_tlv(54, value=0, object_id=43)
+                              + query_tlv(469, value=0, object_id=0xffffffff) + coverage_tlv()))['records'][0]
+    row['fighters'] = row['roster'] = [{'id': i, 'stopped': False} for i in (42, 43)]
+    _gameplay_evidence(row)
+    assert row['match_class'] == 'battle'
+    row['synchronized_inputs'] = [{'object': None}]
+    _gameplay_evidence(row)
+    assert row['match_class'] == 'spectating_candidate'
+    row['synchronized_inputs'] = [{'object': 42}]
+    row['queries'][2]['value'] = str(0x07010101)
+    row['queries'][4]['value'] = True
+    _gameplay_evidence(row)
+    assert row['match_class'] == 'matchmaking_warmup_candidate'
+
+
+def test_recovery_does_not_invent_missing_transition_masks():
+    row = decode(recording())['records'][0]
+    recovery = row['fighters'][0]['recovery']
+    assert recovery['jumps_remaining'] == 1
+    assert recovery['up_special_term'] is None and recovery['air_dodge_term'] is None
+
+
+def test_synchronized_input_optional_states_and_limits():
+    poll = synchronized_tlv(obj=0xffffffff, entry=-1, flick=255, valid=0, flags=0)
+    row, = decode(recording_v4(poll * 64, geometry_coverage=False))['records']
+    assert not row['controllers'] and len(row['synchronized_inputs']) == 64
+    assert all(row['synchronized_inputs'][0][key] is None
+               for key in ('object', 'entry', 'flick_jump', 'assisted', 'flags', 'mapped'))
+    with pytest.raises(ValueError, match='synchronized input'):
+        decode(recording_v4(poll * 65, geometry_coverage=False))
+
+
+@pytest.mark.parametrize('detail', [
+    tlv(0x7001, bytes(51)), tlv(0x7001, bytes(52)) * 2, tlv(0x7001, b'v\0X' + bytes(49)),
+    tlv(0x7002, bytes(141)), synchronized_tlv(valid=8), synchronized_tlv(index=8),
+    synchronized_tlv(flick=2), synchronized_tlv(entry=-2), synchronized_tlv(valid=5),
+    synchronized_tlv(obj=0xffffffff), synchronized_tlv(obj=0xffffffff, entry=-1),
+    synchronized_tlv(valid=0, flags=0)[:-1] + b'\x01', tlv(0x7003, bytes(12)),
+    tlv(0x7003, struct.pack('<IffB', 42, 0, float('nan'), 1)), tlv(0x7003, bytes(12) + b'\x02'),
+])
+def test_invalid_recorder_tlvs_are_rejected(detail):
+    with pytest.raises(ValueError):
+        decode(recording_v4(detail + coverage_tlv()))
+
+
 def test_v4_maximum_bounded_capture_is_accepted():
     row = decode(recording_v4(query_tlv() * 256 + controller_tlv() * 8 + coverage_tlv()))['records'][0]
     assert len(row['queries']) == 256 and len(row['controllers']) == 8
@@ -706,6 +810,16 @@ def loss_tlv(reason=1, domain=1, flags=7, reserved=0, count=1, generation=7,
                               first_update, last_update, first_time, last_time, queries, controllers))
 
 
+def test_quality_separates_auxiliary_gaps_and_excluded_scope_from_lost_input():
+    excluded = loss_tlv(reason=6, domain=8, flags=1, count=0, first_update=0,
+                        last_update=0, first_time=0, last_time=0)
+    raw = recording_v4(excluded + coverage_tlv(drops=2, controller_drops=3, unavailable=4))
+    report = decode(raw)['summary']['quality_report']
+    assert report['critical_failures']['controller_dropped'] == 3
+    assert report['optional_failures'] == {'unavailable_queries': 4, 'query_dropped': 2, 'loss_excluded_scope': 1}
+    assert report['loss_reasons'][0]['severity'] == 'optional'
+
+
 def test_v5_loss_precision_unknown_bounds_and_header_overlap():
     extension = (loss_tlv(count=2**64 - 1, first_time=130, last_time=140, queries=5)
                  + loss_tlv(reason=4, domain=6, flags=8, generation=0, first_update=0,
@@ -787,6 +901,7 @@ def test_v5_sampled_damage_is_not_attributed_across_loss(mode):
     struct.pack_into('<Q', data, 48, len(data))
     result = decode(bytes(data))
     assert any(event['type'] == 'damage' for event in result['events']) == (mode == 'scope')
+    assert any(event['type'] == 'stock' for event in result['events']) == (mode == 'scope')
     assert any(event['type'] == 'loss' for event in result['events']) == (mode not in ('header', 'header_reason'))
 
 
@@ -1419,6 +1534,49 @@ def test_projectile_flags_are_same_object_slot_and_sample_only(missing):
     assert caps['projectile_capability_flags']['observations'] == int(missing is None)
 
 
+def test_current_contacts_are_not_latches_and_ownership_is_not_founder():
+    weapon = 0x10000006
+    def fact(key, kind, value, **kwargs):
+        return query_tlv(key, kind, value, object_id=weapon, **kwargs)
+    extension = (fact(49, 2, 6) + fact(8, 1, 1, args=(4, 0, 0, 0, 0))
+                 + fact(187, 2, 8) + fact(188, 2, 9) + fact(539, 1, 1)
+                 + fact(542, 3, 12) + coverage_tlv())
+    parsed = decode(recording_v4(extension, objects=[(weapon, 21, 4)]))
+    assert [event['type'] for event in parsed['events']] == ['hit', 'shield']
+    row = parsed['records'][0]
+    assert all(contact['target'] is None for contact in row['contacts'])
+    owner = row['projectile_ownership'][0]
+    assert owner['raw_owner'] == '42' and owner['owner_fighter'] is None
+    assert (owner['weapon_founder'], owner['weapon_link_owner'], owner['reflection_object_id']) == (8, 9, '12')
+    extension = fact(50, 2, 6) + fact(657, 1, 1, args=(4, 0, 0, 0, 0)) + coverage_tlv()
+    assert not decode(recording_v4(extension, objects=[(weapon, 21, 4)]))['records'][0]['contacts']
+
+
+def test_conflicting_current_contact_is_not_counted_and_owner_zero_is_distinct():
+    weapon = 0x10000006
+    extra = (query_tlv(49, 2, 2, object_id=weapon)
+             + query_tlv(8, 1, 0, args=(2, 0, 0, 0, 0), object_id=weapon)
+             + query_tlv(16, 3, 0, object_id=weapon) + coverage_tlv())
+    parsed = decode(recording_v4(extra, objects=[(weapon, 21, 4)]))
+    assert not parsed['events']
+    assert parsed['summary']['coverage']['contact_conflicts'] == 1
+    assert parsed['records'][0]['projectile_ownership'][0]['owner_conflict']
+    row = decode(recording(samples=1))['records'][0]
+    assert row['projectile_ownership'][0]['owner_fighter'] == 42
+    assert row['projectile_ownership'][0]['owner_entry'] == 2
+
+
+@pytest.mark.parametrize('gap', [True, False])
+def test_owner_change_is_a_sampled_difference_not_a_reflection(gap):
+    raw = bytearray(recording(samples=2, gap=gap))
+    struct.pack_into('<Q', raw, len(raw) - 34, 71)
+    result = decode(raw)
+    assert result['summary']['coverage']['owner_change_observations'] == int(not gap)
+    owner = result['records'][1]['projectile_ownership'][0]
+    assert 'reflected' not in owner and owner['raw_owner'] == '71'
+    assert owner['owner_fighter'] is None
+
+
 def test_guard_joint_basis_is_distinct_from_native_collision_radius():
     extension = query_tlv(569, 3, 123) + query_tlv(556, 1, 1, (1, 4, 0, 0, 0))
     for axis in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)):
@@ -1753,6 +1911,17 @@ def live_frame():
     return bytes(data)
 
 
+def test_lossless_gzip_preserves_repeated_polls_and_end(tmp_path):
+    from receive_telemetry import open_recording, envelopes
+    raw = envelope(1) + b''.join(envelope(5, n, bytes(16)) for n in range(1, 20)) + envelope(3, 20, b'\x05', 7)
+    path = tmp_path / 'session.kbtm.gz'
+    with open_recording(path, 'xb') as stream:
+        stream.write(raw)
+    assert path.stat().st_size < len(raw)
+    with open_recording(path, 'rb') as stream:
+        assert b''.join(p.header + p.payload for p in envelopes(stream)) == raw
+
+
 def test_tcp_archive_and_replay(capsys):
     import io
     from receive_telemetry import receive
@@ -1959,7 +2128,7 @@ def test_game_logger_partial_events_seek_and_validate(tmp_path):
         assert viewer.perform(dict(operation='seek', token=token, index=2))['menu'] is None
         middle = viewer.perform(dict(operation='seek', token=token, time_us=33334))
         assert middle['menu'] == first['menu'] and middle['row'] is None
-        assert middle['scene'] == dict(phase='Idle (not Ready-Go)', context=None, training=None, initialized=None,
+        assert middle['scene'] == dict(phase='Idle (not Ready-Go)', match_class='unknown', context=None, training=None, initialized=None,
                                        mode=None, melee=None, valid=6, buttons=0x80000000)
         events = viewer.perform(dict(operation='events', token=token))['events']
         assert 'Kirby Assist' in events[0]['text'] and 'Idle' in events[1]['text']
@@ -1978,7 +2147,13 @@ def test_game_logger_partial_events_seek_and_validate(tmp_path):
             list(envelopes(io.BytesIO(envelope(1) + envelope(kind, 1, payload, 7))))
 
 
-def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tmp_path):
+@pytest.fixture
+def downloads(tmp_path, monkeypatch):
+    monkeypatch.setattr('pathlib.Path.home', lambda: tmp_path)
+    return tmp_path / 'Downloads'
+
+
+def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tmp_path, downloads):
     import base64
     import io
     import socket
@@ -2003,8 +2178,10 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
 
             peer.sendall(envelope(1) + envelope(4, 1) + envelope(6, 2, struct.pack('<BBHi', 1, 0, 0, 6)))
             assert poll(2)['menu']['page'] == 'Ledge'
-            assert not poll(2)['recording'] and not list(tmp_path.glob('*.kbtm'))
-            assert viewer.perform(dict(operation='start_recording', **session))['recording']
+            assert not poll(2)['recording'] and not list(tmp_path.rglob('*.kbtm'))
+            started = viewer.perform(dict(operation='start_recording', **session))
+            assert started['recording'] and started['record_directory'] == str(downloads)
+            assert list(tmp_path.rglob('*.kbtm')) == [downloads / started['filename']]
             peer.sendall(envelope(5, 3, struct.pack('<BBBBIII', 2, 0, 1, 9, 123, 5, 4))
                          + envelope(2, 4, live_frame(), 7) + envelope(4, 5))
             live = poll(5)
@@ -2017,6 +2194,11 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             peer.sendall(envelope(3, 6, b'\x02', 7))
             ended = poll(6)
             assert ended['row'] is None and ended['generation'] is None and ended['winner'] == 2
+            batch = viewer.perform(dict(operation='poll', since=2, **session))
+            assert 'row' not in batch
+            frame, result = batch['recent']
+            assert frame['is_frame'] and frame['row'] == live['row'] and frame['winner'] is None
+            assert not result['is_frame'] and result['row'] is None and result['winner'] == 2
             peer.sendall(envelope(5, 7, bytes([3]) + bytes(15)))
             results = poll(7, after=1)
             assert results['row'] is None and results['menu'] is None
@@ -2025,21 +2207,21 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             assert not saved['recording'] and not saved['record_error']
             peer.sendall(envelope(4, 8))
             assert poll(8)['status'] == 'Live'
-            with viewer.perform(dict(operation='download', **session)) as file:
-                clip = file.read()
-            assert clip == (tmp_path / saved['filename']).read_bytes()
+            assert saved['filename'] == started['filename']
+            clip = (downloads / saved['filename']).read_bytes()
+            assert list(tmp_path.rglob('*.kbtm')) == [downloads / saved['filename']]
             packets = list(envelopes(io.BytesIO(clip), full=True))
             assert [p.kind for p in packets] == [1, 6, 5, 2, 4, 3, 5]
             assert [p.elapsed_us for p in packets[:3]] == [0, 0, 16667]
             second = viewer.perform(dict(operation='start_recording', **session))
             assert second['filename'] != saved['filename']
-            assert second['record_samples'] == 0 and second['record_directory'] == str(tmp_path)
+            assert second['record_samples'] == 0 and second['record_directory'] == str(downloads)
             assert viewer.perform(dict(operation='start_recording', **session))['filename'] == second['filename']
             peer.sendall(envelope(4, 9))
             assert poll(9)['record_samples'] == 0
             viewer.perform(dict(operation='disconnect', **session))
-            assert (tmp_path / saved['filename']).read_bytes() == clip
-            assert not (tmp_path / second['filename']).exists()
+            assert (downloads / saved['filename']).read_bytes() == clip
+            assert list(tmp_path.rglob('*.kbtm')) == [downloads / saved['filename']]
             first = viewer.perform(dict(operation='archive', offset=0, final=True, content=base64.b64encode(clip).decode()))
             frame = viewer.perform(dict(operation='seek', index=2, token=first['token']))
             assert frame['row']['fighters'] and frame['menu']['page'] == 'Ledge'
@@ -2052,7 +2234,7 @@ def test_game_logger_live_clip_preserves_unpolled_packets_and_clears_fighters(tm
             viewer.close()
 
 
-def test_game_logger_start_during_decode_excludes_pending_frame(tmp_path):
+def test_game_logger_start_during_decode_excludes_pending_frame(tmp_path, downloads):
     import socket
     import threading
     from workbench_telemetry import Telemetry
@@ -2080,13 +2262,13 @@ def test_game_logger_start_during_decode_excludes_pending_frame(tmp_path):
             viewer.worker.join(2)
             state = viewer.perform(dict(operation='poll', **session))
             assert state['status'] == 'Closed' and state['frames'] == 1
-            assert not state['filename'] and not list(tmp_path.glob('*.kbtm'))
+            assert not state['filename'] and not list(tmp_path.rglob('*.kbtm'))
         finally:
             resume.set()
             viewer.close()
 
 
-def test_peer_close_saves_original_packets_and_counts_only_same_match_gaps(tmp_path):
+def test_peer_close_saves_original_packets_and_counts_only_same_match_gaps(tmp_path, downloads):
     import base64
     import socket
     from types import SimpleNamespace
@@ -2119,7 +2301,7 @@ def test_peer_close_saves_original_packets_and_counts_only_same_match_gaps(tmp_p
             recent = viewer.perform(dict(operation='poll', since=1, **session))['recent']
             assert [item['row']['global_counter'] for item in recent] == [0, 5]
             assert not viewer.perform(dict(operation='poll', since=3, **session))['recent']
-            assert (tmp_path / state['filename']).read_bytes() == wire
+            assert (downloads / state['filename']).read_bytes() == wire
             replay = viewer.perform(dict(operation='archive', offset=0, final=True,
                                          content=base64.b64encode(wire).decode()))
             assert replay['skipped_ticks'] == 4 and replay['frames'] == 3

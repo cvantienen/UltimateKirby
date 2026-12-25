@@ -45,19 +45,13 @@ fn menu_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str) {
     menu.input(0, presets);
     menu.input(MAPPER_L, presets);
     tap(menu, MENU_STICK_CLICK);
-    for _ in 0..2 {
-        if menu.menu_actions().contains(&label) {
-            break;
-        }
-        tap(menu, MAPPER_DPAD_RIGHT);
-    }
     let index = menu
         .menu_actions()
         .iter()
         .position(|action| *action == label)
         .expect("contextual action must be available");
     for _ in 0..index {
-        tap(menu, MAPPER_DPAD_DOWN);
+        tap(menu, MAPPER_DPAD_RIGHT);
     }
     tap(menu, MENU_STICK_CLICK);
 }
@@ -285,11 +279,9 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
         input(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
         input(&mut menu, &presets, 0);
         assert_eq!(menu.menu_action_cursor, Some(0), "releasing L cancels a pending selection");
-        input(&mut menu, &presets, MAPPER_L | MAPPER_DPAD_UP);
+        input(&mut menu, &presets, MAPPER_L | MAPPER_DPAD_DOWN);
         input(&mut menu, &presets, MAPPER_L);
-        input(&mut menu, &presets, MAPPER_L | MENU_STICK_CLICK);
-        input(&mut menu, &presets, MAPPER_L);
-        assert_eq!(menu.menu_action_cursor, None, "Back closes the selector");
+        assert_eq!(menu.menu_action_cursor, None, "Down closes the toolbar");
         assert!(!menu.recipe_editing);
         menu_action(&mut menu, &presets, "Edit sequence");
         assert!(menu.recipe_editing, "explicit action selection opens the editor");

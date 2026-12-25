@@ -9,9 +9,7 @@ fn action_bar_precedes_page_content_and_preserves_status_messages() {
     let empty = view::build(profile, &menu, false, 0).unwrap();
     let empty_text = draw(&empty, false);
     assert!(empty_text.iter().any(|text| text == "L+R3  Actions"));
-    for command in &empty.commands {
-        assert!(empty_text.iter().any(|text| text.contains(command.to_str().unwrap())));
-    }
+    assert!(empty_text.iter().any(|text| text == empty.commands[0].to_str().unwrap()));
     menu.save_status = Some("Save failed: device unavailable".into());
     let status = view::build(profile, &menu, false, 0).unwrap();
     draw(&status, false);
@@ -26,20 +24,47 @@ fn action_bar_precedes_page_content_and_preserves_status_messages() {
 }
 
 #[test]
+fn narrow_reports_keep_navigation_and_replace_it_when_actions_open() {
+    let profiles = profiles();
+    let p = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.appearance.width = 240;
+    menu.appearance.text_size = 24;
+    for page in [MenuSelection::TELEMETRY_CATEGORY, MenuSelection::DIAGNOSTICS_CATEGORY] {
+        menu.set_training_category(page);
+        let lines = draw(&view::build(p, &menu, false, 0).unwrap(), false);
+        assert!(lines.iter().any(|s| s.contains("L+Up/Down Scroll")));
+        assert!(!lines.iter().any(|s| s.contains("L+Left/Right Report")));
+        if menu.diagnostics_page() {
+            assert!(!lines.iter().any(|s| s.contains("L+R3")));
+            continue;
+        }
+        menu.menu_action_cursor = Some(0);
+        let lines = draw(&view::build(p, &menu, false, 0).unwrap(), false);
+        assert!(lines.iter().any(|s| s == "L+Down Back"));
+        assert!(lines.iter().any(|s| s == "L+Left/Right Select"));
+        assert!(!lines.iter().any(|s| s.contains("L+Up/Down Scroll") || s.contains("L+L3")));
+    }
+}
+
+#[test]
 fn global_controls_are_visible_above_the_workspace() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.assistance_off = true;
-    for (page, text) in [(2, "L+L3  Assistance: OFF"), (4, "L+L3  Save settings"), (5, "L+L3  Assistance: OFF")] {
+    for (page, text) in [(2, "L+L3  All assists: OFF"), (3, "L+L3  All assists: OFF"),
+        (4, "L+L3  Save settings"), (5, "L+L3  All assists: OFF")] {
         menu.set_training_category(page);
         let snapshot = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&snapshot, false);
         assert!(lines.iter().any(|line| line == text));
         assert!(lines.iter().any(|line| line.contains("ZL/ZR")));
-        if page != 2 {
-            assert!(lines.iter().any(|line| line.contains("Save settings")));
+        assert_eq!(lines.iter().any(|line| line == "L+L3  Save settings"), page == 4);
+        if page == 5 {
+            assert!(snapshot.commands.iter().any(|label| label.as_bytes() == b"Save settings"));
         }
     }
 }
@@ -119,7 +144,7 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
         assert_eq!(trace.begins, trace.ends);
         assert!(trace.text.iter().any(|text| text.ends_with(" / TCP")));
         assert!(trace.text.iter().any(|text| text == "TCP 42420 / Off"));
-        for label in ["Native Reader", "On", "L+L3  Assistance: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
+        for label in ["Native Reader", "On", "L+L3  All assists: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
             assert!(trace.text.iter().any(|text| text == label), "{label}");
         }
         assert_eq!(
@@ -130,20 +155,19 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
 }
 
 #[test]
-fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
+fn assistance_status_and_conflicts_share_one_read_only_page() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.set_training_category(MenuSelection::DIAGNOSTICS_CATEGORY);
     menu.menu_hidden = false;
-    menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
-        .position(|name| *name == "Training diagnostics").unwrap();
+    assert!(menu.command_labels().is_empty());
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
     for (w, h) in [(1280., 720.), (1920., 1080.)] {
         render_default(&snapshot, w, h);
         TRACE.with(|trace| {
             let t = trace.borrow();
-            for s in ["Last conflict", "Turn assist", "Kirby trip", "Forward smash"] {
+            for s in ["Assistance status", "Active assist", "Last conflict", "Last skip", "Stale"] {
                 assert!(t.text.iter().any(|v| v == s), "{s}");
             }
             assert_eq!(t.begins, t.ends);
@@ -152,26 +176,6 @@ fn training_diagnostics_renders_with_the_existing_menu_theme_and_layout() {
     }
 }
 
-#[test]
-fn assist_decisions_display_skips_and_mapper_overhead_without_streaming() {
-    let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
-    let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.set_training_category(MenuSelection::DIAGNOSTICS_CATEGORY);
-    menu.menu_hidden = false;
-    menu.telemetry_section = MenuSelection::TELEMETRY_SECTIONS.iter()
-        .position(|name| *name == "Assist decisions").unwrap();
-    let snapshot = view::build(profile, &menu, false, 0).unwrap();
-    render_default(&snapshot, 1280.0, 720.0);
-    TRACE.with(|trace| {
-        let trace = trace.borrow();
-        for expected in ["1 / Stale", "450 / 800", "Over 250 / 750 us", "1 / 1"] {
-            assert!(trace.text.iter().any(|text| text == expected), "{expected}");
-        }
-        assert_eq!(trace.begins, trace.ends);
-        assert_eq!((trace.colors, trace.vars, trace.fonts, trace.wraps), (0, 0, 0, 0));
-    });
-}
 
 #[test]
 fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
@@ -924,14 +928,18 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
         input(&mut menu, p, MAPPER_L, true);
         let focused = view::build(p, &menu, false, 0).unwrap();
+        if menu.diagnostics_page() || menu.appearance_page() {
+            assert!(focused.command_cursor.is_none() && focused.commands.is_empty());
+            continue;
+        }
         assert_eq!(focused.command_cursor, Some(0));
-        assert!(focused.action_bar.to_bytes().starts_with(b"L+R3 Confirm"));
+        assert_eq!(focused.action_bar, Some(c"L+R3 Confirm"));
         assert_eq!(focused.body, before.body);
         assert_eq!(focused.row, before.row);
         assert_eq!(focused.location, before.location);
         assert_eq!(focused.commands, before.commands);
         assert_eq!(focused.commands.iter().filter(|s| s.as_bytes() == b"Pages").count(), 0);
-        assert_eq!(focused.commands.last().unwrap().as_bytes(), b"Back");
+        assert!(!focused.commands.iter().any(|s| s.as_bytes() == b"Back"));
         for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
             render_default(&focused, width, height);
             TRACE.with(|t| {
@@ -941,9 +949,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
             });
         }
         input(&mut menu, p, MAPPER_L, true);
-        input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_UP, true);
-        input(&mut menu, p, MAPPER_L, true);
-        input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
+        input(&mut menu, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
         input(&mut menu, p, MAPPER_L, true);
         assert!(menu.menu_action_cursor.is_none());
     }
@@ -971,7 +977,7 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     let toolbar = view::build(p, &menu, false, 0).unwrap();
     assert_eq!(toolbar.draft_focus, Some(0));
     assert_eq!(toolbar.draft, editor.draft);
-    input(&mut menu, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_LEFT, true);
+    input(&mut menu, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
     input(&mut menu, p, MAPPER_L, true);
     direct_command(&mut menu, p, "Confirm focused item", true);
     let picker = view::build(p, &menu, false, 0).unwrap();
@@ -991,7 +997,7 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
                     assert!(region.y <= region.height + 4., "{id} overflow at {width}");
                 }
                 assert!(t.finished.iter().any(|r| r.name == "##page_content"));
-                assert_eq!(t.finished.iter().any(|r| r.name == "##commands"), view.command_cursor.is_some());
+                assert!(!t.finished.iter().any(|r| r.name == "##commands"));
 
             });
         }
@@ -1138,7 +1144,7 @@ fn obsolete_category_and_layout_commands_are_absent() {
 }
 
 #[test]
-fn actions_overlay_preserves_full_width_content_and_stays_inside_display() {
+fn inline_toolbar_preserves_full_width_content_and_stays_inside_display() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -1164,11 +1170,8 @@ fn actions_overlay_preserves_full_width_content_and_stays_inside_display() {
                 let trace = trace.borrow();
                 let content = trace.finished.iter().find(|region| region.name == "##page_content").unwrap();
                 assert_eq!(content.width, content_width);
-                assert!(trace.finished.iter().any(|region| region.name == "##actions_dropdown"));
-                assert!(trace.finished.iter().any(|region| region.name == "##commands"));
-                for command in &opened.commands {
-                    assert!(trace.text.iter().any(|text| text == command.to_str().unwrap()));
-                }
+                assert!(!trace.finished.iter().any(|region| matches!(region.name.as_str(), "##actions_dropdown" | "##commands")));
+                assert!(trace.text.iter().any(|text| text == opened.commands[0].to_str().unwrap()));
                 assert!(trace.window_bounds.iter().all(|(size, position)| {
                     position[0] >= 0.0 && position[1] >= 0.0
                         && position[0] + size[0] <= width && position[1] + size[1] <= height
@@ -1258,12 +1261,9 @@ fn long_action_lists_keep_every_editor_command_on_top_and_in_view() {
             TRACE.with(|trace| {
                 let trace = trace.borrow();
                 assert_eq!(trace.begins, 1, "Actions must share the parent window");
-                let children = &trace.child_flags;
-                assert_eq!(children[children.len() - 2].0, "##actions_dropdown");
-                assert_eq!(children.last().unwrap().0, "##commands");
-                let list = trace.finished.iter().find(|r| r.name == "##commands").unwrap();
+                let frame = trace.finished.iter().find(|r| r.name == "##saved_options").unwrap();
                 assert!(trace.layout_text.iter().any(|(name, text, y, h)|
-                    name == "##commands" && text == expected && *y >= 0. && y + h <= list.height + 1.),
+                    name == "##saved_options" && text == expected && *y >= 0. && y + h <= frame.height + 1.),
                     "hidden command {cursor} {expected} at {width}");
                 assert_eq!((trace.children, trace.fonts, trace.vars, trace.colors, trace.ids), (0, 0, 0, 0, 0));
             });
@@ -1273,7 +1273,7 @@ fn long_action_lists_keep_every_editor_command_on_top_and_in_view() {
 
 
 #[test]
-fn fighter_dropdown_wraps_to_the_last_choice_without_stale_scroll() {
+fn fighter_toolbar_wraps_to_the_last_choice_without_stale_scroll() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -1286,8 +1286,8 @@ fn fighter_dropdown_wraps_to_the_last_choice_without_stale_scroll() {
     direct_command(&mut menu, profile, "Change fighter", true);
     assert_eq!(menu.dropdown_title(), Some("Fighter"));
     for (direction, expected, position) in [
-        (kirby_assist_core::manual_controls::DPAD_UP, "Twelve", "12 / 12"),
-        (kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, "One", "1 / 12"),
+        (kirby_assist_core::manual_controls::DPAD_LEFT, "Twelve", "12 / 12"),
+        (kirby_assist_core::manual_controls::DPAD_RIGHT, "One", "1 / 12"),
     ] {
         input(&mut menu, profile, MAPPER_L | direction, true);
         input(&mut menu, profile, MAPPER_L, true);
@@ -1295,11 +1295,11 @@ fn fighter_dropdown_wraps_to_the_last_choice_without_stale_scroll() {
         render_default(&view, 1280., 720.);
         TRACE.with(|trace| {
             let trace = trace.borrow();
-            let rows = trace.finished.iter().find(|r| r.name == "##commands").unwrap();
+            let frame = trace.finished.iter().find(|r| r.name == "##saved_options").unwrap();
             assert_eq!(trace.begins, 1);
             assert!(trace.text.iter().any(|s| s.contains(position)));
             assert!(trace.layout_text.iter().any(|(name, text, y, h)|
-                name == "##commands" && text == expected && *y >= 0. && y + h <= rows.height));
+                name == "##saved_options" && text == expected && *y >= 0. && y + h <= frame.height));
         });
     }
 }

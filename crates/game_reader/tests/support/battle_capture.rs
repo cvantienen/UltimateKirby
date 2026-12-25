@@ -107,7 +107,34 @@ fn reconnect_and_verified_results_fence_a_new_generation() {
     assert_ne!(next.0, third.0);
     ACTIVE.set(Some(false));
     observe(None, true);
+    assert!(ENDS.take().is_empty());
+    CAPTURE.with_borrow_mut(|c| c.ending = Some(std::time::Instant::now() - std::time::Duration::from_secs(4)));
+    observe(None, true);
     assert_eq!(ENDS.take(), [(2, third.0, None)]);
+}
+
+#[test]
+fn idle_then_incomplete_rankings_retry_without_reopening_packet_fence() {
+    use crate::live::observations::RANKED;
+    TICK.set(Some(7));
+    observe(Some(7), true);
+    let generation = packet_fence().unwrap().0;
+    ACTIVE.set(Some(false));
+    observe(None, true);
+    RESULT.set(true);
+    RANKED.set(false);
+    observe(None, false);
+    assert!(ENDS.take().is_empty());
+    assert_eq!(packet_fence(), None);
+    RANKED.set(true);
+    FULL.set(true);
+    observe(None, true);
+    assert!(ENDS.take().is_empty());
+    FULL.set(false);
+    RANKED.set(false);
+    RESULT.set(false);
+    observe(None, false);
+    assert_eq!(ENDS.take(), [(1, generation, Some(5))]);
 }
 
 #[test]
@@ -141,7 +168,7 @@ fn mapper_packets_are_drained_once_only_in_their_session() {
     recorder::local_packet(packet);
     TICK.set(Some(2));
     observe(Some(2), true);
-    let has_packet = || CAPTURE.with(|state| state.borrow().bytes[13] & 1 != 0);
+    let has_packet = || crate::transport::LAST_FRAME.with_borrow(|bytes| bytes[13] & 1 != 0);
     assert!(has_packet());
     TICK.set(Some(3));
     observe(Some(3), false);

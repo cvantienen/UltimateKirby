@@ -4,6 +4,7 @@ import base64
 import bisect
 from collections import deque
 from contextlib import suppress
+from pathlib import Path
 import os
 import secrets
 import socket
@@ -29,7 +30,9 @@ def frame_info(packet, baseline):
 
 
 def activity(row):
-    return ', '.join(f"{f['name']} #{f['id']} · {f['status_name']}" for f in row['fighters']) or 'No fighters observed'
+    actors = ', '.join(f"{f['name']} #{f['id']} · {f['status_name']}" for f in row['fighters']) or 'No fighters observed'
+    category = row.get('match_class', 'unknown')
+    return actors if category == 'unknown' else f"{category.replace('_', ' ')} · {actors}"
 
 
 def describe(kind, payload):
@@ -61,6 +64,7 @@ class Telemetry:
         self.previous_tick = None
         self.skipped_ticks = 0
         self.frames = 0
+        self.record_directory = Path.home() / 'Downloads'
         self.recording = self.record_path = None
         self.events = deque(maxlen=60)
         self.recent = deque(maxlen=12)
@@ -159,11 +163,6 @@ class Telemetry:
                     else:
                         self._finish_recording()
                     return dict(status='Live', **self._record_status())
-            if operation == 'download':
-                with self.state_lock:
-                    if self.recording or not self.record_path:
-                        raise ValueError('Stop recording before downloading')
-                    return self.record_path.open('rb')
             if operation == 'poll' and self.worker:
                 with self.state_lock:
                     self.last_poll = time.monotonic()
@@ -171,7 +170,8 @@ class Telemetry:
                     cursor = data.get('since')
                     if type(cursor) is int and cursor >= 0:
                         result['recent'] = [sample for sample in self.recent if sample['index'] >= cursor]
-                    if result['frames'] == data.get('after') and result.get('row') is not None:
+                    # Cursor-aware viewers already receive the latest decoded frame in recent.
+                    if result.get('recent') or (result['frames'] == data.get('after') and result.get('row') is not None):
                         result.pop('row', None)
                     return result
             if operation == 'archive' and self.archive and not self.times:
@@ -225,12 +225,12 @@ class Telemetry:
                     unavailable_queries=self.unavailable_queries, frames_with_unavailable=self.frames_with_unavailable,
                     record_error=self.state.get('record_error'),
                     record_samples=self.record_samples if self.record_path else 0,
-                    record_directory=str(self.battle.directory),
+                    record_directory=str(self.record_directory),
                     filename=self.record_path.name if self.record_path else None)
 
     def _start_recording(self):
-        self.battle.directory.mkdir(parents=True, exist_ok=True)
-        path = self.battle.directory / f'game-{secrets.token_hex(12)}.kbtm'
+        self.record_directory.mkdir(parents=True, exist_ok=True)
+        path = self.record_directory / f'game-{secrets.token_hex(12)}.kbtm'
         self.recording = open(path, 'xb', opener=lambda name, flags: os.open(name, flags, 0o600))
         self.record_path = path
         self.record_samples = self.record_sequence = 0
@@ -288,7 +288,9 @@ class Telemetry:
                 self.record_path = None
 
     def _decode(self, payload, index, timestamp):
-        row = decode(payload, self.battle.words)['records'][0]
+        decoded = decode(payload, self.battle.words)
+        row = decoded['records'][0]
+        row['quality_report'] = decoded['summary']['quality_report']
         row.update(index=index, capture_time_us=row['time_us'], time_us=timestamp)
         return row
 
@@ -376,7 +378,7 @@ class Telemetry:
                             self.state.update(changes, status='Live')
                             if 'sample_us' in changes:
                                 sample = {key: self.state.get(key) for key in
-                                          ('row', 'scene', 'menu', 'generation', 'end_generation', 'dropped', 'native_failures')}
+                                          ('row', 'scene', 'menu', 'generation', 'end_generation', 'winner', 'dropped', 'native_failures')}
                                 self.recent.append(dict(sample, index=index, elapsed_us=packet.elapsed_us,
                                                         is_frame=packet.kind == FRAME))
         except Exception as error:

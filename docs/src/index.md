@@ -1,13 +1,47 @@
+---
+hide:
+  - toc
+---
+
 # Kirby Assist documentation
 
-Kirby Assist sends controller inputs for the selected local player in Super Smash Bros. Ultimate.
+Kirby Assist sends controller inputs for the selected local player in Super Smash Bros. Ultimate. Start by checking your controller, then choose an assist and try it in offline Training.
 
-1. [Install and check your controller](INTEGRATION.md).
-2. [Use the menu and editor](CONTROLS.md).
-3. [Choose an assist](ASSISTS.md) and look up [settings](SETTINGS_REFERENCE.md) or [recipe syntax](SEQUENCE_SYNTAX_CHEATSHEET.md).
+[Install Kirby Assist :material-arrow-right:](INTEGRATION.md){ .md-button .md-button--primary }
+[Learn the controls](CONTROLS.md){ .md-button }
 
-[Fighter profiles and downloads](FIGHTERS.md) cover roster identity, supplied recipes, and reference frame data. A [searchable syntax sheet](SEQUENCE_SYNTAX_CHEATSHEET.html) is available for offline use.
+## Explore the guides
 
-[Troubleshoot](DIAGNOSTICS.md) the plugin pair in offline Training. The reader starts on; streaming is optional.
+<div class="grid cards" markdown>
 
-Use [Workbench](WORKBENCH.md) to edit or transfer files and inspect recordings. [Build and release](BUILD.md), [Development](DEVELOPMENT.md), and [Telemetry](TELEMETRY.md) cover maintenance.
+-   :material-controller-classic-outline: **Assists**
+
+    Choose an assist and check how to trigger it with your controller.
+
+    [Browse assists](ASSISTS.md) · [Settings reference](SETTINGS_REFERENCE.md)
+
+-   :material-code-braces: **Recipes**
+
+    Write input sequences and look up commands while editing.
+
+    [Recipe syntax](SEQUENCE_SYNTAX_CHEATSHEET.md) · [Offline sheet](SEQUENCE_SYNTAX_CHEATSHEET.html)
+
+-   :material-account-group-outline: **Fighters**
+
+    Find roster IDs, supplied recipes, frame data and downloads.
+
+    [View fighter profiles](FIGHTERS.md)
+
+-   :material-monitor-dashboard: **Workbench**
+
+    Edit and transfer configuration files or inspect a recording.
+
+    [Open the Workbench guide](WORKBENCH.md) · [Telemetry](TELEMETRY.md)
+
+</div>
+
+## Troubleshooting and development
+
+[Check the plugin pair](DIAGNOSTICS.md) in offline Training. The reader starts on; streaming is optional.
+
+[Build and release](BUILD.md) · [Development guide](DEVELOPMENT.md)

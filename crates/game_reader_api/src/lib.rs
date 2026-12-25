@@ -68,12 +68,16 @@ impl SnapshotStamp {
     }
 }
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
+
+/// Synchronous, copied observations only. Neither pointer may be retained.
+pub type Observer = unsafe extern "C" fn(u32, *const Baseline, *const Report);
+pub type Observe = unsafe extern "C" fn(u32, Observer) -> bool;
 pub type Exchange = unsafe extern "C" fn(u32, *const u8, usize, *mut u8, usize) -> usize;
 pub type Subscribe = unsafe extern "C" fn(u32, Mapper) -> Option<Exchange>;
 pub type Original = unsafe extern "C" fn(*mut c_void);
 pub type Mapper =
-    unsafe extern "C" fn(i32, *mut c_void, *mut c_void, *const Baseline, Original, *mut c_void);
+    unsafe extern "C" fn(i32, *mut c_void, *mut c_void, *const Baseline, Original, *mut c_void, *mut c_void);
 pub const FACT: u32 = 1;
 pub const STATUS: u32 = 2;
 pub const READER: u32 = 3;

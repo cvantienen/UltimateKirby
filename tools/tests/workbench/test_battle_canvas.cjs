@@ -84,6 +84,16 @@ test('character asset overrides invalidate only their own cached appearance',()=
   assert.throws(()=>assets.register({...kirby,height:NaN}),/Invalid fighter/);
   assets.register(kirby);
 });
+test('curved motion eases into a reversal without exceeding either endpoint',()=>{
+  const a={x:0,y:4,frame:1}, b={x:10,y:4,frame:2};
+  const sample = t => renderer.visualFighter(a,b,t,0,{x:-10,y:0},{x:8,y:8});
+  assert.ok(sample(0.5).x>5);
+  for(let i=0;i<=20;i++) {
+    const point=sample(i/20);
+    assert.ok(point.x>=0 && point.x<=10);
+    assert.equal(point.y,4);
+  }
+});
 test('object smoothing retains identity and raw coordinates',()=>{
   const objects=require('../../workbench_ui/battle_objects.js');
   const before={id:0x10000001,kind:1,owner:'0',position:[0,0,3]};
@@ -127,7 +137,8 @@ function battleHarness() {
     return elements.get(id);
   };
   const storage = new Map();
-  const sandbox = {BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), performance:{now:()=>500}, document:{querySelectorAll:()=>[],getElementById:element, addEventListener(){}},
+  const sandbox = {createBattleDashboard:()=>({update(){},reset(){},markers(){}}),
+    BattleCanvas:renderer, BattleObjects:require('../../workbench_ui/battle_objects.js'),BattleEffects:require('../../workbench_ui/battle_effects.js'), performance:{now:()=>500}, document:{querySelectorAll:()=>[],getElementById:element, addEventListener(){}},
     window:{devicePixelRatio:1,addEventListener(){}}, localStorage:{getItem:(key) => storage.get(key)},
     Path2D:class {}, Image:class {constructor(){this.complete=true;this.naturalWidth=800;this.naturalHeight=360;}},
     requestAnimationFrame(){}, fetch:async () => {throw Error("offline fixture");}, URLSearchParams,
@@ -160,7 +171,7 @@ test('record toggle ignores late polls and stops the same live clip', async () =
   assert.equal(button.textContent, 'Start recording');
   for (const id of ['tcp-file', 'library', 'import']) assert.equal(h.element(id).disabled, false);
   assert.equal(h.element('tcp-connect').disabled, true);
-  assert.equal(h.element('record-download').disabled, false);
+  assert.match(h.element('record-status').textContent, /Saved .*Downloads\/a\.kbtm/);
   assert.deepEqual(calls, [['poll','clip'], ['start_recording','clip'], ['stop_recording','clip']]);
 });
 

@@ -31,6 +31,39 @@ pub const MAPPED_ATTACK_HOLD_BITS: u32 = MAPPED_ATTACK | MAPPED_ATTACK_RAW;
 pub const HANDHELD_NPAD_ID: u32 = 0x20;
 
 pub const MAPPER_SLOT_COUNT: i32 = 8;
+
+/// Optional exchange operation. Submit once inside the corresponding mapper
+/// callback using `codec::encode`; a successful response decodes as `()`.
+/// This reports observations only. It never changes the native mapper input.
+pub const REPORT_ASSISTED: u32 = 10;
+
+/// Physical mapper units, before the game's button remapping and quantization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AssistedState {
+    pub buttons: u32,
+    pub sticks: [f32; 4],
+    pub triggers: [f32; 2],
+}
+
+/// Flags are opaque to the reader. `None` is different from a reported zero.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AssistedInput {
+    pub index: i32,
+    pub state: Option<AssistedState>,
+    pub flags: Option<u64>,
+}
+
+impl AssistedInput {
+    pub fn valid_for(self, index: i32) -> bool {
+        self.index == index
+            && (0..MAPPER_SLOT_COUNT).contains(&index)
+            && (self.state.is_some() || self.flags.is_some())
+            && self
+                .state
+                .is_none_or(|s| s.sticks.into_iter().chain(s.triggers).all(f32::is_finite))
+    }
+}
+
 pub const MAPPER_DPAD_UP: u32 = 1;
 pub const MAPPER_DPAD_RIGHT: u32 = 1 << 1;
 pub const MAPPER_DPAD_DOWN: u32 = 1 << 2;

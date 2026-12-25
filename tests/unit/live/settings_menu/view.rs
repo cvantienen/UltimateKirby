@@ -22,7 +22,8 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(!snapshot.commands.is_empty());
+    assert!(snapshot.commands.is_empty());
+    assert_eq!(snapshot.shortcut, Some(c"L+L3  Save settings"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));

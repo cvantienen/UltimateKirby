@@ -1,6 +1,6 @@
 # Controls and editor
 
-P1 starts active each launch. Press and release **Minus** alone on another connected controller to open the menu and move assistance to it. Or use **TCP → Actions → Controller** and confirm a connected P1–P8 with **L + R3**. Only one pad is active. Switching cancels pending inputs; it does not reassign fighters. A virtual pad needs its own human fighter for gameplay assists.
+P1 starts active each launch. Press and release **Minus** alone on another connected controller to open the menu and move assistance to it. Or use **TCP → Actions → Switch controller...** and confirm a connected P1–P8 with **L + R3**. If a controller connects or disconnects, refocus the toolbar before confirming. Only one pad is active. Switching cancels pending inputs; it does not reassign fighters. A virtual pad needs its own human fighter for gameplay assists.
 
 | Input | Action |
 | --- | --- |
@@ -8,18 +8,20 @@ P1 starts active each launch. Press and release **Minus** alone on another conne
 | **Hold L** during gameplay | Activate the selected Ledge or Spacing helper |
 | **R3** during gameplay | Swap L modes when the slot uses its fallback. A saved R3 assignment takes precedence |
 | **L + D-pad** with the menu open | Up/Down selects a row. Left/Right changes its value or opens a field picker |
-| **L + R3** | Press and release R3 while holding L to open Actions or confirm the selected action. Up/Down chooses; Left/Right closes Actions |
+| **L + R3** | Focus the Actions toolbar or run the highlighted command. Keep holding L: Left/Right selects, Down returns to the page |
 | **L + ZL/ZR** | Previous/next menu page |
-| **L + L3** on **Appearance** | Save appearance and the global Assistance switch to `config.toml` |
-| **L + L3** on **Assistance** or **TCP** | Toggle gameplay assistance without disabling the menu or reader |
+| **L + L3** on **Appearance** | Save appearance and the global Assistance switch to `config.toml`. Use **L + R3** on the Restore defaults or Undo appearance row for that action. Appearance has no separate command list |
+| **L + L3** on **Fighter settings**, **Assistance** or **TCP** | Toggle all gameplay assists, modes and playback across fighters. The menu, reader and TCP stay available |
 | **X/Y, D-pad, L3/R3** without navigation | Use the saved fighter-specific button assignment |
 | **Plus + Minus** | Hold for 0.35 seconds, then release for at least 0.15 seconds. You can disable assistance in battle and re-enable it outside battle |
 
-The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, **TCP**, and **Diagnostics**. The top bar shows navigation and the highlighted row’s commands. Hold **L** and click **R3** for the complete list. Keep holding **L**: Up/Down selects, R3 confirms, and Left/Right dismisses. Longer lists follow the selection. Fighter section headers and Appearance reset/undo rows show their direct action instead.
+The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, **TCP**, and **Diagnostics**. The top toolbar shows commands for the current row. Hold **L** and click **R3** to focus it. Keep holding **L**: Left/Right scrolls through commands or picker choices, R3 confirms, and Down returns without confirming. The counter shows your position. Fighter section headers and Appearance reset/undo rows show their direct action instead.
 
-**Stream without assists:** Open **TCP**, hold **L** and click **L3** until Assistance reads **OFF**. Enable **Toggle TCP telemetry** separately. Close with Minus for ordinary controller input without fighter helpers, automatic actions or recipe playback. To keep this mode after restarting, choose **TCP → Actions → Save settings**. The same shortcut switches assistance back on. This is separate from the Plus + Minus master switch, which also disables the menu.
+In an **arena lobby**, use **Minus** on the selected controller. No local fighter is required. When Ready-Go is reported without a local battle, menu input also reaches the game. Opening the menu does not enable gameplay assists.
 
-On **TCP**, choose **Toggle Live Editor** for a session-only [pairing code](WORKBENCH.md#live-editor). For telemetry, open Actions with **L + R3**, select **Toggle Native Reader** or **Toggle TCP telemetry** and confirm with **L + R3**. The reader starts on. The TCP action appears only while the reader is enabled. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
+**Stream without assists:** On **Fighter settings**, **Assistance** or **TCP**, hold **L** and click **L3** until **All assists: OFF** appears. Enable **Toggle TCP telemetry** separately. Close with Minus for ordinary controller input without fighter helpers, automatic actions or recipe playback. To keep this mode after restarting, choose **TCP → Actions → Save settings**. The same shortcut switches assistance back on. This is separate from the Plus + Minus master switch, which also disables the menu.
+
+On **TCP**, choose **Toggle Live Editor** for a session-only [pairing code](WORKBENCH.md#live-editor). For telemetry, focus the toolbar with **L + R3**, select **Toggle Native Reader** or **Toggle TCP telemetry** and confirm with **L + R3**. The reader starts on. The TCP action appears only while the reader is enabled. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
 
 ## Edit and save a recipe
 
@@ -52,6 +54,6 @@ In Training, **ZL + Up/Down** passes through while held. **Plus**, **B + Up/Down
 Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. On **Appearance**, hold **L** and click **L3** to save global preferences. Wait for **Saved config.toml** before closing Smash. [Settings reference](SETTINGS_REFERENCE.md)
 
 
-On **Diagnostics**, hold **L** and use Left/Right to switch reports and Up/Down to scroll.
+**Diagnostics** is one read-only assistance report. Hold **L** and use Up/Down to scroll. TCP and reader controls remain on **TCP**.
 
-The single-column **Assistance** page groups universal reactions, defense, held modes, survival and manual tools before **Fighter specific**. The selected row shows whether a value is inherited, overridden, unsaved or session-only. Kirby’s **Combo follow-ups** gates the two individual fighter switches. **Diagnostics → Assist decisions** shows the current reservation, manual pauses and competing assists by name. Enabled means eligible, not necessarily running.
+The single-column **Assistance** page groups universal reactions, defense, held modes, survival and manual tools before **Fighter specific**. The selected row shows whether a value is inherited, overridden, unsaved or session-only. Kirby’s **Combo follow-ups** gates the two individual fighter switches. **Diagnostics** shows the active assist, mode and custom button status. When tracing is enabled it also shows recent requests, skips and competing assists by name. Enabled means eligible, not necessarily running.

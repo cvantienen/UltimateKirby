@@ -110,9 +110,11 @@ function paintActivity(rows) {
   $("chartEmpty").hidden = rows.length > 0;
   $("activityCharts").hidden = rows.length === 0;
   if (!window.Chart || !rows.length) return;
+  const theme = getComputedStyle(document.documentElement);
+  const colors = ["--green", "--red", "--dim"].map((key) => theme.getPropertyValue(key).trim());
   if (!activityChart) {
-    Chart.defaults.color = "#b8b8b8";
-    Chart.defaults.borderColor = "#303030";
+    Chart.defaults.color = colors[2];
+    Chart.defaults.borderColor = theme.getPropertyValue("--line").trim();
     Chart.defaults.font.family = "system-ui";
     activityChart = new Chart($("activityChart"), {
       type: "bar",
@@ -148,7 +150,7 @@ function paintActivity(rows) {
         datasets: [
           {
             data: totals,
-            backgroundColor: ["#57dfb0", "#ff8396", "#bcbcbc"],
+            backgroundColor: colors,
             borderWidth: 0,
             spacing: 3,
           },
@@ -180,11 +182,7 @@ function paintActivity(rows) {
   );
   activityChart.data.datasets[0].data = recent.map(() => 1);
   activityChart.data.datasets[0].backgroundColor = recent.map((row) =>
-    row.status === "success"
-      ? "#57dfb0"
-      : row.status === "failed"
-        ? "#ff8396"
-        : "#bcbcbc",
+    colors[row.status === "success" ? 0 : row.status === "failed" ? 1 : 2],
   );
   outcomeChart.data.datasets[0].data = totals;
   activityChart.update("none");
@@ -233,24 +231,15 @@ function tab(name) {
       ? button.dataset.page === page
       : button.dataset.section === current;
     button.classList.toggle("active", active);
-    if (active) button.setAttribute("aria-current", "page");
+    if (active && (button.dataset.page || current === "home")) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
   for (const panel of document.querySelectorAll(".tab"))
     panel.classList.toggle("active", panel.id === page);
   $("workspace-title").textContent = workspaceSections[current].label;
   $("workspace-heading").hidden = current === "home";
-  const pages = $("workspace-pages");
-  pages.replaceChildren();
-  pages.hidden = current === "home";
-  for (const [id, label] of workspaceSections[current].pages) {
-    const button = document.createElement("button");
-    button.textContent = label;
-    button.classList.toggle("active", id === page);
-    button.setAttribute("aria-current", id === page ? "page" : "false");
-    button.onclick = () => tab(id);
-    pages.append(button);
-  }
+  const label = workspaceSections[current].pages.find(([id]) => id === page)?.[1];
+  document.title = `${label || "Home"} · Kirby Workbench`;
   try {
     localStorage.setItem("wb-tab", page);
   } catch (_) {}
@@ -332,9 +321,7 @@ function initDashboard() {
     $("docsError").textContent = "Docs unavailable: " + INITIAL.docs_error;
     $("docsError").hidden = false;
   }
-  for (const button of document.querySelectorAll(
-    '[onclick="openServerReadiness()"]',
-  ))
+  for (const button of document.querySelectorAll("[data-readiness]"))
     button.onclick = openServerReadiness;
   buildSidebar();
   for (const button of document.querySelectorAll("#workbenchNav [data-section]"))

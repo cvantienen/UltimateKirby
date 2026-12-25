@@ -1,4 +1,37 @@
-//! Work exclusively on callback-local report copies supplied by Game Reader.
+//! Prepare on report copies. Only this consumer applies the temporary controller overlay.
+#[cfg(not(test))]
+pub(crate) fn submit_input(index: i32, before: &Controller, after: &Controller, flags: u64) -> bool {
+    use api::input::{AssistedInput, AssistedState, REPORT_ASSISTED};
+    let axes = |r: &Controller| [r.left_stick_x, r.left_stick_y, r.right_stick_x,
+        r.right_stick_y, r.left_trigger, r.right_trigger].map(f32::to_bits);
+    let changed = before.current_buttons != after.current_buttons
+        || before.previous_buttons != after.previous_buttons || before.just_down != after.just_down
+        || before.just_release != after.just_release || axes(before) != axes(after);
+    let _: Option<()> = crate::reader_client::call(REPORT_ASSISTED, &AssistedInput {
+        index, flags: Some(flags | (u64::from(changed) << 2)),
+        state: Some(AssistedState {
+            buttons: after.current_buttons,
+            sticks: [after.left_stick_x, after.left_stick_y, after.right_stick_x, after.right_stick_y],
+            triggers: [after.left_trigger, after.right_trigger],
+        }),
+    });
+    changed
+}
+
+/// `pad` is the validated native controller for this synchronous v7 mapper call only.
+#[cfg(not(test))]
+pub(crate) unsafe fn apply_input(pad: *mut c_void, r: &Controller) {
+    let words = pad.cast::<u32>();
+    for (offset, value) in [
+        (0x08, r.current_buttons), (0x0c, r.previous_buttons),
+        (0x10, r.left_stick_x.to_bits()), (0x14, r.left_stick_y.to_bits()),
+        (0x18, r.left_trigger.to_bits()), (0x20, r.right_stick_x.to_bits()),
+        (0x24, r.right_stick_y.to_bits()), (0x28, r.right_trigger.to_bits()),
+        (0x88, r.just_down), (0x8c, r.just_release),
+    ] {
+        words.add(offset / 4).write(value);
+    }
+}
 pub(crate) use api::{MappedInputs, Report as Controller};
 use kirby_assist_core::{
     bridge::api,

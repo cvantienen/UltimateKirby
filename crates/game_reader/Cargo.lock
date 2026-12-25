@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "game_reader"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "game_reader_api",
  "nnsdk",

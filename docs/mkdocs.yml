@@ -5,35 +5,68 @@ site_dir: site
 strict: true
 
 theme:
-  name: mkdocs
-  color_mode: dark
-  highlightjs: false
+  name: material
+  font: false
+  icon:
+    logo: material/controller-classic-outline
+  palette:
+    scheme: slate
+    primary: custom
+    accent: custom
+  features:
+    - navigation.sections
+    - navigation.path
+    - navigation.tracking
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+
+extra:
+  generator: false
 
 extra_css:
   - theme.css
 
 nav:
-  - Home: index.md
-  - Install: INTEGRATION.md
-  - Controls and editor: CONTROLS.md
-  - Assists: ASSISTS.md
+  - Overview: index.md
+  - Getting started:
+      - Installation: INTEGRATION.md
+      - Controls and editor: CONTROLS.md
+      - Assist features: ASSISTS.md
   - Configuration:
-      - Settings: SETTINGS_REFERENCE.md
+      - Settings reference: SETTINGS_REFERENCE.md
       - Recipe syntax: SEQUENCE_SYNTAX_CHEATSHEET.md
-      - Fighters: FIGHTERS.md
-  - Tools and development:
+      - Fighter profiles: FIGHTERS.md
+  - Tools and diagnostics:
       - Workbench: WORKBENCH.md
-      - Build and release: BUILD.md
-      - Skyline diagnostics: DIAGNOSTICS.md
-      - Development: DEVELOPMENT.md
       - Telemetry: TELEMETRY.md
+      - Troubleshooting: DIAGNOSTICS.md
+  - Development:
+      - Build and release: BUILD.md
+      - Developer guide: DEVELOPMENT.md
 
 plugins:
   - search
+  - minify:
+      minify_html: true
 
 markdown_extensions:
   - admonition
-  - fenced_code
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - tables
   - toc:
       permalink: true

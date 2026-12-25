@@ -94,23 +94,6 @@ pub(super) fn refresh_telemetry_report() {
     }
 }
 
-fn button_names(mut mask: u32, mapped: bool) -> String {
-    use kirby_assist_core::shared::native_input::*;
-    let names: &[(u32, &str)] = if mapped {
-        &[(MAPPED_ATTACK, "Attack"), (MAPPED_SPECIAL, "Special"), (MAPPED_CATCH, "Grab"),
-          (MAPPED_GUARD, "Shield"), (MAPPED_JUMP, "Jump"), (MAPPED_JUMP_MINI, "Short hop"),
-          (MAPPED_ATTACK_RAW, "Raw attack"), (MAPPED_GUARD_HOLD, "Hold guard")]
-    } else {
-        &[(MAPPER_A, "A"), (MAPPER_B, "B"), (MAPPER_X, "X"), (MAPPER_Y, "Y"),
-          (MAPPER_L, "L"), (MAPPER_R, "R"), (MAPPER_ZL, "ZL"), (MAPPER_ZR, "ZR")]
-    };
-    let mut parts = Vec::new();
-    for &(bit, label) in names {
-        if mask & bit != 0 { parts.push(label.to_owned()); mask &= !bit; }
-    }
-    if mask != 0 { parts.push(format!("0x{mask:X}")); }
-    if parts.is_empty() { "None".into() } else { parts.join(" + ") }
-}
 
 fn assist_name(owner: Option<kirby_assist_core::assistance::controller::action_owner::Owner>) -> &'static str {
     owner.map_or("None", kirby_assist_core::assistance::controller::action_owner::Owner::label)
@@ -124,7 +107,7 @@ fn assist_names(mask: u16) -> String {
 }
 
 fn build_report(section: usize) -> TelemetryReport {
-    let assist = matches!(section, 1 | 2);
+    let assist = section == 1;
     let report = assist.then(crate::live::assist_report).flatten();
     use crate::reader_client::transport;
     let status = transport::status();
@@ -133,10 +116,7 @@ fn build_report(section: usize) -> TelemetryReport {
     let (headline, tint): (String, fn() -> ImVec4_c) = if assist {
         match report {
             None => ("Reading assist status".to_owned(), palette::muted),
-            Some(report) if !report.enabled => ("Decision tracing inactive".to_owned(), palette::muted),
-            Some(_) if section == 2 => ("Training diagnostics".to_owned(), palette::action),
-            Some(report) if report.latency.samples == 0 => ("No timed polls".to_owned(), palette::muted),
-            Some(_) => ("Assist decisions".to_owned(), palette::action),
+            Some(_) => ("Assistance status".to_owned(), palette::action),
         }
     } else if !enabled {
         ("TCP 42420 / Off / Unavailable".into(), palette::muted)
@@ -158,101 +138,48 @@ fn build_report(section: usize) -> TelemetryReport {
             metrics.push(Metric { label, value, flagged });
         }
     };
-    let add_blocks = |add: &mut dyn FnMut(&'static CStr, String, bool), blocked: u16, grab: u16| {
-        let rules = blocked & !grab;
-        add(c"Blocked by rules", assist_names(rules), rules != 0);
-        if grab != 0 { add(c"Waiting for grab", assist_names(grab), true); }
-    };
     let note = match section {
-        2 => {
-            if let Some(r) = report.filter(|r| r.enabled) {
-                add(c"Controller", r.binding_status.unwrap_or("Unknown").into(), false);
-                add(c"Active assist", assist_name(r.active_owner).into(), false);
-                let d = r.training;
-                if let Some(event) = d.conflict {
-                    add(c"Last conflict", format!("Poll {}", event.input_tick), false);
-                    add(c"Selected", assist_name(event.owner).into(), false);
-                    add_blocks(&mut add, event.blocked, event.grab_blocked);
-                    add(c"Lost priority", assist_names(event.priority_lost()), false);
-                    if let Some(reason) = event.rejection {
-                        add(c"Reason", format!("{reason:?}"), true);
-                    }
-                } else {
-                    add(c"Last conflict", "None observed".into(), false);
-                }
-                add(c"Turn assist", d.turn.unwrap_or("No request").into(), false);
-                add(c"Last native tilt", d.tilt.unwrap_or("None observed").into(), false);
-                add(c"Kirby trip", d.trip.unwrap_or("No tilt").into(), false);
-                if let Some(contact) = d.trip_contact {
-                    add(c"Slip evidence", contact.into(), false);
-                }
-                if let Some(frame) = d.buffer_frame {
-                    add(c"Smash buffer", format!("Frame {frame}"), false);
-                }
-                add(c"Forward smash", d.smash.unwrap_or("None observed").into(), false);
-            }
-            c"Requests can precede startup"
-        }
         1 => {
-            if let Some(report) = report {
-                let time = report.latency;
-                if let Some(status) = report.binding_status {
+            if let Some(r) = report {
+                if let Some(mode) = r.mode_status {
+                    add(c"Mode", mode.into(), false);
+                }
+                if let Some(status) = r.binding_status.filter(|s| Some(*s) != r.mode_status) {
                     add(c"Custom buttons", status.into(), status.starts_with("Waiting") || status == "New presses blocked");
                 }
-                add(c"Committed owner", assist_name(report.active_owner).into(), false);
-                if let Some(reason) = report.mode_status {
-                    add(c"Mode status", reason.into(), false);
-                }
-                if let Some(age) = report.sample_age_ms {
-                    add(c"Request age", format!("{age} ms"), false);
-                }
-                if let Some(action) = report.pending_action {
+                add(c"Active assist", assist_name(r.active_owner).into(), false);
+                if let Some(action) = r.pending_action {
                     add(c"Awaiting startup", format!("{action:?}"), false);
                 }
-                if let Some(last) = report.last {
-                    let owner = assist_name(last.owner);
-                    add(c"Last proposal", format!("{owner} / {:?}", last.phase), false);
-                    add(c"Tick / target", format!("{} / {}", last.input_tick,
-                        last.target.map_or_else(|| "-".into(), |id| id.to_string())), false);
-                    add(c"Proposed", assist_names(last.proposed), false);
-                    add_blocks(&mut add, last.blocked, last.grab_blocked);
-                    if last.priority_lost() != 0 {
-                        add(c"Lost priority", assist_names(last.priority_lost()), false);
+                if r.enabled {
+                    if let Some(last) = r.last {
+                        add(c"Last request", format!("{} / {:?}", assist_name(last.owner), last.phase), false);
                     }
-                    add(c"Requested", button_names(last.requested, false), false);
-                    if matches!(last.phase, kirby_assist_core::shared::reliability::ActionPhase::Selected
-                        | kirby_assist_core::shared::reliability::ActionPhase::Submitted) {
-                        add(c"Mapped", "Awaiting feedback".into(), false);
+                    if let Some(reason) = r.rejected {
+                        add(c"Last rejection", format!("{reason:?}"), true);
+                    }
+                    if let Some(reason) = r.last_skip {
+                        add(c"Last skip", format!("{reason:?}"), true);
+                    }
+                    let d = r.training;
+                    if let Some(event) = d.conflict {
+                        add(c"Last conflict", assist_names(event.proposed), false);
+                        add(c"Selected", assist_name(event.owner).into(), false);
+                        let rules = event.blocked & !event.grab_blocked;
+                        if rules != 0 { add(c"Blocked by rules", assist_names(rules), true); }
+                        if event.grab_blocked != 0 { add(c"Waiting for grab", assist_names(event.grab_blocked), true); }
+                        if event.priority_lost() != 0 { add(c"Lost priority", assist_names(event.priority_lost()), false); }
                     } else {
-                        add(c"Mapped", button_names(last.observed, true), false);
+                        add(c"Last conflict", "None observed".into(), false);
                     }
-                    add(c"Input masks", format!("{:X} / {:X}", last.requested, last.observed), false);
-                }
-                if let Some(reason) = report.rejected {
-                    add(c"Recent rejection", format!("{reason:?}"), true);
-                }
-                if let Some(reason) = report.last_skip {
-                    add(c"Skipped / last reason", format!("{} / {reason:?}", report.skipped), true);
-                }
-                if let Some((reason, count)) = report.common_rejection {
-                    add(c"Frequent rejection", format!("{reason:?} ({count})"), true);
-                }
-                if report.last_outcome.is_some() {
-                    let [confirmed, rejected, cancelled] = report.outcomes;
-                    add(c"Confirmed / rejected / cancelled", format!("{confirmed} / {rejected} / {cancelled}"), false);
-                    for event in report.recent.iter().flatten() {
-                        add(c"Recent outcome", format!("{} / {} / {:?}", event.input_tick,
-                            assist_name(event.owner), event.phase), false);
+                    for (label, value) in [(c"Turn assist", d.turn), (c"Kirby trip", d.trip), (c"Forward smash", d.smash)] {
+                        if let Some(value) = value { add(label, value.into(), false); }
                     }
-                }
-                add(c"Polls / overwrites", format!("{} / {}", time.samples, report.overwritten), false);
-                if let Some(mean) = time.total_us.checked_div(time.samples) {
-                    add(c"Mean / max (us)", format!("{mean} / {}", time.maximum_us), false);
-                    add(c"Over 250 / 750 us", format!("{} / {}", time.over_250_us, time.over_750_us),
-                        time.over_750_us.saturating_mul(100) > time.samples);
+                } else {
+                    add(c"Decision history", "Tracing off".into(), false);
                 }
             }
-            c"Recent trace / Timing excludes native mapping"
+            c"Enabled assists run only when their conditions are met."
         }
         _ => {
             let reader = if !available { "Unavailable" } else if enabled { "On" } else { "Off" };

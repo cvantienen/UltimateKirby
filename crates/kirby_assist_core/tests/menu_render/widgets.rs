@@ -587,7 +587,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                                 t.finished.iter().find(|r| r.name == "##workspace").unwrap();
                             assert!(
                                 workspace.height >= (12.0_f32 * height / 720.0).max(8.0),
-                                "workspace collapsed"
+                                "workspace collapsed on page {category} at {width}x{height}, scale {scale}, text {text}"
                             );
                             assert!(
                                 workspace.y <= workspace.height + 4.0,

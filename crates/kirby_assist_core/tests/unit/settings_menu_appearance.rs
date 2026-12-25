@@ -134,7 +134,12 @@ fn settings_navigation_adjustment_reset_and_undo_never_start_actions() {
     tap(&mut m, DPAD_DOWN);
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.scale, 105);
-    assert!(m.menu_actions().contains(&"Save settings"));
+    assert!(m.menu_actions().is_empty());
+    tap(&mut m, MENU_L3);
+    assert!(!m.save_settings_requested, "simultaneous stick clicks must not save");
+    m.input(0, &p);
+    m.input(MAPPER_L | MENU_L3, &p);
+    assert!(m.save_settings_requested);
     super::super::select_menu_action(&mut m, &p, "Undo appearance", true);
     assert_eq!((m.appearance.theme, m.appearance.scale), (1, 100));
     assert!(!m.save_requested && m.preview_slot.is_none());

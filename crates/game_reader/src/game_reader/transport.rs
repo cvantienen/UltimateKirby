@@ -24,6 +24,7 @@ const HEADER: usize = 60;
 const LIMIT: usize = 512 * 1024;
 const HELLO: u8 = 1;
 const FRAME: u8 = 2;
+const END: u8 = 3;
 const HEARTBEAT: u8 = 4;
 const SLOTS: usize = 8;
 const POLL: Duration = Duration::from_millis(2);
@@ -101,9 +102,21 @@ pub fn set_enabled(on: bool) {
     }
 }
 
+pub(super) trait Frame: Send + std::any::Any {
+    fn encode(&mut self, out: &mut Vec<u8>) -> bool;
+}
+
+struct Slot {
+    packet: Vec<u8>,
+    boundary: bool,
+    deferred: bool,
+    frame: Option<Box<dyn Frame>>,
+}
+
 struct Queue {
-    free: Vec<Vec<u8>>,
-    ready: VecDeque<Vec<u8>>,
+    free: Vec<Slot>,
+    ready: VecDeque<Slot>,
+    generation: Option<u64>,
     origin: Instant,
 }
 
@@ -111,33 +124,91 @@ impl Queue {
     fn new() -> Self {
         Self {
             free: (0..SLOTS)
-                .map(|_| Vec::with_capacity(HEADER + LIMIT))
+                .map(|_| Slot {
+                    packet: Vec::with_capacity(HEADER + 16),
+                    boundary: false,
+                    deferred: false,
+                    frame: None,
+                })
                 .collect(),
             ready: VecDeque::with_capacity(SLOTS),
+            generation: None,
             origin: Instant::now(),
         }
     }
 
     fn discard_pending(&mut self) {
         self.free.extend(self.ready.drain(..));
+        self.generation = None;
+    }
+
+    fn reserve(&mut self, kind: u8, generation: u64) -> Option<&mut Slot> {
+        // The first accepted frame is the start marker. Evict only ordinary
+        // work, appending the new boundary after every surviving packet.
+        let boundary = kind == END || (kind == FRAME && self.generation != Some(generation));
+        let mut slot = match self.free.pop() {
+            Some(slot) => slot,
+            None if boundary => {
+                let victim = self.ready.iter().position(|s| !s.boundary)?;
+                dropped();
+                self.ready.remove(victim)?
+            }
+            None => return None,
+        };
+        if kind == FRAME {
+            self.generation = Some(generation);
+        }
+        if kind == END && self.generation == Some(generation) {
+            self.generation = None;
+        }
+        slot.boundary = boundary;
+        slot.deferred = false;
+        let packet = &mut slot.packet;
+        packet.clear();
+        packet.resize(HEADER, 0);
+        packet[5] = kind;
+        packet[28..36].copy_from_slice(&generation.to_le_bytes());
+        packet[36..44].copy_from_slice(&(self.origin.elapsed().as_micros() as u64).to_le_bytes());
+        self.ready.push_back(slot);
+        self.ready.back_mut()
     }
 
     fn push(&mut self, kind: u8, generation: u64, payload: &[u8]) -> bool {
         if payload.len() > LIMIT {
             return false;
         }
-        let Some(mut packet) = self.free.pop() else {
+        let Some(slot) = self.reserve(kind, generation) else {
             return false;
         };
-        packet.clear();
-        packet.resize(HEADER, 0);
-        packet[5] = kind;
-        packet[28..36].copy_from_slice(&generation.to_le_bytes());
-        packet[36..44].copy_from_slice(&(self.origin.elapsed().as_micros() as u64).to_le_bytes());
-        packet.extend_from_slice(payload);
-        self.ready.push_back(packet);
+        slot.packet.extend_from_slice(payload);
         true
     }
+}
+
+pub(super) fn defer<T: Frame + Default>(
+    id: u64,
+    generation: u64,
+    copy: impl FnOnce(&mut T),
+) -> bool {
+    let Some(mut q) = QUEUE.get().and_then(|q| q.try_lock().ok()) else {
+        return false;
+    };
+    if id == 0 || session() != id {
+        return false;
+    }
+    let Some(slot) = q.reserve(FRAME, generation) else {
+        return false;
+    };
+    let frame = slot.frame.get_or_insert_with(|| Box::<T>::default());
+    let erased: &mut dyn std::any::Any = frame.as_mut();
+    copy(
+        erased
+            .downcast_mut::<T>()
+            .expect("one recorder type per queue"),
+    );
+    slot.deferred = true;
+    QUEUED.store(q.ready.len(), Relaxed);
+    true
 }
 
 pub fn publish(id: u64, kind: u8, generation: u64, payload: &[u8]) -> bool {
@@ -196,6 +267,8 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
     let origin = Instant::now();
     queue.lock().unwrap().origin = origin;
     SESSION.store(id, Release);
+    let mut encoded = Vec::with_capacity(LIMIT);
+    let mut outgoing = Vec::with_capacity(HEADER + LIMIT);
     let mut seq = 1;
     let mut last = origin;
     let mut frames = 0;
@@ -232,16 +305,27 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
             QUEUED.store(q.ready.len(), Relaxed);
             p
         };
-        let Some(mut packet) = packet else {
+        let Some(mut slot) = packet else {
             thread::sleep(POLL);
             continue;
         };
-        header(&mut packet, id, seq);
-        let result = send(&mut socket, &packet, epoch);
-        let frame = u64::from(packet[5] == FRAME);
-        let size = packet.len() as u64;
-        queue.lock().unwrap().free.push(packet);
-        result?;
+        outgoing.clear();
+        outgoing.extend_from_slice(&slot.packet);
+        if slot.deferred {
+            encoded.clear();
+            if !slot.frame.as_mut().is_some_and(|f| f.encode(&mut encoded)) || encoded.len() > LIMIT
+            {
+                queue.lock().unwrap().free.push(slot);
+                dropped();
+                continue;
+            }
+            outgoing.extend_from_slice(&encoded);
+        }
+        queue.lock().unwrap().free.push(slot);
+        header(&mut outgoing, id, seq);
+        send(&mut socket, &outgoing, epoch)?;
+        let frame = u64::from(outgoing[5] == FRAME);
+        let size = outgoing.len() as u64;
         seq += 1;
         frames += frame;
         bytes += size;
@@ -309,8 +393,31 @@ mod tests {
         assert!(!q.push(2, 42, &[255]));
         for i in 0..SLOTS {
             let packet = q.ready.pop_front().unwrap();
-            assert_eq!(&packet[HEADER..], &[i as u8]);
+            assert_eq!(&packet.packet[HEADER..], &[i as u8]);
         }
+    }
+
+    #[test]
+    fn boundaries_displace_ordinary_frames_without_overtaking_survivors() {
+        let mut q = Queue::new();
+        for i in 0..SLOTS {
+            assert!(q.push(FRAME, 1, &[i as u8]));
+        }
+        assert!(q.push(END, 1, &[8]));
+        assert!(q.push(FRAME, 2, &[9]));
+        assert!(!q.push(FRAME, 2, &[10]));
+        assert!(q.push(END, 2, &[11]));
+        assert_eq!(
+            q.ready.iter().map(|s| s.packet[HEADER]).collect::<Vec<_>>(),
+            [0, 4, 5, 6, 7, 8, 9, 11]
+        );
+        q.discard_pending();
+        for generation in 1..=4 {
+            assert!(q.push(FRAME, generation, &[]));
+            assert!(q.push(END, generation, &[]));
+        }
+        assert!(!q.push(FRAME, 5, &[]));
+        assert!(q.ready.iter().all(|s| s.boundary));
     }
 
     #[test]
@@ -323,7 +430,7 @@ mod tests {
         for _ in 0..SLOTS {
             assert!(queue.push(FRAME, 2, &[3]));
         }
-        assert!(queue.ready.iter().all(|packet| packet[HEADER..] == [3]));
+        assert!(queue.ready.iter().all(|slot| slot.packet[HEADER..] == [3]));
     }
 
     #[test]
@@ -345,11 +452,31 @@ mod tests {
             let id = u64::from_le_bytes(hello[12..20].try_into().unwrap());
             assert_ne!(id, previous);
             let start = Instant::now();
+            #[derive(Default)]
+            struct Probe(Option<thread::ThreadId>);
+            impl Frame for Probe {
+                fn encode(&mut self, out: &mut Vec<u8>) -> bool {
+                    assert_ne!(self.0, Some(thread::current().id()));
+                    out.extend_from_slice(&[3, 4]);
+                    true
+                }
+            }
+            while !defer(id, 42, |probe: &mut Probe| {
+                probe.0 = Some(thread::current().id())
+            }) {
+                assert!(start.elapsed() < Duration::from_secs(2));
+                thread::yield_now();
+            }
             while !publish(id, 3, 42, &[7]) {
                 assert!(start.elapsed() < Duration::from_secs(2));
                 thread::yield_now();
             }
             assert!(!publish(previous, 2, 42, &[1]));
+            let mut frame = [0; HEADER + 2];
+            client.read_exact(&mut frame).unwrap();
+            assert_eq!(frame[5], FRAME);
+            assert_eq!(&frame[HEADER..], &[3, 4]);
+            assert_eq!(u64::from_le_bytes(frame[20..28].try_into().unwrap()), 1);
             let mut end = [0; HEADER + 1];
             client.read_exact(&mut end).unwrap();
             assert_eq!(&end[..12], b"KBTM\x01\x03\0\0\x01\0\0\0");

@@ -200,6 +200,13 @@ const BattleStages = (() => {
         deck(x(a),x(b),y(h),3.5);
       }
     }
+    if (decorative) {
+      // A soft edge vignette separates labels and HUD from bright local artwork.
+      const edges = ctx.createLinearGradient(0,0,800,0);
+      edges.addColorStop(0,"#060f245c"); edges.addColorStop(0.2,"#060f2400");
+      edges.addColorStop(0.8,"#060f2400"); edges.addColorStop(1,"#060f245c");
+      ctx.fillStyle = edges; ctx.fillRect(0,0,800,450);
+    }
     const shade=ctx.createLinearGradient(0,0,0,viewport.height);shade.addColorStop(0,"rgba(0,0,0,0.25)");shade.addColorStop(0.6,"transparent");shade.addColorStop(1,"rgba(0,0,0,0.55)");
     ctx.fillStyle=shade;ctx.fillRect(0,0,800,viewport.height);
   }

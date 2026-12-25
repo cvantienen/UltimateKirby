@@ -28,6 +28,7 @@ def named_events(packets):
             decoded = decode(packet.payload, words)
             event['frame'] = decoded['records'][0]
             event['quality'] = decoded['summary']['quality']
+            event['quality_report'] = decoded['summary']['quality_report']
         elif packet.kind == SCENE:
             event['scene'] = dict(decode_scene(packet.payload), raw_hex=packet.payload.hex())
         elif packet.kind == MENU:

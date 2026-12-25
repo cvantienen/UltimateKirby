@@ -59,22 +59,21 @@ impl MenuSelection {
                 vec!["Back", "Confirm focused item"]
             } else { vec!["Confirm focused item", "Back"] };
         }
-        let telemetry = self.telemetry_page();
-        let appearance = self.appearance_page();
-        let fighter_page = !appearance && !telemetry;
-        let can_edit_fighter = fighter_page && self.editing_allowed();
-        let has_slot = self.row.slot().is_some();
-        if self.diagnostics_page() {
-            actions.extend_from_slice(&Self::TELEMETRY_SECTIONS[1..]);
-        } else if self.tcp_page() && !self.reader_unavailable {
-            actions.push("Controller");
+        if self.diagnostics_page() || self.appearance_page() {
+            return actions;
+        }
+        if self.tcp_page() {
+            if self.connected_players != 0 { actions.push("Controller"); }
             actions.push("Toggle Live Editor");
-            actions.push("Toggle Native Reader");
-            if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
-        }
-        if appearance || self.tcp_page() {
+            if !self.reader_unavailable {
+                actions.push("Toggle Native Reader");
+                if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
+            }
             actions.push("Save settings");
+            return actions;
         }
+        let can_edit_fighter = self.editing_allowed();
+        let has_slot = self.row.slot().is_some();
         if self.tuning_page {
             actions.push("Save fighter settings");
             if self.tuning_row < crate::config::fighter::COUNT { actions.push("Restore selected setting"); }
@@ -98,11 +97,7 @@ impl MenuSelection {
             if self.selected_tuning_section().is_some() { actions.push("Restore section"); }
             actions.push("Restore saved settings");
         }
-        if appearance {
-            actions.push("Restore defaults");
-            if self.previous_appearance.is_some() { actions.push("Undo appearance"); }
-        }
-        if has_slot && fighter_page && !self.tuning_page {
+        if has_slot && !self.tuning_page {
             actions.extend(["Assignments", "Sequence details"]);
             if self.editing_allowed() && !self.assist_rule_page() {
                 actions.extend(["Duplicate sequence", "Set as default"]);
@@ -112,12 +107,12 @@ impl MenuSelection {
         if can_edit_fighter && self.has_edits() {
             actions.push("Save all fighter edits");
         }
-        actions.push("Dismiss");
         actions
     }
 
     pub(in crate::settings_menu) fn action_label(&self, action: &'static str) -> &'static str {
         match action {
+            "Controller" => "Switch controller...",
             "Modified settings" => "Modified settings...",
             "Sequence details" => "Sequence details...",
             "Change fighter" => "Change fighter...",
@@ -148,7 +143,6 @@ impl MenuSelection {
             "Steps" if self.editor.as_ref().is_some_and(|e| e.step_list_focused()) => "Edit step fields",
             "Steps" => "Browse steps",
             "Save name" => "Apply name to draft",
-            "Dismiss" => "Back",
             "Confirm focused item" if self.mode_rule_list => "Open highlighted rule",
             "Confirm focused item" if self.editable_steps().is_none() => "Switch to custom sequence",
             "Confirm focused item" if self.editor_tool_title().is_none() => "Open picker",
@@ -165,6 +159,25 @@ impl MenuSelection {
             "Back" if self.assist_rule_page() => "Back to rules",
             "Back" => "Back to options",
             other => other,
+        }
+    }
+
+    pub fn sync_reader_controls(&mut self, available: bool, disabled: bool) {
+        if self.reader_disabled != disabled || self.reader_unavailable == available {
+            self.reader_disabled = disabled;
+            self.reader_unavailable = !available;
+            self.close_toolbar();
+            self.content_changed();
+        }
+    }
+
+    pub fn sync_menu_controllers(&mut self, active: u8, connected: u8) {
+        if (active, connected) != (self.active_player, self.connected_players) {
+            self.active_player = active;
+            self.connected_players = connected;
+            // A hotplug can change both the command indices and the player list.
+            self.close_toolbar();
+            self.content_changed();
         }
     }
 
@@ -195,6 +208,7 @@ impl MenuSelection {
                 && self.binding_physical & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R) == 0
             {
                 if self.assistance_switch_visible() {
+                    self.end_playback(None);
                     self.assistance_off = !self.assistance_off;
                     self.cancel_actions();
                     self.changed();
@@ -213,20 +227,21 @@ impl MenuSelection {
             return Some(sample.consume(MAPPER_L));
         }
         if let Some(cursor) = self.menu_action_cursor {
-            let move_cursor = sample.vertical_due(&mut self.hold);
+            let horizontal = matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT);
+            let move_cursor = sample.direction_due(&mut self.hold, horizontal) && horizontal;
             if select {
                 if self.choose_dropdown(cursor) {
                     return Some(sample.consume(MAPPER_L));
                 }
                 let action = self.menu_actions().get(cursor).copied();
                 self.close_toolbar();
-                match action {
-                    Some("Dismiss") | None => (),
-                    Some(name) => self.activate_menu_action(presets, sample, name),
+                if let Some(name) = action {
+                    self.activate_menu_action(presets, sample, name);
                 }
             } else if move_cursor {
-                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), sample.pad == DPAD_DOWN));
-            } else if sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
+                self.menu_action_cursor = Some(cycle(cursor, self.action_count(), sample.pad == DPAD_RIGHT));
+            } else if sample.pad_pressed() && sample.pad == DPAD_DOWN {
+                self.navigation_blocked |= DPAD_DOWN;
                 self.close_toolbar();
             } else {
                 return Some(sample.consume(MAPPER_L));
@@ -236,7 +251,7 @@ impl MenuSelection {
                 self.toggle_tuning_section();
             } else if self.appearance_page() && self.appearance_row >= 12 {
                 self.apply_appearance_action();
-            } else {
+            } else if self.action_count() != 0 {
                 self.menu_action_cursor = Some(0);
             }
             self.hold.reset();
@@ -252,12 +267,6 @@ impl MenuSelection {
             return None;
         }
         if self.telemetry_page() {
-            if self.diagnostics_page() && sample.pad_pressed() && matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT) {
-                let count = Self::TELEMETRY_SECTIONS.len() - 1;
-                self.telemetry_section = 1 + cycle(self.telemetry_section.saturating_sub(1), count, sample.pad == DPAD_RIGHT);
-                self.telemetry_scroll = 0;
-                self.content_changed();
-            }
             let move_cursor = sample.vertical_due(&mut self.hold);
             if move_cursor {
                 let previous = self.telemetry_scroll;
@@ -297,7 +306,7 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
         self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
-        if action == "Save settings" && (self.appearance_page() || self.tcp_page()) {
+        if action == "Save settings" && self.tcp_page() {
             self.save_settings_requested = true;
             return;
         }
@@ -310,27 +319,11 @@ impl MenuSelection {
             if matches!(action, "Toggle Native Reader" | "Toggle TCP telemetry") && !self.menu_hidden {
                 self.reader_toggle_requested = action == "Toggle Native Reader";
                 self.telemetry_toggle_requested = action == "Toggle TCP telemetry";
-                self.telemetry_section = 0;
-                self.telemetry_scroll = 0;
-                return;
-            }
-        } else if self.diagnostics_page() {
-            if let Some(section) = Self::TELEMETRY_SECTIONS[1..].iter().position(|&name| action == name) {
-                self.telemetry_section = section + 1;
                 self.telemetry_scroll = 0;
                 return;
             }
         }
         if self.open_dropdown(action, presets) { return; }
-        if self.appearance_page() {
-            self.appearance_row = match action {
-                "Restore defaults" => 12,
-                "Undo appearance" => 13,
-                _ => return,
-            };
-            self.apply_appearance_action();
-            return;
-        }
         if action == "Restore saved settings" && self.tuning_page {
             self.tuning = self.saved_tuning;
             self.tuning_row = self.tuning_visible_index(self.tuning_row);
@@ -478,11 +471,18 @@ mod test_helpers;
 
 #[cfg(test)]
 #[test]
-fn every_page_has_inline_actions_without_a_page_picker() {
+fn top_level_commands_are_unique_and_do_not_repeat_navigation() {
     let mut menu = MenuSelection::default();
     for page in MenuSelection::PAGE_ORDER {
         menu.set_training_category(page);
-        assert!(menu.menu_actions().ends_with(&["Dismiss"]));
-        assert!(!menu.menu_actions().contains(&"Pages"));
+        let rows: Vec<_> = menu.visible_rows().chain(std::iter::once(menu.row)).collect();
+        for row in rows {
+            menu.row = row;
+            let labels = menu.command_labels();
+            for (i, label) in labels.iter().enumerate() {
+                assert!(!matches!(label.as_str(), "Back" | "Pages" | "Dismiss"));
+                assert!(!labels[..i].contains(label), "page {page}: {label}");
+            }
+        }
     }
 }

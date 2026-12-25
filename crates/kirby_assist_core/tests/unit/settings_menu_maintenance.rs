@@ -308,10 +308,11 @@ fn all_fighter_pages_survive_match_reset_navigation_and_compact_presentation() {
                 assert!(panel.focus.is_none_or(|focus| focus < panel.body.len()));
             }
             navigate(&mut menu, MENU_STICK_CLICK);
-            let actions = menu.menu_actions();
-            assert!(!actions.is_empty());
-            navigate(&mut menu, DPAD_UP);
-            navigate(&mut menu, MENU_STICK_CLICK);
+            if menu.menu_actions().is_empty() {
+                assert!(menu.menu_action_cursor.is_none());
+            } else {
+                navigate(&mut menu, DPAD_DOWN);
+            }
             menu.input_with_permissions(MAPPER_L, presets, true, false);
             assert!(menu.menu_action_cursor.is_none());
             assert_eq!(menu.choices, original_choices);

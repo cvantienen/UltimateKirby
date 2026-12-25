@@ -199,12 +199,19 @@ impl Details<'_> {
 mod encoding;
 use encoding::*;
 
-/// Preflight all sizes and provenance before mutating the reusable allocation.
+#[cfg(test)]
 pub(crate) fn encode(
     out: &mut Vec<u8>, sample: &MatchSample, tick: u32, from_mapper: bool,
-    objects: &[ObjectSample], mut batch: Details<'_>,
+    objects: &[ObjectSample], batch: Details<'_>,
 ) -> Result<(), RecordingError> {
-    let now = Instant::now();
+    encode_at(out, sample, tick, from_mapper, objects, batch, Instant::now(), &[])
+}
+
+/// Validate against the callback time, never the worker's dequeue time.
+pub(crate) fn encode_at(
+    out: &mut Vec<u8>, sample: &MatchSample, tick: u32, from_mapper: bool,
+    objects: &[ObjectSample], mut batch: Details<'_>, now: Instant, extra: &[u8],
+) -> Result<(), RecordingError> {
     if !now.checked_duration_since(sample.captured).is_some_and(|age| age <= FRESHNESS) {
         return Err(RecordingError::StaleSample);
     }
@@ -228,7 +235,7 @@ pub(crate) fn encode(
         *mask = bits;
         base += bytes;
     }
-    let fixed = HEADER_LEN + base + 4 + COVERAGE_LEN
+    let fixed = HEADER_LEN + base + 4 + COVERAGE_LEN + extra.len()
         + batch.controllers.iter().map(controller_len).sum::<usize>()
         + batch.queries.iter().map(|q| wire::COMPACT_QUERY.encoded_len()
             + std::mem::size_of_val(query_args(q))).sum::<usize>();
@@ -295,6 +302,7 @@ pub(crate) fn encode(
     }
     write_le!(out, ((length - HEADER_LEN - base - 4) as u32));
     write_details(out, origin, batch);
+    out.extend_from_slice(extra);
     debug_assert_eq!(out.len(), length);
     Ok(())
 }

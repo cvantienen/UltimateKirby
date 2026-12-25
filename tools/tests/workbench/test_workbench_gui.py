@@ -121,7 +121,7 @@ class GuiTests(unittest.TestCase):
                 self.assertEqual(request('GET', '/ui/operations.js')[0], 200)
                 self.assertEqual(request('GET', '/ui/sequences.js')[0], 200)
                 self.assertEqual(request('GET', '/battle/')[0], 200)
-                for module in ('assets', 'animation', 'fighters', 'stages', 'objects', 'effects'):
+                for module in ('assets', 'animation', 'fighters', 'stages', 'objects', 'effects', 'dashboard'):
                     self.assertEqual(request('GET', f'/ui/battle_{module}.js')[0], 200)
                 code, manifest, headers = request('GET', '/ui/battle_assets/manifest.json')
                 self.assertEqual(code, 200)
@@ -131,6 +131,13 @@ class GuiTests(unittest.TestCase):
                 self.assertTrue(any(entry['path'] == 'fighters/kirby.json' for entry in json.loads(manifest)['fighters']))
                 for invalid in ('../battle.js', 'fighters/missing.json', 'fighters/kirby.js', 'fighters/sub/kirby.json'):
                     self.assertEqual(request('GET', '/ui/battle_assets/' + invalid)[0], 404)
+                self.assertEqual(request('GET', '/ui/theme.css')[0], 200)
+                self.assertEqual(request('GET', '/ui/vendor/htmx.js')[0], 200)
+                self.assertEqual(request('GET', '/api/timeline')[0], 403)
+                code, timeline, headers = request('GET', '/api/timeline', token=token)
+                self.assertEqual(code, 200)
+                self.assertIn('text/html', headers['Content-Type'])
+                self.assertIn('No recorded operations', timeline)
                 self.assertEqual(request('GET', '/api/state')[0], 403)
                 self.assertEqual(request('GET', '/api/state', token=token, origin='https://example.com')[0], 403)
                 state = json.loads(request('GET', '/api/state', token=token)[1])
@@ -173,6 +180,22 @@ class GuiTests(unittest.TestCase):
         for name in ('upload_switch.py', 'sync_sequences.py', '../other.py'):
             with self.assertRaises(ValueError):
                 self.gui.perform({'action': 'helper', 'helper': name})
+
+    def test_timeline_filters_newest_first_and_escapes_journal_values(self):
+        self.gui.rows = [
+            dict(id='a', action='build', status='success', time='2026-01-01', details={}),
+            dict(id='b"', action='upload', status='failed', time='2026-01-02',
+                 details={'target': '<img src=x>', 'version': '1.2.3'}),
+        ]
+        rows = self.gui.recent_history()
+        timeline = gui.render_timeline(rows, '')
+        self.assertLess(timeline.index('upload'), timeline.index('build'))
+        self.assertNotIn('<img', timeline)
+        self.assertIn('data-log-id="b&quot;"', timeline)
+        filtered = gui.render_timeline(rows, ' IMG ')
+        self.assertIn('&lt;img src=x&gt;', filtered)
+        self.assertNotIn('build', filtered)
+        self.assertIn('No matching runs', gui.render_timeline(rows, 'unknown'))
 
     def test_diagnostic_history_survives_compaction_and_missing_target(self):
         record = {'id': 'diagnostic', 'action': 'upload', 'status': 'success',

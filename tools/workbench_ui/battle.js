@@ -7,6 +7,8 @@ const colors = [
   "#ffd18a",
   "#c6a5ff",
   "#7ad9da",
+  "#ffae82",
+  "#e3ed88",
 ];
 let identity = "",
   summary = null,
@@ -369,6 +371,7 @@ function overview() {
 function renderEvents(result) {
   eventTotal = result.event_total;
   eventStart = result.event_start;
+  dashboard.markers(result.events);
   $("events").replaceChildren();
   focusedEvent = null;
   eventButtons = result.events.map((event) => {
@@ -420,9 +423,18 @@ function revealEvent(button) {
   if (row.top < outer.top) list.scrollTop -= outer.top - row.top;
   else if (row.bottom > outer.bottom) list.scrollTop += row.bottom - outer.bottom;
 }
+let arenaWidth = 800;
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0 && arenaWidth !== entry.contentRect.width) {
+      arenaWidth = entry.contentRect.width;
+      repaintArena();
+    }
+  }).observe($("arena"));
+}
 function clearArena() {
   const canvas = $("arena");
-  const ratio = Math.min(3, window.devicePixelRatio || 1);
+  const ratio = Math.min(3, Math.max(1, arenaWidth / 800 * (window.devicePixelRatio || 1)));
   const width = Math.round(800 * ratio), height = Math.round(BattleCanvas.viewport.height * ratio);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width; canvas.height = height;
@@ -538,23 +550,45 @@ function drawScene(ctx, row) {
   ctx.save();
   ctx.textAlign = "center";
   if (row.noFrame) {
-    ctx.fillStyle = "#19283e";
-    ctx.fillRect(60, 64, 680, 320);
-    ctx.fillStyle = "#91c6ff";
-    ctx.font = "bold 14px system-ui";
-    ctx.fillText("OBSERVED SCENE", 400, 100);
-    ctx.fillStyle = "#eff6ff";
-    ctx.font = "bold 28px system-ui";
     const {phase, context} = observedScene(scene, row, row.end_generation);
-    const heading = row.end_generation != null ? "Match ended" : phase === "Playing" ? "Waiting for battle frame" : phase === "Unknown" ? "" : phase;
-    ctx.fillText([context, heading].filter(Boolean).join(" · ") || "Scene telemetry", 400, 146);
-    ctx.font = "16px system-ui";
-    ctx.fillText(`Training: ${displayValue(scene?.training)}   ·   Initialized: ${displayValue(scene?.initialized)}`, 400, 182);
-    ctx.fillText(`Mode code: ${scene?.mode ?? "—"}   ·   Melee: ${scene?.melee ?? "—"}`, 400, 210);
-    if (scene?.buttons != null) ctx.fillText(`Selected controller · 0x${scene.buttons.toString(16)}`, 400, 246);
+    const results = phase === "Results" || phase === "Match ended" || (!scene && row.end_generation != null);
+    const accent = results ? "#ffd78a" : "#79e2da";
+    const sky = ctx.createLinearGradient(0, 0, 800, 450);
+    sky.addColorStop(0, "#0a1426"); sky.addColorStop(0.6, results ? "#403147" : "#183c51"); sky.addColorStop(1, "#101728");
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, 800, 450);
+    ctx.fillStyle = "#091324cf"; ctx.fillRect(64, 52, 672, 344);
+    ctx.fillStyle = accent; ctx.fillRect(64, 52, 672, 3);
+    ctx.font = "bold 13px system-ui";
+    ctx.fillText(context?.toUpperCase() || "OBSERVED SCENE", 400, 94);
+    ctx.fillStyle = "#eff6ff"; ctx.font = "bold 31px system-ui";
+    const heading = results && phase !== "Results" ? "Match ended" : phase === "Playing" ? "Waiting for battle frame" : phase === "Unknown" ? "Waiting for scene data" : phase;
+    ctx.fillText(heading, 400, 137, 630);
+    const entries = Array.from({length:8}, (_, i) => i).filter(i => row.winner & (1 << i));
+    ctx.fillStyle = accent; ctx.font = "bold 17px system-ui";
+    ctx.fillText(results ? (entries.length ? `Top-ranked entries (0-based) · ${entries.join(", ")}` : "No ranking reported") :
+      `Training: ${displayValue(scene?.training)}   ·   Initialized: ${displayValue(scene?.initialized)}`, 400, 176);
+    ctx.fillStyle = "#b9cbe1"; ctx.font = "15px system-ui";
+    ctx.fillText(`Mode code: ${scene?.mode ?? "—"}   ·   Melee: ${scene?.melee ?? "—"}`, 400, 207);
+    if (scene?.buttons != null) {
+      // SCENE carries menu_mapper_buttons, not the raw HID bit order.
+      const keys = ["↑","→","↓","←","X","A","B","Y","L","R","ZL","ZR",null,null,null,null,"L3","R3","+","−"];
+      const pressed = keys.filter((key, i) => key && (scene.buttons & (1 << i)));
+      const extra = (scene.buttons & ~0xf0fff) >>> 0;
+      if (extra) pressed.push(`0x${extra.toString(16)}`);
+      ctx.fillText(`Selected controller · ${pressed.join("  ") || "Neutral"}`, 400, 244, 620);
+    }
+    ctx.fillStyle = "#8aa2bf"; ctx.font = "13px system-ui";
+    ctx.fillText(`Session time ${seconds(row.time_us)} · No current fighter positions`, 400, 370);
   }
   if (layerEnabled("show-overlay") && menu?.visible) {
-    const top = row.noFrame ? 276 : 34;
+    const top = row.noFrame ? 276 : 8;
+    if (!row.noFrame) {
+      ctx.fillStyle = "#071323e8"; ctx.fillRect(454, top, 338, 23);
+      ctx.fillStyle = "#95e5db"; ctx.font = "bold 12px system-ui";
+      ctx.fillText(`Assist · ${menu.page ?? "Unknown page"} · Profile ${menu.fighter_kind ?? "—"}`, 623, top + 16, 326);
+      ctx.restore();
+      return;
+    }
     ctx.fillStyle = "#0b1528ed";
     ctx.fillRect(150, top, 500, 64);
     ctx.fillStyle = "#95e5db";
@@ -567,6 +601,16 @@ function drawScene(ctx, row) {
   ctx.restore();
 }
 let cameraState = null;
+function cameraContinuous(previous, row) {
+  if (previous === row || continuousSamples(previous, row)) return true;
+  // A display refresh may span several recorded ticks. Check every intervening edge.
+  if (previous.index >= row.index || records[previous.index - pageStart] !== previous ||
+      records[row.index - pageStart] !== row) return false;
+  for (let i = previous.index - pageStart; i < row.index - pageStart; i++) {
+    if (!continuousSamples(records[i], records[i+1])) return false;
+  }
+  return true;
+}
 function renderArena(row, time = row.time_us, next = null) {
   visualTime = time; visualNext = next;
   const ctx = clearArena();
@@ -584,13 +628,21 @@ function renderArena(row, time = row.time_us, next = null) {
   const smooth = (playing || tcp?.live) && layerEnabled("smooth-playback") &&
     !layerEnabled("show-geometry") && !layerEnabled("show-joints") && continuousSamples(row, next);
   const amount = smooth ? Math.max(0, Math.min(1, (time - row.time_us) / (next.time_us - row.time_us))) : 0;
-  const sampleOffset = records.findIndex(sample => sample.index === row.index);
+  const sampleOffset = records[row.index - pageStart] === row ? row.index - pageStart : records.indexOf(row);
+  const prior = records[sampleOffset - 1], later = records[sampleOffset + 2];
+  const span = smooth ? next.time_us - row.time_us : 0;
+  const curve = smooth && continuousSamples(prior, row) && continuousSamples(next, later) &&
+    Math.abs(row.time_us - prior.time_us - span) < span * 0.25 &&
+    Math.abs(later.time_us - next.time_us - span) < span * 0.25;
   const positions = new Map();
   const animated = new Map();
   const traces = new Map();
   for (const f of fighters) {
     const following = smooth && next.fighters.find((item) => item.id === f.id);
-    const visual = continuousFighter(f, following) ? BattleCanvas.visualFighter(f, following, amount, time * 60 / 1e6) : f;
+    const previous = curve && prior.fighters.find(item => item.id === f.id);
+    const future = curve && later.fighters.find(item => item.id === f.id);
+    const visual = continuousFighter(f, following) ? BattleCanvas.visualFighter(f, following, amount, time * 60 / 1e6,
+      continuousFighter(previous, f) && previous, continuousFighter(following, future) && future) : f;
     animated.set(f.id, visual);
     positions.set(f.id, {x: visual.x, y: visual.y});
     traces.set(f.id, layerEnabled("show-trails") ? fighterTrail(row, f, sampleOffset) : [f]);
@@ -601,11 +653,11 @@ function renderArena(row, time = row.time_us, next = null) {
     return [...traces.get(f.id), ...(continuousFighter(f, following) ? [following] : [])];
   });
   const stage = BattleCanvas.stageInfo(row.stage);
-  const cameraPoints = bounds.map(f => ({...f, height: BattleCanvas.fighterMetrics(f).height}));
+  const cameraPoints = bounds.map(f => ({x:f.x, y:f.y, height: BattleCanvas.fighterMetrics(f).height}));
   if (!cameraPoints.length) for (const o of objects) cameraPoints.push({x:o.position[0], y:o.position[1]});
   const target = BattleCanvas.camera(cameraPoints, stage);
   const track = (playing || tcp?.live) && layerEnabled("smooth-playback") && cameraState &&
-    (cameraState.row === row || continuousSamples(cameraState.row, row));
+    cameraContinuous(cameraState.row, row);
   const camera = track ? BattleCanvas.follow(cameraState.camera, target, time-cameraState.time) : target;
   cameraState = {camera, row, time};
   const {x, y, scale: worldScale} = camera;
@@ -621,23 +673,55 @@ function renderArena(row, time = row.time_us, next = null) {
       }
     }
   }
-  if ($("show-surfaces").checked) paint("line", {x1: 30, y1: y(0), x2: 770, y2: y(0), stroke: "#67758c", "stroke-dasharray": "5 5"});
+  if (surfaces.length && stage.form === "unknown") {
+    paint("line", {x1:30, y1:y(0), x2:770, y2:y(0), stroke:"#67758c", "stroke-dasharray":"5 5"});
+    paint("text", {x:34, y:y(0)-5, fill:"#c1ccdc", "font-size":10}, "Y = 0");
+  }
   paint("text", {x: 36, y: 24, fill: "#d5deec", "font-size": 12},
     `${stage.name} · ${stage.form}`);
   paint("text", {x: 36, y: 438, fill: "#c1ccdc", "font-size": 11},
     "Illustrative replay · shapes show sampled positions, not confirmed hits");
   for (const s of surfaces) {
-    paint("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: "#9be0b2"});
+    const tint = s.side === "down" ? "#9be0b2" : s.side === "up" ? "#ffd18a" : "#9bcaff";
+    paint("circle", {cx: x(s.position[0]), cy: y(s.position[1]), r: 4, fill: tint});
     if (Array.isArray(s.normal) && finite(s.normal[0]) && finite(s.normal[1]))
       paint("line", {x1: x(s.position[0]), y1: y(s.position[1]),
-        x2: x(s.position[0] + s.normal[0] * 10), y2: y(s.position[1] + s.normal[1] * 10), stroke: "#9be0b2"});
+        x2: x(s.position[0] + s.normal[0] * 10), y2: y(s.position[1] + s.normal[1] * 10), stroke: tint});
   }
   for (const o of objects) {
     const following = smooth && (next.objects || []).find(item => item.id === o.id);
     const visual = following ? BattleObjects.interpolate(o,following,amount) : o;
+    if (layerEnabled("show-trails")) {
+      let end = visual;
+      for (let i = sampleOffset; i > 0 && sampleOffset - i < 6; i--) {
+        if (!continuousSamples(records[i-1], records[i])) break;
+        const older = records[i-1].objects?.find(item => item.id === o.id);
+        const observed = records[i].objects?.find(item => item.id === o.id);
+        if (!BattleObjects.continuous(older, observed)) break;
+        const fade = 1 - (sampleOffset - i) / 6;
+        paint("line", {x1:x(older.position[0]), y1:y(older.position[1]), x2:x(end.position[0]), y2:y(end.position[1]),
+          stroke:o.id >>> 28 === 4 ? "#a5d7ff" : "#ffd18a", "stroke-width":3*fade, opacity:0.65*fade,
+          "data-cue":"object-trail"});
+        end = older;
+      }
+    }
     BattleObjects.draw(ctx,visual,x,y,$("show-labels").checked,paint);
   }
 
+  if (layerEnabled("show-effects")) {
+    const drawn = new Set();
+    for (const f of fighters) for (const id of f.battle?.capture_targets ?? []) {
+      const target = positions.get(id);
+      if (!target || id === f.id) continue;
+      const pair = `${Math.min(id,f.id)}:${Math.max(id,f.id)}`;
+      if (drawn.has(pair)) continue;
+      drawn.add(pair);
+      const source = positions.get(f.id);
+      paint("line", {x1:x(source.x), y1:y(source.y), x2:x(target.x), y2:y(target.y), stroke:"#e7acff",
+        "stroke-width":2, "stroke-dasharray":"4 4", "data-cue":"capture-link"});
+    }
+  }
+  const labels = [];
   for (const f of fighters) {
     const color = colors[Number.isInteger(f.slot) && f.slot >= 0 ? f.slot % colors.length : 0];
     const position = positions.get(f.id), px = x(position.x), py = y(position.y);
@@ -645,11 +729,11 @@ function renderArena(row, time = row.time_us, next = null) {
     const centerY = py - height * 0.5;
     const trace = traces.get(f.id);
     if (trace.length > 1)
-      paint("polyline", {points: trace.map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
+      paint("polyline", {points: [...trace, position].map((point) => `${x(point.x)},${y(point.y)}`).join(" "),
         fill: "none", stroke: color, "stroke-width": 3, opacity: 0.4, "stroke-linecap": "round",
         "data-cue": "observed-trail"});
     if (layerEnabled("show-effects")) {
-      BattleEffects.draw({f,px,py,height,centerY,color,row,time,records,
+      BattleEffects.draw({f:animated.get(f.id),px,py,height,centerY,color,row,time,records,
         sampleOffset,paint,continuousSamples,continuousFighter});
     }
     if ($("show-portraits").checked) {
@@ -661,14 +745,23 @@ function renderArena(row, time = row.time_us, next = null) {
       ctx.restore();
     } else paint("circle", {cx: px, cy: py, r: 12, fill: color});
     if ($("show-labels").checked) {
-      const labelX = Math.max(6, Math.min(654, px-68));
-      const labelY = Math.max(42, Math.min(365, py-height-14));
-      paint("rect", {x:labelX, y:labelY-14, width:140, height:20, fill:"#071323", opacity:0.82});
-      paint("text", {x:labelX+5, y:labelY, fill:color, "font-size":12, "font-weight":700, maxWidth:130},
-        `#${f.id} · ${f.status_name ?? "—"} · f${scalarText(f.frame, 1)}`);
+      const left = Math.max(6, Math.min(654, px-70));
+      const target = Math.max(48, Math.min(369, py-height-14));
+      let baseline = target;
+      for (let i = 1; labels.some(l => Math.abs(l.left-left) < 144 && Math.abs(l.baseline-baseline) < 22) && i <= 32; i++) {
+        baseline = Math.max(48, Math.min(369, target + (i % 2 ? -1 : 1) * Math.ceil(i/2) * 23));
+      }
+      labels.push({left, baseline, target, color, f});
     }
     if (finite(f.facing) && f.facing !== 0)
       paint("line", {x1: px, y1: py, x2: px + Math.sign(f.facing) * 20, y2: py, stroke: color, "stroke-width": 3});
+  }
+  for (const {left, baseline, target, color, f} of labels) {
+    if (baseline !== target) paint("line", {x1:left+70,y1:baseline,x2:left+70,y2:target,stroke:color,opacity:0.55});
+    paint("rect", {x:left, y:baseline-14, width:140, height:20, fill:"#071323", opacity:0.88});
+    paint("rect", {x:left, y:baseline-14, width:3, height:20, fill:color});
+    paint("text", {x:left+7, y:baseline, fill:color, "font-size":12, "font-weight":700, maxWidth:128},
+      `#${f.id} · ${f.status_name ?? "—"} · f${scalarText(f.frame, 1)}`);
   }
   if (layerEnabled("show-geometry") || layerEnabled("show-joints")) renderRecordedGeometry(row, x, y);
   if ($("show-labels").checked && $("show-fighters").checked) {
@@ -683,10 +776,16 @@ function renderArena(row, time = row.time_us, next = null) {
       paint("rect", {x:hx,y:top,width:width-4,height:36,fill:"#081221",opacity:0.9});
       const portrait = f && width >= 110 && $("show-portraits").checked && cachedImage(portraitAssets.get(f.kind));
       if (portrait) ctx.drawImage(portrait,hx,top,32,35);
-      const inset = width >= 110 ? 36 : 4;
+      paint("rect", {x:hx,y:top,width:width-4,height:2,fill:color});
+      const inset = portrait ? 36 : 5;
+      if (combat(f) && finite(f.shield?.[0]) && finite(f.shield?.[1]) && f.shield[1] > 0) {
+        const health = Math.max(0, Math.min(1, f.shield[0] / f.shield[1]));
+        paint("rect", {x:hx+inset,y:top+33,width:(width-inset-6)*health,height:2,fill:color,opacity:0.8});
+      }
       const label = {x:hx+inset, maxWidth:width-inset-6, "font-weight":700};
       paint("text", {...label,y:top+13,fill:color,"font-size":11}, f ? `${f.name} #${f.id}` : `Slot ${slot} · —`);
-      paint("text", {...label,y:top+30,fill:"#fff1dd","font-size":15},
+      const heat = !combat(f) || !finite(f.damage) ? 0 : Math.min(1, Math.max(0, f.damage / 150));
+      paint("text", {...label,y:top+30,fill:`rgb(255,${Math.round(241-145*heat)},${Math.round(221-135*heat)})`,"font-size":15},
         `${combat(f) && finite(f.damage) ? f.damage.toFixed(1)+"%" : "—"} · ${f?.stocks ?? "—"}`);
     });
   }
@@ -736,6 +835,7 @@ function renderControllerChannel(parent, label, input) {
   node("p", input
     ? `${label}: buttons ${displayValue(input.buttons)} · sticks ${displayValue(input.sticks)} · triggers ${input.triggers_available === false ? "unavailable" : displayValue(input.triggers)}`
     : `${label}: not recorded in this sample`, parent);
+  if (input) channelPad(parent, label, input);
 }
 function renderControllers(row) {
   const parent = $("controller");
@@ -743,10 +843,10 @@ function renderControllers(row) {
   for (const controller of row.controllers || []) {
     const card = node("div", "", parent);
     node("strong", `Controller ${displayValue(controller.index)} · ${readProvenance(controller)} · verified-current ${controller.verified_current ?? "unavailable"}`, card);
-    renderControllerChannel(card, "Physical", controller.physical);
-    renderControllerChannel(card, "Mapped", controller.mapped);
     if (controller.provenance !== "local_mapper_packet" && controller.mapped_time_us != null)
       node("p", `Post-map timestamp ${displayValue(controller.mapped_time_us)} µs`, card);
+    renderControllerChannel(card, "Physical", controller.physical);
+    renderControllerChannel(card, "Mapped", controller.mapped);
     node("p", controller.provenance === "local_mapper_packet"
       ? `Local mapper packet · fighter/sample association unknown · physical timestamp ${displayValue(controller.time_us)} µs · post-map timestamp ${displayValue(controller.mapped_time_us)} µs. Latest-slot capture may omit polls; not remote/CPU physical input.`
       : "Verified-current refers to capture provenance, not inferred input timing. Mapped triggers are unavailable, not zero.", card);
@@ -855,11 +955,8 @@ function fieldName(key) {
   const label = key.replace(/_us$/, " (µs)").replaceAll("_", " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
-function renderRaw() {
-  const row = heldRow ?? currentRow;
-  const filter = $("raw-search").value.trim().toLowerCase();
+function sampleLines(row, filter, exact) {
   const lines = [];
-  const exact = $("raw-format").checked;
   function add(key, value) {
     if (exact) {
       const line = `${key}: ${JSON.stringify(value)}`;
@@ -886,9 +983,19 @@ function renderRaw() {
     if (Array.isArray(value) && value.length) value.forEach((item,i) => add(`${key}[${i}]`,item));
     else add(key,value);
   }
+  return lines.join("\n");
+}
+function renderRaw() {
+  const row = heldRow ?? currentRow;
+  const filter = $("raw-search").value.trim().toLowerCase();
+  $("field-state").textContent = [
+    heldRow ? `Frozen · sample ${heldRow.index + 1} · ${seconds(heldRow.time_us)}` : "",
+    filter ? "Filtered" : "",
+  ].filter(Boolean).join(" · ");
+  const exact = $("raw-format").checked;
   const raw = $("raw"), top = raw.scrollTop, left = raw.scrollLeft;
   raw.textContent = exact && !filter && row ? JSON.stringify(row, null, 2) :
-    lines.join("\n") || (row ? "No matching fields" : "No sample");
+    sampleLines(row, filter, exact) || (row ? "No matching fields" : "No sample");
   raw.scrollTop = top;
   raw.scrollLeft = left;
   $("sample-checksum").textContent = row?.captured_state_sha256 ? `Captured-state SHA-256 ${row.captured_state_sha256}` : "";
@@ -901,12 +1008,50 @@ $("hold-raw").onclick = () => {
   $("hold-raw").textContent = heldRow ? "Resume data" : "Freeze data";
   renderRaw();
 };
-$("native-reads").ontoggle = () => {
-  if ($("native-reads").open && currentRow) renderQueries(currentRow);
+$("native-reads").ontoggle = ({currentTarget}) => {
+  if (currentTarget.isConnected && currentTarget.open && currentRow) renderQueries(currentRow);
 };
-$("fighter-details").ontoggle = () => {
-  if ($("fighter-details").open && currentRow) renderFighterDetails(currentRow);
+$("fighter-details").ontoggle = ({currentTarget}) => {
+  if (currentTarget.isConnected && currentTarget.open && currentRow) renderFighterDetails(currentRow);
 };
+function renderSceneStatus(row) {
+  const menu = row.menu;
+  const scene = observedScene(row.scene, row, row.end_generation);
+  $("scene-status").textContent = [
+    `Mode: ${scene.context ?? "—"}`, `Phase: ${scene.phase}`, `Training: ${displayValue(scene.training)}`,
+    `Initialized: ${displayValue(scene.initialized)}`, `Mode code: ${scene.mode ?? "—"}`, `Melee: ${scene.melee ?? "—"}`,
+    ...(menu ? [menu.visible ? `Kirby Assist overlay: visible · ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Kirby Assist overlay hidden"] : []),
+  ].join(" · ");
+}
+let spectating = false, restoreSources = false;
+$("spectator-view").onclick = () => {
+  spectating = !spectating;
+  if (spectating) restoreSources = !$("sources").hidden;
+  if (restoreSources && $("sources").hidden !== spectating) $("sources-toggle").click();
+  document.querySelector(".review-grid").classList.toggle("spectating", spectating);
+  $("spectator-view").setAttribute("aria-pressed", String(spectating));
+  $("spectator-view").textContent = spectating ? "Show dashboard" : "Spectator view";
+  if (!spectating && currentRow) {
+    playerHud(currentRow);
+    renderInspector(currentRow);
+    if (tcp?.pendingEvents) {
+      renderEvents(tcp.pendingEvents);
+      tcp.pendingEvents = null;
+    }
+    if (window.Chart) $("trend-metric").onchange();
+  }
+  repaintArena();
+};
+function renderInspector(row) {
+  if (!heldRow) renderRaw();
+  renderControllers(row);
+  if (row.scene?.buttons != null)
+    node("p", `Selected controller · mapped buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
+  if ($("native-reads").open) renderQueries(row);
+  renderCaptureCoverage(row);
+  renderLosses(row);
+  if ($("fighter-details").open) renderFighterDetails(row);
+}
 function renderSample(row, deferCanvas = playing) {
   currentRow = row || null;
   if (!row) {
@@ -955,18 +1100,13 @@ function renderSample(row, deferCanvas = playing) {
     const cell = stats.children[index].lastElementChild, text = displayValue(value);
     if (cell.textContent !== text) cell.textContent = cell.title = text;
   });
-  $("view-title").textContent = tcp?.live ? "Live" : "Replay";
-  $("view-title").toggleAttribute("data-live", Boolean(tcp?.live));
-  $("seek").value = row.time_us;
+  if (tcp) renderSceneStatus(row);
+  if (!tcp?.live) $("view-title").textContent = "Replay";
+  $("view-title").toggleAttribute("data-live", Boolean(tcp?.live && !tcp.closed));
+  dashboard.update(row, interval);
   $("clock").textContent =
     `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · Interval ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.update ?? "—"}`;
-  if (!heldRow) renderRaw();
-  renderControllers(row);
-  if (row.scene?.buttons != null)
-    node("p", `Last selected controller HID buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
-  if ($("native-reads").open) renderQueries(row);
-  renderCaptureCoverage(row);
-  renderLosses(row);
+  if (!spectating) renderInspector(row);
   for (const item of row.roster ?? []) knownSlots.add(item.slot);
   for (const f of row.fighters) knownSlots.add(f.slot);
   for (const f of row.fighters) {
@@ -994,7 +1134,7 @@ function renderSample(row, deferCanvas = playing) {
     (item) => !row.fighters.some((f) => f.id === item.id),
   );
   $("sample-quality").textContent = [
-    `${(row.objects || []).length} objects`, missing.length ? `Missing IDs: ${missing.map(item => item.id).join(", ")}` : "Roster complete",
+    `${(row.objects || []).length} objects`, missing.length ? `Missing IDs: ${missing.map(item => item.id).join(", ")}` : row.roster?.length ? "Roster complete" : "Roster unavailable",
     Number(gap) > 0 ? "Gap before sample" : "",
   ].filter(Boolean).join(" · ");
   if (row.is_frame === false) $("sample-quality").textContent = row.noFrame
@@ -1010,7 +1150,6 @@ function renderSample(row, deferCanvas = playing) {
   $("jump-time").max = summary.duration_us / 1e6;
   highlightEvent();
   if (!deferCanvas) renderArena(row);
-  if ($("fighter-details").open) renderFighterDetails(row);
 }
 const slotViews = new Map();
 const knownSlots = new Set();
@@ -1052,17 +1191,15 @@ function renderFighterDetails(row) {
     if (view.title.textContent !== heading) view.title.textContent = view.title.title = heading;
     const f = combat(fighter) ? fighter : {};
     const battle = f.battle ?? {};
-    const inputs = fighter ? (row.queries ?? []).filter(q => q.object === id && q.source === "native" && q.provenance === "game_consumed_input") : [];
-    const values = new Map(inputs.map(q => [q.name, q.value]));
-    const buttons = inputs.filter(q => q.name === "effective_button_on" && q.value != null);
+    const {sticks, buttons} = fighter ? gameInputs(row, id) : {sticks:[], buttons:new Map()};
+    const held = [...buttons].filter(([, pressed]) => pressed != null);
     const pair = (x,y) => finite(x) && finite(y) ? `${x.toFixed(2)}, ${y.toFixed(2)}` : null;
-    const stick = key => pair(values.get(key+"_x"), values.get(key+"_y"));
     const fields = [
       ["Action", fighter?.status_name ?? fighter?.status], ["Damage", finite(f.damage) ? f.damage.toFixed(1)+"%" : null],
       ["Stocks", fighter?.stocks], ["Shield", f.shield?.map(v => scalarText(v,1)).join(" / ")],
       ["Position X, Y", pair(f.x,f.y)], ["Velocity X, Y", pair(f.vx,f.vy)],
-      ["Buttons held", buttons.length ? buttons.filter(q => q.value).map(q => q.button_name ?? q.args?.[0] ?? "—").join(", ") || "None observed" : null],
-      ["Main stick", stick("effective_stick")], ["Secondary stick", stick("sub_stick")],
+      ["Buttons held", held.length ? held.filter(([, pressed]) => pressed).map(([name]) => name).join(", ") || "None observed" : null],
+      ["Main stick", pair(sticks[0], sticks[1])], ["Secondary stick", pair(sticks[2], sticks[3])],
       ["Situation", situations[f.situation] ?? f.situation], ["Motion", f.motion], ["Motion frame", finite(f.frame) ? f.frame.toFixed(2) : null],
       ["Playback rate", f.rate], ["Facing", f.facing], ["Hitstop", f.hitstop], ["Reaction", f.reaction],
       ["Shield stun", f.shield_stun], ["Hit status", f.hit_status], ["Previous action", fighter?.previous_status],
@@ -1087,7 +1224,6 @@ function renderFighterDetails(row) {
   ).join(" • ") || "Objects · —";
 }
 let tcp = null;
-let downloadToken = null, downloadName = null;
 const telemetry = data => api("/api/battle/telemetry", data);
 function updateSources() {
   const locked = busy || Boolean(tcp?.recording || tcp?.recordPending);
@@ -1102,12 +1238,11 @@ async function releaseTCP() {
   $("scene-status").textContent = "";
   $("record-light").textContent = "Not recording";
   $("record-light").classList.toggle("active", false);
-  $("record-status").textContent = "Recordings stay in the Workbench state folder under battle-logs.";
+  $("record-status").textContent = "Start recording writes one .kbtm file directly to Downloads.";
   $("event-type").nextElementSibling.hidden = false;
   $("tcp-stop").textContent = "Disconnect";
   $("speed").disabled = false;
   $("speed").dispatchEvent(new Event("choices-state"));
-  $("record-download").disabled = true;
   $("session-coverage").disabled = true;
   $("record-toggle").disabled = true;
   $("record-toggle").textContent = "Start recording";
@@ -1115,7 +1250,7 @@ async function releaseTCP() {
   $("tcp-stop").disabled = true;
   updateSources();
   const result = await telemetry({operation: "disconnect", token: source.token});
-  if (!tcp && source.live) recordingControls(result, source.token);
+  if (!tcp && source.live) recordingControls(result);
 }
 $("session-coverage").onclick = () => action(async () => {
   if (!tcp?.live) return;
@@ -1130,11 +1265,10 @@ $("record-toggle").onclick = () => action(async () => {
   source.recordPending = true;
   source.recordRevision = (source.recordRevision ?? 0) + 1;
   $("record-toggle").disabled = true;
-  $("record-download").disabled = true;
   $("record-light").textContent = source.recording ? "Stopping…" : "Starting…";
   try {
     const result = await telemetry({operation, token: source.token});
-    if (tcp === source) recordingControls(result, source.token);
+    if (tcp === source) recordingControls(result);
   } catch (error) {
     if (tcp === source) {
       source.recordError = error.message;
@@ -1145,7 +1279,7 @@ $("record-toggle").onclick = () => action(async () => {
     source.recordPending = false;
   }
 });
-function recordingControls(data, token) {
+function recordingControls(data) {
   if (tcp?.live) {
     tcp.recording = data.recording;
     tcp.closed = data.status === "Closed" || data.status === "Error";
@@ -1153,28 +1287,16 @@ function recordingControls(data, token) {
   updateSources();
   $("record-toggle").disabled = !tcp?.live || data.status !== "Live";
   $("record-toggle").textContent = data.recording ? "Stop recording" : "Start recording";
-  downloadToken = !data.recording && data.filename ? token : null;
-  downloadName = data.filename;
-  $("record-download").disabled = !downloadToken;
-  const directory = data.record_directory || "battle-logs";
+  const directory = data.record_directory || "~/Downloads";
   const file = data.filename ? `${data.recording ? "Recording" : "Saved"} · ${directory}/${data.filename}` : `Save folder: ${directory}`;
   $("record-light").textContent = data.recording ? `● REC · ${data.record_samples} samples` : "Not recording";
   $("record-light").classList.toggle("active", Boolean(data.recording));
   $("record-status").textContent = [data.record_error || tcp?.recordError || data.error, file, data.skipped_ticks ? `Skipped ticks: ${data.skipped_ticks}` : ""].filter(Boolean).join(" · ");
 }
-$("record-download").onclick = () => action(async () => {
-  if (!downloadToken) return;
-  const response = await fetch("/api/battle/telemetry", {
-    method: "POST", headers: {"X-Workbench-Token": BATTLE_TOKEN, "Content-Type": "application/json"},
-    body: JSON.stringify({operation: "download", token: downloadToken}),
-  });
-  if (!response.ok) throw Error((await response.json()).error);
-  save(await response.blob(), downloadName || "game.kbtm");
-});
 function telemetryRow(sample) {
   const {row, scene, menu, generation, dropped, native_failures, is_frame} = sample;
   return {...(row ?? {noFrame: true, fighters: []}), scene, menu, generation, dropped, native_failures, is_frame,
-    end_generation: sample.end_generation,
+    end_generation: sample.end_generation, winner: sample.winner,
     index: sample.index ?? (sample.samples != null ? sample.samples - 1 : row.index),
     time_us: sample.sample_us ?? sample.elapsed_us};
 }
@@ -1183,23 +1305,34 @@ function bufferLive(data) {
   const latest = incoming.at(-1);
   if (!latest) return;
   const tail = records.at(-1);
-  if (tail?.index + 1 !== incoming[0].index) records = [];
-  records = records.concat(incoming).slice(-20);
   const now = performance.now();
-  const target = latest.time_us - 60000;
-  // Keep the display clock monotonic across polls; never project past the newest packet.
-  const previous = tcp.clock == null || !tail ? target : Math.min(tail.time_us, tcp.clock + (now - tcp.origin) * 1000);
-  tcp.clock = Math.max(records[0].time_us, target, previous);
+  const joined = tail && tcp.clock != null && tail.index + 1 === incoming[0].index &&
+    incoming[0].time_us >= tail.time_us && latest.time_us - tail.time_us < 250000;
+  const previous = joined ? Math.max(tcp.painted ?? 0, liveTime(now)) : null;
+  if (!joined) { tcp.painted = null; cameraState = null; }
+  records = (joined ? records.concat(incoming) : incoming).slice(-24);
+  // Absorb bursty arrivals by slewing the display clock, not jumping on every poll.
+  const interval = joined ? (now - tcp.origin) * 1000 : 0;
+  tcp.delay = joined ? Math.min(140000, Math.max(60000, interval * 1.35, tcp.delay * 0.95)) : 60000;
+  const target = latest.time_us - tcp.delay;
+  const boundary = records.findLastIndex((sample, i) => i > 0 &&
+    (sample.generation !== records[i-1].generation || sample.noFrame !== records[i-1].noFrame ||
+     sample.stage !== records[i-1].stage || sample.time_us - records[i-1].time_us >= 250000));
+  tcp.clock = Math.max(records[Math.max(0, boundary)].time_us,
+    previous == null || target - previous > 160000 ? target : previous);
+  tcp.rate = joined ? Math.max(0.92, Math.min(1.08, 1 + (target - tcp.clock) / 500000)) : 1;
   tcp.origin = now;
-  const boundary = records.findLastIndex((sample, i) => i > 0 && !continuousSamples(records[i-1], sample));
-  if (boundary >= 0) tcp.clock = Math.max(tcp.clock, records[boundary].time_us);
+}
+function liveTime(now) {
+  return Math.min(records.at(-1).time_us, tcp.clock + Math.max(0, now - tcp.origin) * 1000 * tcp.rate);
 }
 function drawLive(now) {
-  const time = Math.min(records.at(-1).time_us, tcp.clock + Math.max(0, now - tcp.origin) * 1000);
-  if (time === tcp.painted) return;
-  tcp.painted = time;
+  const time = liveTime(now);
+  if (tcp.painted != null && time < tcp.painted) return;
   const offset = records.findLastIndex(row => row.time_us <= time);
   const row = records[offset];
+  if (!row || (time === tcp.painted && row === currentRow)) return;
+  tcp.painted = time;
   if (row !== currentRow) renderSample(row, true);
   renderArena(row, time, records[offset+1]);
 }
@@ -1207,14 +1340,20 @@ function showTCP(data, cached = false) {
   const live = tcp.live;
   $("event-type").nextElementSibling.hidden = true;
   if (live) {
-    recordingControls(data, tcp.token);
+    recordingControls(data);
+    $("view-title").textContent = tcp.closed ? `${data.status} · last received` : data.status;
+    if (tcp.closed) $("view-title").removeAttribute("data-live");
+    const first = data.recent?.[0]?.index;
+    const cursor = tcp.samples ?? 0;
+    if (first > cursor) tcp.missed = (tcp.missed ?? 0) + first - cursor;
     $("session-coverage").disabled = data.session == null;
   }
   const label = live ? data.status : "KBTM playback";
   $("tcp-status").textContent = data.error || `${label} · ${data.frames} frames${data.fps == null ? "" : ` · ${data.fps} fps · ${data.bytes} bytes`}`;
   if (live && data.queries_registered)
     $("tcp-status").textContent += ` · ${data.samples} samples · ${data.queries_seen} of ${data.queries_registered} battle query types seen this session`;
-  status(data.error || (live ? $("tcp-status").textContent : label), Boolean(data.error));
+  if (live && tcp.missed) $("tcp-status").textContent += ` · Preview missed ${tcp.missed} samples`;
+  status(live ? $("tcp-status").textContent : data.error || label, Boolean(data.error));
   if (data.session == null) return;
   $("summary").textContent = `Session ${data.session} · Sequence ${data.sequence} · ${seconds(data.elapsed_us)} · Match ${data.generation ?? "—"} · Session drops ${data.session_drops} · Session read failures ${data.session_failures} · Lifetime drops ${data.dropped} · Lifetime read failures ${data.native_failures} · Skipped ticks ${data.skipped_ticks ?? 0}`;
   if (data.gap_events) $("summary").textContent += ` · ${data.gap_events} counter gaps (largest ${data.longest_gap})`;
@@ -1223,17 +1362,11 @@ function showTCP(data, cached = false) {
   $("match-result").textContent = data.end_generation != null
     ? `Match ${data.end_generation} ended · ${entries.length ? "Top-ranked entries (0-based): " + entries.join(", ") : "Winner unavailable"}`
     : "Waiting for match outcome";
-  const menu = data.menu;
-  const observed = live && data.row === undefined && data.generation != null ? currentRow : data.row;
-  const scene = observedScene(data.scene, observed, data.end_generation);
-  $("scene-status").textContent = [
-    `Mode: ${scene.context ?? "—"}`, `Phase: ${scene.phase}`, `Training: ${displayValue(scene.training)}`,
-    `Initialized: ${displayValue(scene.initialized)}`, `Mode code: ${scene.mode ?? "—"}`, `Melee: ${scene.melee ?? "—"}`,
-    ...(menu ? [menu.visible ? `Kirby Assist overlay: visible · ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Kirby Assist overlay hidden"] : []),
-  ].join(" · ");
   if (live && data.events && data.events.at(-1)?.index !== tcp.lastEvent) {
     tcp.lastEvent = data.events.at(-1)?.index;
-    renderEvents({events: data.events, event_start: 0, event_total: data.events.length});
+    const latest = {events:data.events, event_start:0, event_total:data.events.length};
+    if (spectating) tcp.pendingEvents = latest;
+    else renderEvents(latest);
   }
   if ((live && data.samples != null && data.samples === tcp.samples) || (!data.row && !data.samples)) return;
   let row;
@@ -1242,12 +1375,11 @@ function showTCP(data, cached = false) {
     row = records.at(-1);
   } else {
     const frame = live && data.row === undefined && data.frames === tcp.after ? currentRow : data.row;
-    row = telemetryRow({...data, row:frame});
+    row = cached ? records[data.index - pageStart] : telemetryRow({...data, row:frame});
     if (!cached) {
       const {neighbors = [], ...sample} = data;
       tcp.window = [sample, ...neighbors].sort((a,b) => a.index - b.index);
-      records = tcp.window.map(telemetryRow);
-      if (live) records = [row];
+      records = live ? [row] : tcp.window.map(item => item === sample ? row : telemetryRow(item));
     }
   }
   const index = row.index;
@@ -1262,11 +1394,14 @@ function showTCP(data, cached = false) {
   tcp.after = data.frames;
   summary = { count: data.samples ?? data.frames, duration_us: data.duration_us ?? data.elapsed_us };
   pageStart = records[0].index;
-  $("seek").max = summary.duration_us;
   for (const id of ["seek", "play", "jump", "jump-time"]) $(id).disabled = live || summary.count < 2;
   if (live && tcp.clock != null) {
-    tcp.painted = null;
-    drawLive(performance.now());
+    // Paint once per display refresh, except on first frame or scene replacement.
+    if (tcp.painted == null || !currentRow || currentRow.generation !== row.generation || currentRow.noFrame !== row.noFrame ||
+        currentRow.index < pageStart || tcp.closed) {
+      tcp.painted = null;
+      drawLive(tcp.origin);
+    }
   } else {
     renderSample(row, playing);
     if (playing && !cached) renderArena(row);
@@ -1278,6 +1413,7 @@ function showTCP(data, cached = false) {
 async function pollTCP(source) {
   try {
     const revision = source.recordRevision;
+    const started = performance.now();
     const data = await telemetry({operation: "poll", token: source.token, after: source.after, since: source.samples ?? 0});
     if (source !== tcp) return;
     if (source.recordPending || revision !== source.recordRevision) {
@@ -1286,9 +1422,10 @@ async function pollTCP(source) {
     }
     showTCP(data);
     if (!["Closed", "Error"].includes(data.status))
-      source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : 33);
+      source.timer = setTimeout(() => pollTCP(source), document.hidden ? 1000 : Math.max(4, 33 - (performance.now() - started)));
   } catch (error) {
     if (source === tcp) {
+      $("view-title").textContent = "Error · last received";
       releaseTCP().catch(() => {});
       status(error.message, true);
     }
@@ -1297,8 +1434,6 @@ async function pollTCP(source) {
 async function startTCP(file) {
   await openLog("");
   renderArchive("");
-  downloadToken = null;
-  $("record-download").disabled = true;
   $("record-status").textContent = file ? "Local playback" : "Waiting for reader";
   let token;
   try {
@@ -1402,6 +1537,8 @@ async function openLog(id) {
   summary = null;
   globalCounters = [];
   currentRow = null;
+  $("raw-search").value = "";
+  $("field-state").textContent = "";
   if (heldRow) $("hold-raw").click();
   hiddenFighters.clear();
   fighterChoices.clear();
@@ -1426,6 +1563,7 @@ async function openLog(id) {
     $(control).disabled = true;
   selected = 0;
   eventTotal = 0;
+  dashboard.reset();
   $("seek").value = $("seek").max = 0;
   $("sample-stats").textContent = "No sample";
   $("match-result").classList.remove("confirmed");
@@ -1737,6 +1875,7 @@ for (const id of [
   };
 document.addEventListener("keydown", (event) => {
   if (
+    tcp?.live ||
     !summary ||
     !summary.count ||
     busy ||
@@ -1744,6 +1883,7 @@ document.addEventListener("keydown", (event) => {
     event.ctrlKey ||
     event.metaKey ||
     event.target.isContentEditable ||
+    event.target.closest?.("summary, [tabindex=\"0\"]") ||
     /INPUT|SELECT|TEXTAREA|BUTTON/.test(event.target.tagName)
   )
     return;
@@ -1759,6 +1899,31 @@ document.addEventListener("keydown", (event) => {
   event.preventDefault();
   if (!$(id).disabled) $(id).click();
 });
+// Fetch the next KBTM window before reaching its edge. A manual seek supersedes it.
+async function preloadReplay(source) {
+  const last = source.window.at(-1);
+  const request = seekGeneration;
+  source.preloading = true;
+  try {
+    const data = await telemetry({operation:"seek", token:source.token, index:last.index + 1, window:true});
+    if (source !== tcp || request !== seekGeneration || source.window.at(-1) !== last) return;
+    const {neighbors = [], ...head} = data;
+    const extra = [head, ...neighbors].filter(s => s.index > last.index).sort((a,b) => a.index - b.index);
+    if (!extra.length || extra.some((s, i) => s.index !== last.index + 1 + i)) {
+      source.failedWindow = last;
+      return;
+    }
+    const trim = Math.max(0, selected - pageStart - 12);
+    source.window = source.window.slice(trim).concat(extra);
+    records = records.slice(trim).concat(extra.map(telemetryRow));
+    pageStart = records[0].index;
+  } catch {
+    // The normal seek at the boundary reports errors and keeps the last sample visible.
+    if (source === tcp && request === seekGeneration) source.failedWindow = last;
+  } finally {
+    source.preloading = false;
+  }
+}
 function tick(now) {
   if (tcp?.live && tcp.clock != null && records.length) drawLive(now);
   if (playing && !loading && records.length) {
@@ -1784,6 +1949,8 @@ function tick(now) {
         else renderSample(row);
       }
       renderArena(row, time, records[low]);
+      if (tcp && !tcp.preloading && tcp.failedWindow !== tcp.window.at(-1) && tcp.window.at(-1).next_us != null &&
+          tcp.window.at(-1).index - selected <= 7) preloadReplay(tcp);
       if (time >= summary.duration_us) pause();
     }
   }
@@ -1799,7 +1966,10 @@ async function events(offset, around = false) {
       if (tcp.live) return;
       const start = around ? Math.floor(selected / 25) * 25 : offset;
       const result = await telemetry({operation: "events", token: tcp.token, start});
-      if (current === eventGeneration) renderEvents(result);
+      if (current !== eventGeneration) return;
+      if ($("events-follow").checked && Math.floor(selected / 25) * 25 !== start)
+        return events(0, true);
+      renderEvents(result);
       return;
     }
     const params = new URLSearchParams(query(selected, null, "events").split("?")[1]);
@@ -1885,6 +2055,7 @@ $("export-json").onclick = () =>
     save(new Blob(parts, { type: "application/json" }), exportName(log, "json"));
     status("Complete analysis JSON exported.");
   });
+const dashboard = createBattleDashboard();
 renderFighterDetails({fighters:[]});
 loadAssets();
 library().catch((error) => status(error.message, true));

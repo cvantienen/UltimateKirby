@@ -100,7 +100,9 @@ python3 -m venv .venv-docs
 .venv-docs/bin/python -m pip install -r docs/requirements-docs.txt
 ```
 
-Run these local checks after editing. Use Python 3.11+ for Workbench and its tests; a MkDocs environment with an older Python can build the site but cannot run those tools. In a development environment with pytest and Node.js, check upload and destination behavior with `python3 -m pytest -q tools/tests/workbench/test_workbench_gui.py -k 'upload or destination or verify_does_not'`.
+Repeat the install command after changes to `docs/requirements-docs.txt`. Material for MkDocs uses system fonts and local assets. Edit `docs/src/theme.css` for site-wide colors and components. PyMdown provides highlighted code, tabs, icons and collapsible notes. The minify plugin compresses rendered pages at build time. Preview with `.venv-docs/bin/python -m mkdocs serve -f docs/mkdocs.yml`.
+
+Run these local checks after editing. Use Python 3.11+ for Workbench and its tests. In a development environment with pytest and Node.js, check upload and destination behavior with `python3 -m pytest -q tools/tests/workbench/test_workbench_gui.py -k 'upload or destination or verify_does_not'`.
 
 ```sh
 .venv-docs/bin/python -m mkdocs build --strict -f docs/mkdocs.yml

@@ -1,9 +1,23 @@
 //! Shared observation pacing. A global tick is not proof of a battle simulation step.
 use std::time::{Duration, Instant};
 
+pub(super) const GAME_VERSION: &str = "13.0.5";
+
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(not(test))]
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static TEST_COUNTER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn counter() -> Option<u32> {
+    TEST_COUNTER.get()
+}
 
 #[cfg(not(test))]
 pub(crate) fn init_counter() {
@@ -22,6 +36,7 @@ pub(crate) fn init_counter() {
     }
 }
 
+#[cfg(not(test))]
 pub(super) fn counter() -> Option<u32> {
     let addr = COUNTER.load(Ordering::Acquire) as usize;
     // Main executable data stays mapped throughout the plugin lifetime.
@@ -31,7 +46,7 @@ pub(super) fn counter() -> Option<u32> {
 // HDR 13.0.5 offsets::global_frame_counter. Read only the aligned low word.
 const OFFSET: usize = 0x52e8b44;
 pub(crate) fn address(version: &[u8], text: usize) -> Option<usize> {
-    if version != b"13.0.5" || text == 0 || !text.is_multiple_of(4096) { return None; }
+    if version != GAME_VERSION.as_bytes() || text == 0 || !text.is_multiple_of(4096) { return None; }
     text.checked_add(OFFSET)
 }
 

@@ -3,6 +3,8 @@ const path = require('node:path');
 const destination = path.join(__dirname, 'vendor');
 fs.mkdirSync(destination, { recursive: true });
 for (const [source, name] of [
+  ['htmx.org/dist/htmx.min.js', 'htmx.js'],
+  ['htmx.org/LICENSE', 'htmx.LICENSE'],
   ['purecss/build/buttons-min.css', 'buttons.css'],
   ['purecss/build/forms-min.css', 'forms.css'],
   ['purecss/LICENSE', 'purecss.LICENSE'],

@@ -10,13 +10,14 @@ struct Capture {
     accepted: Option<u32>,
     scene: Option<(i32, bool)>,
     phase_missing: bool,
+    ending: Option<std::time::Instant>,
+    winners: Option<u8>,
     update: u64,
     objects: Vec<ObjectSample>,
     #[cfg(not(test))]
     items: Vec<u32>,
     #[cfg(not(test))]
     articles: Vec<super::articles::Article>,
-    bytes: Vec<u8>,
 }
 
 thread_local! {
@@ -30,6 +31,14 @@ pub(crate) fn packet_fence() -> Option<(u64, u64)> {
 }
 
 impl Capture {
+    fn finish(&mut self, force: bool) {
+        if self.update != 0 && !recorder::ended(self.session, self.generation, self.winners) {
+            if !force { return; }
+            transport::dropped();
+        }
+        self.reset();
+    }
+
     fn reset(&mut self) {
         FENCE.set(None);
         Reader::clear();
@@ -39,6 +48,10 @@ impl Capture {
         self.accepted = None;
         self.scene = None;
         self.phase_missing = false;
+        self.ending = None;
+        self.winners = None;
+        #[cfg(not(test))]
+        super::metadata::reset();
         self.update = 0;
     }
 }
@@ -67,28 +80,47 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
             super::screens::observe(session, code, training, mode);
         }
         match phase {
-            Some(BattlePhase::Playing) => capture.phase_missing = false,
+            Some(BattlePhase::Playing) => {
+                if capture.ending.is_some() {
+                    capture.finish(true);
+                }
+                capture.phase_missing = false;
+            }
             Some(phase) => {
-                if capture.generation != 0 {
-                    if capture.update != 0 {
-                        let winners = match phase {
-                            BattlePhase::Results => observations::recording_match_result().map(|r| r.winners),
-                            _ => None,
-                        };
-                        recorder::ended(session, capture.generation, winners);
-                    }
-                    capture.reset();
+                FENCE.set(None);
+                if capture.update == 0 {
+                    if capture.generation != 0 { capture.reset(); }
+                    return;
+                }
+                // Ready-Go often falls before the ranking table becomes readable.
+                // Keep only copied state; retry on callbacks, never sleep in a hook.
+                if capture.winners.is_none() && matches!(phase, BattlePhase::Results) {
+                    capture.winners = observations::recording_match_result().map(|r| r.winners);
+                }
+                let elapsed = capture.ending.get_or_insert_with(std::time::Instant::now).elapsed();
+                if capture.winners.is_some() || elapsed >= std::time::Duration::from_secs(3) {
+                    capture.finish(false);
                 }
                 return;
             }
             None => {
                 FENCE.set(None);
+                if let Some(start) = capture.ending {
+                    if capture.winners.is_some() || start.elapsed() >= std::time::Duration::from_secs(3) {
+                        capture.finish(false);
+                    }
+                    return;
+                }
                 if !capture.phase_missing {
                     capture.phase_missing = true;
                     Reader::clear();
                     super::objects::clear();
                     recorder::clear_packets();
-                    if capture.update != 0 { transport::read_failures(1); }
+                    if capture.update != 0 {
+                        #[cfg(not(test))]
+                        super::metadata::failure(0);
+                        transport::read_failures(1);
+                    }
                 }
                 return;
             }
@@ -112,11 +144,17 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
 }
 
 unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut Reader, tick: u32) -> bool {
-    let Some(frame) = reader.read(None) else { return false };
+    let Some(frame) = reader.read(None) else {
+        #[cfg(not(test))]
+        super::metadata::failure(1);
+        return false;
+    };
     if packet_fence() != Some((capture.generation, capture.session))
         || counter() != Some(tick) || !scene_matches(&frame)
         || frame.stage_id.is_some_and(|id| super::native::stage_id() != id)
     {
+        #[cfg(not(test))]
+        super::metadata::failure(2);
         return false;
     }
     // A loading screen can pass without a single mapper or command callback.
@@ -124,8 +162,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     if let Some(stage) = frame.stage_id {
         let scene = (stage, frame.context.training);
         if capture.scene.is_some_and(|previous| previous != scene) {
-            if capture.update != 0 { recorder::ended(capture.session, capture.generation, None); }
-            capture.reset();
+            capture.finish(true);
             capture.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
             FENCE.set(Some((capture.generation, capture.session)));
         }
@@ -162,6 +199,8 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     }
     if !scene_matches(&sample) || counter() != Some(tick)
         || sample.stage_id.is_some_and(|id| super::native::stage_id() != id) {
+        #[cfg(not(test))]
+        super::metadata::failure(3);
         return false;
     }
     // The scalar cache uses a live fighter as an identity anchor. The anchor
@@ -172,6 +211,8 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             anchored.local = fighter.id;
             anchored
         });
+    #[cfg(not(test))]
+    super::metadata::begin();
     let _recording = super::queries::RecordingCapture::enter();
     let _sample = super::reader::SampleLease::install(anchored);
     super::queries::capture_recording_details(&sample, #[cfg(not(test))] item_ids);
@@ -185,13 +226,17 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     if packet_fence() != Some((capture.generation, capture.session))
         || !scene_matches(&sample) || counter() != Some(tick)
         || sample.stage_id.is_some_and(|id| super::native::stage_id() != id) {
+        #[cfg(not(test))]
+        super::metadata::failure(3);
         return false;
     }
+    #[cfg(not(test))]
+    super::controller_capture::accept(&sample, tick, capture.session);
     // A full queue consumes this tick too: repeated callbacks must not retry it.
     capture.accepted = Some(tick);
     capture.update = sample.update;
     super::queries::finish(|details| {
-        recorder::publish(capture.session, &sample, tick, from_mapper, &capture.objects, details, &mut capture.bytes);
+        recorder::publish(capture.session, &sample, tick, from_mapper, &capture.objects, details);
     });
     true
 }

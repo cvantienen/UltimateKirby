@@ -1,5 +1,7 @@
 """Receive read-only KBTM telemetry over a trusted LAN or inspect a local archive."""
 import argparse
+import gzip
+import zlib
 from contextlib import ExitStack
 from pathlib import Path
 import socket
@@ -31,7 +33,9 @@ def decode_scene(payload):
     context = MODE_CONTEXTS.get(mode) if valid & 1 and initialized == 1 else None
     if phase in (2, 3) and (context in ('Menu hub', 'Quickplay') or (training != 255 and context and (context == 'Training') != bool(training))):
         context = None
-    return dict(phase=PHASES[phase], context=context, training=None if training == 255 else bool(training),
+    category = ('results' if phase == 3 else 'training' if phase == 2 and training == 1 else
+                'playing' if phase == 2 else 'menu' if context and phase in (0, 1) else 'unknown')
+    return dict(phase=PHASES[phase], match_class=category, context=context, training=None if training == 255 else bool(training),
                 initialized=bool(initialized) if valid & 1 and initialized != 255 else None,
                 melee=melee if valid & 1 else None, mode=mode if valid & 1 else None,
                 valid=valid, buttons=buttons if valid & 2 else None)
@@ -146,6 +150,13 @@ def receive(stream, archive=None, *, full=False, extract=None):
     print(f'Closed: frames={frames} bytes={total} dropped={dropped} native_failures={failures}')
 
 
+def open_recording(path, mode):
+    """Keep the envelope bytes intact, including repeated samples and timing."""
+    if path.suffix.lower() == '.gz':
+        return gzip.open(path, mode, compresslevel=1)
+    return path.open(mode)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -163,12 +174,12 @@ def main():
     try:
         with ExitStack() as stack:
             if args.replay:
-                stream = stack.enter_context(args.replay.open('rb'))
+                stream = stack.enter_context(open_recording(args.replay, 'rb'))
             else:
                 require_direct_lan_route(args.host)
                 sock = stack.enter_context(socket.create_connection((args.host, 42420), timeout=10))
                 stream = stack.enter_context(sock.makefile('rb', buffering=65536))
-            archive = stack.enter_context(args.archive.open('xb')) if args.archive else None
+            archive = stack.enter_context(open_recording(args.archive, 'xb')) if args.archive else None
             if args.jsonl:
                 import json
                 from telemetry_fields import named_events
@@ -181,7 +192,7 @@ def main():
                     out.write(frame)
     except KeyboardInterrupt:
         parser.exit(130, 'Stopped.\n')
-    except (OSError, ValueError, RuntimeError, struct.error) as error:
+    except (OSError, EOFError, zlib.error, ValueError, RuntimeError, struct.error) as error:
         parser.exit(1, f'Telemetry: {error}\n')
 
 

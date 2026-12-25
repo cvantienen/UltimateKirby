@@ -1,3 +1,6 @@
 # Isolated documentation tooling; no effect on the Rust/Switch build.
 mkdocs==1.6.1
+mkdocs-material==9.7.1
+mkdocs-minify-plugin==0.8.0
+pymdown-extensions==10.20
 tomli==2.2.1; python_version < "3.11"

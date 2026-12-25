@@ -1,12 +1,18 @@
-"""Audit one Switch battle: a streamed .bin or all legacy battle_*_part-*.bin files."""
+"""Audit a streamed .bin or legacy battle_*_part-*.bin files, optionally gzip-compressed.
+
+--gzip writes a byte-preserving copy of one audited input; gunzip restores its archive ID.
+"""
 import argparse
 from collections import Counter, defaultdict
 import csv
+import gzip
 import json
+import shutil
 from pathlib import Path
 import re
 
-from workbench_battle import decode, MAX_BYTES, read_match, RESERVE_QUERIES, SET_MAGIC
+from workbench_battle import (CRITICAL_COUNTERS, decode, MAX_ARCHIVE_PARTS, MAX_BYTES, MAX_MATCH_BYTES, read_match,
+                              RESERVE_QUERIES, SET_MAGIC)
 
 # Pinned FIGHTER_STATUS_KIND values and the work groups in fields.rs.
 STATUS_WORK = {
@@ -28,20 +34,36 @@ def complete_work(fighter, fields):
             and all(key in fields for key in STATUS_WORK.get(fighter['status'], ())))
 
 
+def compress_archive(source, destination):
+    with source.open('rb') as stream, destination.open('xb') as output:
+        try:
+            with gzip.GzipFile(filename='', mode='wb', fileobj=output, mtime=0, compresslevel=6) as archive:
+                shutil.copyfileobj(stream, archive, 1024 * 1024)
+        except OSError:
+            destination.unlink(missing_ok=True)
+            raise
+
+
+def _open_part(path):
+    return gzip.open(path, 'rb') if path.suffix == '.gz' else path.open('rb')
+
+
 def read_parts(paths):
     paths = list(map(Path, paths))
     if len(paths) == 1:
         path = paths[0]
-        with path.open('rb') as stream:
+        with _open_part(path) as stream:
             if stream.read(8) == SET_MAGIC:
                 for number, raw, data in read_match(stream):
+                    if number > MAX_ARCHIVE_PARTS or stream.tell() > MAX_MATCH_BYTES:
+                        raise ValueError('Streamed match exceeds archive limits')
                     yield f'{path.name}#part-{number:04d}', data
                     del raw, data
                 return
     parts = {}
     for path in paths:
         match = re.search(r'_match-(\d+)_stage-(-?\d+)_part-(\d+)_', path.name)
-        if not match or path.stat().st_size > MAX_BYTES:
+        if not match or (path.suffix != '.gz' and path.stat().st_size > MAX_BYTES):
             raise ValueError(f'Invalid battle part: {path}')
         generation, stage, part = map(int, match.groups())
         if part in parts:
@@ -51,7 +73,8 @@ def read_parts(paths):
         raise ValueError('Expected contiguous parts beginning with part 1')
     for number in sorted(parts):
         path, generation, stage = parts[number]
-        data = decode(path.read_bytes())
+        with _open_part(path) as stream:
+            data = decode(stream.read(MAX_BYTES + 1))
         summary = data['summary']
         if (int(summary['generation']), summary['stage']) != (generation, stage):
             raise ValueError(f'Filename disagrees with header: {path}')
@@ -94,6 +117,9 @@ def audit(parts, controller_indices=(0,), expected_steps=None, timeline=None):
         'unresolved_transitions', 'motion_unit', 'motion_variable', 'motion_loop',
     ), 0))
     reports, transitions, opening = [], [], []
+    critical, optional = Counter(), Counter()
+    stock_losses = []
+    prior_stocks = {}
     first_counter = None
     missing = {i: [] for i in controller_indices}
     update = 0
@@ -145,8 +171,38 @@ def audit(parts, controller_indices=(0,), expected_steps=None, timeline=None):
         for field in ('full_drops', 'omitted_callbacks', 'omitted_queries', 'omitted_controllers',
                       'omitted_unavailable_queries', 'missing_fighters', 'gaps'):
             counts[field] += int(header[field])
+        report = header.get('quality_report', {})
+        for key, value in report.get('critical_failures', {}).items():
+            if key in CRITICAL_COUNTERS:
+                critical[key] = max(critical[key], value)
+            elif key not in ('starts_after_first_update', 'end_not_confirmed'):
+                critical[key] += value
+        optional.update(report.get('optional_failures', {}))
+        for key in ('hit_observations', 'shield_observations', 'contact_conflicts',
+                    'owner_change_observations', 'unresolved_projectile_owners', 'synchronized_input_observations',
+                    'ground_contact_observations', 'recorder_metadata_observations'):
+            counts[key] += header.get('coverage', {}).get(key, 0)
         reports.append(dict(file=name, sha256=header['recording_sha256'], first=int(header['first_update']),
-                            last=int(header['last_update']), bytes=header['byte_length']))
+                            last=int(header['last_update']), bytes=header['byte_length'], quality_report=report,
+                            recorder_metadata=header.get('recorder_metadata')))
+        stock_losses.extend(dict(file=name, **event) for event in data.get('events', ()) if event['type'] == 'stock')
+        # A part boundary has no adjacent sample inside either decoder. Only compare
+        # counts across a clean seam; elapsed clocks restart in each part.
+        first = data['records'][0]
+        clean = not any(critical_key in report.get('critical_failures', {}) for critical_key in
+                        ('loss_details_incomplete', 'omitted_callbacks', 'gaps', 'full_drops')) and not any(
+                            item['severity'] == 'critical' for item in report.get('loss_reasons', ()))
+        if clean and int(first['update']) == update + 1:
+            for fighter in first['fighters']:
+                key = (fighter['id'], fighter.get('slot'), fighter['kind'])
+                before = prior_stocks.get(key)
+                if before is not None and 'stocks' in fighter and int(fighter['stocks']) < int(before):
+                    stock_losses.append(dict(file=name, fighter=fighter['id'], type='stock', index=0,
+                                             before=before, after=fighter['stocks'], from_update=str(update),
+                                             to_update=first['update'], lost=str(int(before) - int(fighter['stocks'])),
+                                             attacker=None))
+        prior_stocks = {(f['id'], f.get('slot'), f['kind']): f['stocks']
+                        for f in data['records'][-1]['fighters'] if clean and 'stocks' in f}
         for row in data['records']:
             number, counter = int(row['update']), row['global_counter']
             if update == 0:
@@ -306,7 +362,17 @@ def audit(parts, controller_indices=(0,), expected_steps=None, timeline=None):
         check = dict(expected=expected_steps, verified=passed, steps=steps)
         if not passed:
             blockers.append('step_test_failed')
+    for key in blockers:
+        bucket = optional if key in ('omitted_queries', 'omitted_unavailable_queries', 'unknown_status_phase',
+                                     'incomplete_stable_work', 'unresolved_transitions') else critical
+        bucket.setdefault(key, counts.get(key, 1))
+    if finish != 'Ended':
+        critical['end_not_confirmed'] = 1
+    stock_losses.sort(key=lambda event: int(event['to_update']))
     return dict(finish=finish, totals=dict(counts), missing_mapper_counters=missing, step_test=check,
+                quality_report=dict(critical_failures=dict(critical), optional_failures=dict(optional),
+                                    status='critical' if critical else 'optional' if optional else 'no_reported_failures'),
+                stock_losses=stock_losses,
                 boundaries=boundaries, continuity_blockers=blockers,
                 longest_motion_window=window, inconclusive_counters=inconclusive, same_counter_advances=split,
                 transitions=transitions, parts=reports)
@@ -318,10 +384,15 @@ if __name__ == '__main__':
     parser.add_argument('--controllers', type=int, nargs='+', default=[0])
     parser.add_argument('--steps', type=int, help='Number of isolated P1 ZL taps in a controlled one-frame test')
     parser.add_argument('--timeline', type=Path, help='Write one evidence row per observed counter to a new CSV')
+    parser.add_argument('--gzip', type=Path, help='Save one input losslessly as a new .gz file')
     args = parser.parse_args()
+    if args.gzip and (len(args.files) != 1 or args.files[0].suffix == '.gz' or args.gzip.suffix != '.gz'):
+        parser.error('--gzip requires one uncompressed input and a .gz output')
     if args.timeline:
         with args.timeline.open('x', newline='', encoding='utf-8') as stream:
             result = audit(read_parts(args.files), args.controllers, args.steps, csv.writer(stream))
     else:
         result = audit(read_parts(args.files), args.controllers, args.steps)
+    if args.gzip:
+        compress_archive(args.files[0], args.gzip)
     print(json.dumps(result, indent=2))

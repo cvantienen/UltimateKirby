@@ -35,8 +35,8 @@ def main():
                 raise RuntimeError('Browser fixture: device connections, builds and file operations are disabled')
             with contextlib.ExitStack() as patches:
                 patches.enter_context(patch.object(workbench, 'PROJECT_ROOT', project))
-                patches.enter_context(patch.object(gui, 'version', return_value='0.0.0'))
-                patches.enter_context(patch.object(gui, 'DEFAULT_FILE', project / 'sequences.txt'))
+                patches.enter_context(patch.object(workbench, 'version', return_value='0.0.0'))
+                patches.enter_context(patch.object(workbench, 'DEFAULT_FILE', project / 'sequences.txt'))
                 patches.enter_context(patch.object(gui.sources, 'SOURCE', project / 'sequences.txt'))
                 patches.enter_context(patch.object(gui.Controller, 'start', side_effect=forbidden))
                 patches.enter_context(patch.object(gui, 'ThreadingHTTPServer', side_effect=server))

@@ -259,14 +259,16 @@ fn watching_without_a_local_battle_never_reserves_menu_buttons() {
     STATE.lock().unwrap().presentation.menu_battle_active = false;
     let mut pad = controller::Controller::default();
     pad.connected = 1;
-    pad.current_buttons = MAPPER_PLUS | DPAD_UP;
     let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut pad };
-    for _ in 0..600 {
+    for buttons in [0, MAPPER_MINUS, 0, MAPPER_PLUS | DPAD_UP].into_iter().cycle().take(600) {
+        pad.current_buttons = buttons;
         assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+        assert_eq!(pad.current_buttons, buttons);
     }
-    assert_eq!(pad.current_buttons, MAPPER_PLUS | DPAD_UP);
     let state = STATE.lock().unwrap();
-    assert!(state.presentation.settings_menu.as_ref().is_none_or(|menu| menu.inputs == 0));
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
+    assert_eq!(menu.inputs, 600);
+    assert_eq!(menu.displayed.get(), Some(false));
 }
 
 #[test]

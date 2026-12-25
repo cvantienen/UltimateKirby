@@ -348,10 +348,13 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
     input.prepare_bindings(selection);
-    #[cfg(not(test))]
     if selection.tcp_page() {
-        selection.active_player = super::master_switch::player() as u8;
-        selection.connected_players = super::master_switch::CONNECTED.load(std::sync::atomic::Ordering::Acquire);
+        #[cfg(not(test))]
+        selection.sync_menu_controllers(
+            super::master_switch::player() as u8,
+            super::master_switch::CONNECTED.load(std::sync::atomic::Ordering::Acquire),
+        );
+        selection.sync_reader_controls(transport::reader_available(), !transport::reader_enabled());
     }
     let choices_before = (selection.choices, selection.recipe_revision);
     let consumed = if selection.waits_for_save(save::busy())
@@ -378,12 +381,7 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
         } else if available && toggle_tcp && transport::reader_enabled() {
             transport::set_enabled(!transport::status().enabled);
         }
-        let disabled = !transport::reader_enabled();
-        if selection.reader_disabled != disabled || selection.reader_unavailable == available {
-            selection.reader_disabled = disabled;
-            selection.reader_unavailable = !available;
-            selection.content_changed();
-        }
+        selection.sync_reader_controls(available, !transport::reader_enabled());
     }
     if std::mem::take(&mut selection.save_settings_requested) {
         let settings = MenuPreferences {
@@ -676,6 +674,15 @@ impl SettingsMenu {
     /// This retains the current selection and presentation without authorizing
     /// gameplay settings, native input injection, or new binding activation.
     pub fn input_retained_presentation(&mut self, input: MenuInput) -> u32 {
+        // A scene can outlive its fighter selection. Bootstrap a menu, never a gameplay route.
+        if input.available && self.current().is_none() {
+            self.input(MenuInput {
+                fighter_kind: None,
+                gameplay: false,
+                ..input.for_gameplay(false)
+            });
+            return self.consumed;
+        }
         let active = self.kind.filter(|_| input.available).and_then(|kind| {
             Some((kind, PROFILES.get()?.profile(kind)?, self.selections.get_mut(&kind)?))
         });

@@ -3,9 +3,8 @@
 //! `repr(C)`, padding, field order and offset checks describe Smash's ABI (the
 //! memory contract with the game). Treat them differently from ordinary Rust
 //! structs: moving this code does not permit changing that layout.
-//! The mapper hook saves these fields, temporarily overlays them, and restores
-//! them after native mapping. This file does not decide which tool wins.
-use game_reader_api::input::{selected_controller_mapper, ButtonTrace, MAPPER_SLOT_COUNT};
+//! This reader only copies the physical fields and the game's mapped output.
+use game_reader_api::input::{selected_controller_mapper, MAPPER_SLOT_COUNT};
 use std::{
     ffi::c_void,
     sync::atomic::{AtomicBool, Ordering},
@@ -69,8 +68,7 @@ const MAPPED_INPUTS_SIZE_BYTES: usize = 8;
 /// Expected byte offset of mapped button bits.
 const MAPPED_INPUTS_BUTTONS_OFFSET_BYTES: usize = 0;
 
-/// Pinned Controller prefix: overlay button words, stick floats, and affected
-/// repeat flags as requested by the active tool. Restore them after mapping.
+/// Pinned controller prefix for observing buttons, sticks and repeat history.
 #[repr(C)]
 /// Padding fields are intentional: they preserve offsets of later native fields.
 /// Do not remove padding or reorder fields as a normal Rust refactor would.
@@ -200,18 +198,6 @@ const _: () = {
     assert!(std::mem::offset_of!(MappedInputs, buttons) == MAPPED_INPUTS_BUTTONS_OFFSET_BYTES);
 };
 
-/// Copies the four physical button words before changing any of them.
-/// Reads the held, previous, pressed, and released native button masks.
-/// # Safety
-/// `controller` must point to a valid controller with the pinned layout.
-pub(crate) unsafe fn trace(controller: *const Controller) -> ButtonTrace {
-    ButtonTrace {
-        held: (*controller).current_buttons,
-        previous: (*controller).previous_buttons,
-        pressed: (*controller).just_down,
-        released: (*controller).just_release,
-    }
-}
 /// Reads the native connection byte without changing its interpretation.
 /// # Safety
 /// `controller` must be a live, aligned native controller.
@@ -228,27 +214,11 @@ pub(crate) unsafe fn mapped_inputs(output: *const c_void) -> MappedInputs {
 
 use game_reader_api::Report;
 
-pub(crate) fn overlay_changed(physical: &Report, proposed: &Report) -> bool {
-    let axes = |r: &Report| [r.left_stick_x, r.left_stick_y, r.right_stick_x,
-        r.right_stick_y, r.left_trigger, r.right_trigger].map(f32::to_bits);
-    physical.current_buttons != proposed.current_buttons
-        || physical.previous_buttons != proposed.previous_buttons
-        || physical.just_down != proposed.just_down
-        || physical.just_release != proposed.just_release
-        || axes(physical) != axes(proposed)
-}
 
 impl Controller {
     pub(crate) fn report(&self)->Report {
         Report {current_buttons:self.current_buttons,previous_buttons:self.previous_buttons,just_down:self.just_down,just_release:self.just_release,
             left_stick_x:self.left_stick_x,left_stick_y:self.left_stick_y,right_stick_x:self.right_stick_x,right_stick_y:self.right_stick_y,
             left_trigger:self.left_trigger,right_trigger:self.right_trigger,connected:self.connected,npad:self.npad,autorepeat:self.autorepeat}
-    }
-    pub(crate) fn apply_report(&mut self,r:Report){
-        self.current_buttons=r.current_buttons;self.previous_buttons=r.previous_buttons;
-        self.just_down=r.just_down;self.just_release=r.just_release;
-        self.left_stick_x=r.left_stick_x;self.left_stick_y=r.left_stick_y;
-        self.right_stick_x=r.right_stick_x;self.right_stick_y=r.right_stick_y;
-        self.left_trigger=r.left_trigger;self.right_trigger=r.right_trigger;
     }
 }

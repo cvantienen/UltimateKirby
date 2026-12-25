@@ -48,43 +48,25 @@ fn flat_pages_include_fighter_groups_and_telemetry_without_hold_to_enter() {
     assert!(!selection.command_labels().iter().any(|s| s == "Assist decisions"));
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
-    assert_eq!(selection.telemetry_section, 0);
+    assert!(selection.tcp_page());
     selection.input(MAPPER_L, presets);
     selection.input(MAPPER_L | MAPPER_ZR, presets);
     assert!(selection.diagnostics_page());
-    assert!(!selection.command_labels().iter().any(|s| s == "Toggle TCP telemetry"));
-    for report in [2, 1] {
+    assert!(selection.command_labels().is_empty());
+    selection.input(MAPPER_L, presets);
+    selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
+    let scroll = selection.telemetry_scroll;
+    assert!(scroll > 0);
+    for key in [MAPPER_DPAD_RIGHT, MAPPER_DPAD_LEFT, MENU_STICK_CLICK] {
         selection.input(MAPPER_L, presets);
-        selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
-        assert!(selection.telemetry_scroll > 0);
+        selection.input(MAPPER_L | key, presets);
         selection.input(MAPPER_L, presets);
-        selection.input(MAPPER_L | MAPPER_DPAD_RIGHT, presets);
-        assert_eq!(selection.telemetry_section, report);
-        assert_eq!(selection.telemetry_scroll, 0);
-        selection.input(MAPPER_L, presets);
-        selection.input(MAPPER_L | MAPPER_DPAD_LEFT, presets);
-        assert_eq!(selection.telemetry_section, 3 - report);
-        selection.input(MAPPER_L, presets);
-        selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-        selection.input(MAPPER_L, presets);
-        for _ in 1..report {
-            selection.input(MAPPER_L | MAPPER_DPAD_DOWN, presets);
-            selection.input(MAPPER_L, presets);
-        }
-        selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-        selection.input(MAPPER_L, presets);
-        assert_eq!(selection.telemetry_section, report);
         assert!(selection.diagnostics_page());
+        assert_eq!(selection.telemetry_scroll, scroll);
+        assert!(selection.menu_action_cursor.is_none());
     }
-    selection.input(MAPPER_L, presets);
-    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    selection.input(MAPPER_L, presets);
-    assert_eq!(selection.menu_action_cursor, Some(0));
     selection.input(MAPPER_L | MAPPER_DPAD_UP, presets);
-    selection.input(MAPPER_L, presets);
-    selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
-    selection.input(MAPPER_L, presets);
-    assert!(selection.menu_action_cursor.is_none(), "Back dismisses actions");
+    assert_eq!(selection.telemetry_scroll, 0);
 }
 
 #[test]
@@ -107,7 +89,7 @@ fn telemetry_requires_visible_action_confirmation_and_toggles_once_per_click() {
         sample(selection, MAPPER_L | MENU_STICK_CLICK);
         sample(selection, MAPPER_L);
         for _ in 0..toggle {
-            sample(selection, MAPPER_L | MAPPER_DPAD_DOWN);
+            sample(selection, MAPPER_L | MAPPER_DPAD_RIGHT);
             sample(selection, MAPPER_L);
         }
         sample(selection, MAPPER_L | MENU_STICK_CLICK);
@@ -419,7 +401,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
         }
         let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
         for _ in 0..index {
-            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN, presets, true);
+            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
             menu.input_with_editing(MAPPER_L, presets, true);
         }
         menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
@@ -536,6 +518,49 @@ fn invalid_authored_widget_text_keeps_its_row_and_focus() {
 }
 
 #[test]
+fn disconnect_during_confirmation_cannot_run_another_tcp_command() {
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    use kirby_assist_core::shared::native_input::*;
+    let profiles = FighterProfiles::default();
+    let presets = profiles.profile(6).unwrap().menu_options;
+    let mut menu = MenuSelection::new(&presets);
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.sync_menu_controllers(0, 0b11);
+    for key in [0, MAPPER_L, MAPPER_L | MENU_STICK_CLICK, MAPPER_L, MAPPER_L | MENU_STICK_CLICK] {
+        menu.input(key, &presets);
+    }
+    assert_eq!(menu.menu_action_cursor, Some(0));
+    menu.sync_menu_controllers(0, 0);
+    menu.input(MAPPER_L, &presets);
+    assert!(menu.menu_action_cursor.is_none() && menu.dropdown_title().is_none());
+    assert!(!menu.editor_toggle_requested && menu.player_request.is_none());
+    assert!(!menu.menu_actions().contains(&"Controller"));
+}
+
+#[test]
+fn losing_reader_during_a_click_does_not_confirm_save_instead() {
+    use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
+    use kirby_assist_core::shared::native_input::*;
+    let profiles = FighterProfiles::default();
+    let presets = &profiles.profile(6).unwrap().menu_options;
+    let mut menu = MenuSelection::new(presets);
+    menu.menu_hidden = false;
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.input(MAPPER_L, presets);
+    menu.menu_action_cursor = menu.menu_actions().iter().position(|s| *s == "Toggle TCP telemetry");
+    assert!(menu.menu_action_cursor.is_some());
+    menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    menu.sync_reader_controls(true, true);
+    menu.input(MAPPER_L, presets);
+    assert!(menu.menu_action_cursor.is_none());
+    assert!(!menu.save_settings_requested && !menu.telemetry_toggle_requested);
+    menu.sync_reader_controls(false, true);
+    assert!(menu.menu_actions().contains(&"Toggle Live Editor"));
+    assert!(!menu.menu_actions().contains(&"Toggle Native Reader"));
+}
+
+#[test]
 fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     use kirby_assist_core::shared::native_input::*;
@@ -552,11 +577,11 @@ fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
     menu.input(0, presets);
     menu.input(MAPPER_L, presets);
     click(&mut menu, MENU_STICK_CLICK);
-    let index = menu.command_labels().iter().position(|s| s == "Controller").unwrap();
-    for _ in 0..index { click(&mut menu, MAPPER_DPAD_DOWN); }
+    let index = menu.command_labels().iter().position(|s| s == "Switch controller...").unwrap();
+    for _ in 0..index { click(&mut menu, MAPPER_DPAD_RIGHT); }
     click(&mut menu, MENU_STICK_CLICK);
     assert_eq!(menu.command_labels(), ["P1 - active", "P4"]);
-    click(&mut menu, MAPPER_DPAD_DOWN);
+    click(&mut menu, MAPPER_DPAD_RIGHT);
     assert_eq!(menu.player_request, None);
     click(&mut menu, MENU_STICK_CLICK);
     assert_eq!(menu.player_request, Some(3));

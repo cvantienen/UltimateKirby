@@ -74,6 +74,28 @@ def test_same_counter_crouch_exit_does_not_backfill_transient_work():
     assert 'unresolved_transitions' in result['continuity_blockers']
 
 
+def test_match_quality_and_stock_loss_span_a_clean_seam_only():
+    a = part(sample(1, 0, 2), finish='Continued')
+    b = part(sample(2, 1, 3), finish='Ended')
+    a[1]['records'][0]['fighters'][0]['stocks'] = '3'
+    b[1]['records'][0]['fighters'][0]['stocks'] = '1'
+    b[1]['summary']['quality'] = {'exit_counter': 1}
+    b[1]['summary']['omitted_unavailable_queries'] = 3
+    result = audit([a, b])
+    assert result['quality_report']['critical_failures'] == {}
+    assert result['quality_report']['optional_failures'] == {'omitted_unavailable_queries': 3}
+    assert result['stock_losses'][0]['lost'] == '2' and result['stock_losses'][0]['attacker'] is None
+    b[1]['records'][0]['update'] = '3'
+    assert not audit([a, b])['stock_losses']
+
+
+def test_generation_failure_counts_are_not_summed_across_parts():
+    parts = [part(sample(i + 1, i, i + 2), finish='Continued' if i < 2 else 'Ended') for i in range(3)]
+    for (_, data), count in zip(parts, (2, 2, 3)):
+        data['summary']['quality_report'] = {'critical_failures': {'snapshot_rejected': count}}
+    assert audit(parts)['quality_report']['critical_failures']['snapshot_rejected'] == 3
+
+
 def test_unknown_target_is_not_a_deferral():
     row = sample(1, 5, 4, changing=True)
     row['queries'][-1]['value'] = -1

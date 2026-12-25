@@ -261,10 +261,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         let groups = view.values.iter().filter(|v| row_group(v.row).is_some()).count();
         height.min(rows + line * (3.0 + groups as f32) + status + 24.0 * scale)
     } else { height };
-    let actions_height = view.action_list.as_ref().map_or(0., |labels| {
-        measure_text(labels, inside).y.min(line * 5.)
-    });
-    let height = (height + actions_height + line * 2. + 10.0 * scale).min(max_height);
+    let height = (height + line * 2. + 10.0 * scale).min(max_height);
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
@@ -315,39 +312,43 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
 
 /// The compact heading and navigation leave the controller-focused list room to scroll.
 unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
-    let origin = ImVec2_c { x: igGetCursorPosX(), y: igGetCursorPosY() };
-    let area = igGetContentRegionAvail();
+    let width = igGetContentRegionAvail().x.max(1.);
     icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
-    let width = area.x.max(1.);
     let line = igGetTextLineHeightWithSpacing();
-    let compact = width < line * 19.;
-    let nav = if view.command_cursor.is_some() {
-        c"L+Up/Down Select"
-    } else if compact {
-        c"L+ZL/ZR Page  - Close"
-    } else if view.training_category == MenuSelection::DIAGNOSTICS_CATEGORY {
-        c"L+ZL/ZR Page | Up/Down Scroll | Left/Right Report | - Close"
-    } else if view.telemetry {
-        c"L+ZL/ZR Page  |  L+Up/Down Scroll  |  - Close"
-    } else {
-        c"L+ZL/ZR Page  |  L+D-pad Move/Edit  |  - Close"
+    let gap = 12.0 * scale;
+    let mut used = 0.0;
+    let mut hint = |label: &CStr, tint| {
+        let size = measure_text(label, f32::MAX).x;
+        if used > 0.0 && used + gap + size <= width {
+            igSameLine(0.0, gap);
+            used += gap + size;
+        } else {
+            used = size;
+        }
+        section(label, tint);
     };
-    section(nav, palette::muted());
-    if let Some(label) = view.shortcut {
-        let tint = if view.assistance_off { palette::warning() } else { palette::value() };
-        style::list_item(label, true, scale, tint);
+    if let Some(action) = view.action_bar {
+        hint(action, palette::action());
     }
-    style::list_item(view.action_bar, true, scale, palette::action());
-    let after_heading = igGetCursorPosY();
-    if let Some(labels) = &view.action_list {
-        let status_height = view.status.as_ref().map_or(0., |text| measure_text(text, width - line).y);
-        let room = igGetContentRegionAvail().y - line * 5. - status_height;
-        if measure_text(labels, width).y <= room.min(line * 7.) {
-            section(labels, palette::text());
-        } else if room >= line {
-            section(c"L+R3: full list", palette::muted());
+    if let Some(label) = view.shortcut {
+        let warn = view.assistance_off && view.training_category != MenuSelection::APPEARANCE_CATEGORY;
+        hint(label, if warn { palette::warning() } else { palette::value() });
+    }
+    if width < line * 12.0 && view.command_cursor.is_none() && view.directions.len() > 1 {
+        hint(c"L+D-pad Edit", palette::muted());
+    } else {
+        for direction in view.directions {
+            hint(direction, palette::muted());
         }
     }
+    if view.command_cursor.is_none() {
+        hint(c"L+ZL/ZR Page", palette::muted());
+        hint(c"- Close", palette::muted());
+    }
+    if let Some(heading) = &view.command_heading {
+        hint(heading, palette::value());
+    }
+    draw_commands(view, width, gap);
     igSeparator();
     if let Some(status) = &view.status {
         let icon = if view.training_category == MenuSelection::APPEARANCE_CATEGORY {
@@ -368,57 +369,42 @@ unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&Tel
         draw_workspace(view, scale, dashboard);
     }
     igEndChild();
-    if let Some(cursor) = view.command_cursor {
-        draw_commands(view, cursor, origin, area, after_heading, scale);
-    }
 }
 
-/// Last sibling of the workspace. Its own opaque draw list stays above all page children
-/// without taking focus from the game or relying on top-level window ordering.
-unsafe fn draw_commands(view: &Snapshot, cursor: usize, origin: ImVec2_c, area: ImVec2_c, after_heading: f32, scale: f32) {
-    let Some(heading) = &view.command_heading else { return };
+/// Fit whole neighbors around the focused command. Only an oversized selection wraps.
+unsafe fn draw_commands(view: &Snapshot, width: f32, gap: f32) {
+    let cursor = view.command_cursor.unwrap_or(0);
     if cursor >= view.commands.len() { return; }
-    let line = igGetTextLineHeightWithSpacing();
-    let inset = 6.0 * scale;
-    let widest = view.commands.iter().map(|s| measure_text(s, f32::MAX).x)
-        .fold(measure_text(heading, f32::MAX).x, f32::max);
-    let width = (widest + inset * 3.).clamp(line * 10., line * 19.).min(area.x).floor().max(1.);
-    let text_width = (width - inset * 2.).max(1.);
-    let spacing = (line - igGetTextLineHeight()).max(2. * scale);
-    let header = measure_text(heading, text_width).y + spacing;
-    let room = (area.y - header - 4. * scale - (after_heading - origin.y)).max(line);
-    let row_height = |i: usize| measure_text(&view.commands[i], text_width).y + spacing;
-    // Fit complete wrapped rows around focus immediately, including wraparound and submenu changes.
+    let size = |i: usize| measure_text(&view.commands[i], f32::MAX).x;
+    let mut room = width - size(cursor);
     let mut first = cursor;
     let mut end = cursor + 1;
-    let mut rows = row_height(cursor);
-    loop {
-        let before = first > 0 && rows + row_height(first - 1) <= room;
-        let after = end < view.commands.len() && rows + row_height(end) <= room;
+    while room > gap {
+        let before = first > 0 && size(first - 1) + gap <= room;
+        let after = end < view.commands.len() && size(end) + gap <= room;
         if before && (!after || cursor - first < end - cursor) {
             first -= 1;
-            rows += row_height(first);
+            room -= size(first) + gap;
         } else if after {
-            rows += row_height(end);
+            room -= size(end) + gap;
             end += 1;
-        } else { break; }
-    }
-    let height = (header + rows + 2. * scale).ceil().min(area.y).max(1.);
-    igSetCursorPosX(origin.x + (area.x - width).max(0.));
-    igSetCursorPosY(after_heading.min(origin.y + area.y - height).max(origin.y));
-    if begin_child(c"##actions_dropdown", ImVec2_c { x: width, y: height }, true) {
-        let p = igGetCursorScreenPos();
-        ImDrawList_AddRectFilled(igGetWindowDrawList(), p, ImVec2_c { x: p.x + width, y: p.y + height },
-            igGetColorU32_Vec4(palette::surface(1.)), 0., 0 as _);
-        style::list_item(heading, true, scale, palette::value());
-        if begin_child(c"##commands", ImVec2_c { x: 0., y: 0. }, true) {
-            for i in first..end {
-                style::list_item(&view.commands[i], i == cursor, scale, palette::action());
-            }
+        } else {
+            break;
         }
-        igEndChild();
     }
-    igEndChild();
+    for i in first..end {
+        if i != first { igSameLine(0.0, gap); }
+        let selected = view.command_cursor == Some(i);
+        if selected {
+            let p = igGetCursorScreenPos();
+            let text = measure_text(&view.commands[i], width);
+            let y = p.y + text.y;
+            ImDrawList_AddRectFilled(igGetWindowDrawList(), ImVec2_c { x: p.x, y },
+                ImVec2_c { x: p.x + text.x.min(width), y: y + 1.0 },
+                igGetColorU32_Vec4(palette::action()), 0., 0 as _);
+        }
+        section(&view.commands[i], if selected { palette::action() } else { palette::muted() });
+    }
 }
 
 unsafe fn draw_workspace(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {

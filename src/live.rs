@@ -160,6 +160,7 @@ unsafe extern "C" fn map_controls(
     baseline: *const crate::api::Baseline,
     original: crate::api::Original,
     ctx: *mut c_void,
+    pad: *mut c_void,
 ) {
     let Some(_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else {
         original(ctx);
@@ -184,9 +185,21 @@ unsafe extern "C" fn map_controls(
     let timing = trace.then(Instant::now);
     let sampled =
         game::complete() && !passive_execution() && RUNTIME_ENABLED.load(Ordering::Acquire);
+    let report = wrapper.cast::<controller::Controller>();
+    let physical = report.as_ref().copied();
     let poll = mapper::prepare_poll(wrapper, index, output, sampled);
+    let flags = match &poll {
+        mapper::Poll::Pass => 0,
+        mapper::Poll::Menu(_) => 1,
+        mapper::Poll::Assist(..) => 2,
+    };
+    let restore = physical.filter(|before| {
+        !pad.is_null() && controller::submit_input(index, before, &*report, flags)
+    });
     let start = timing.map(|_| Instant::now());
+    if restore.is_some() { controller::apply_input(pad, &*report); }
     original(ctx);
+    if let Some(before) = restore { controller::apply_input(pad, &before); }
     let elapsed = start.map_or(Duration::ZERO, |start| start.elapsed());
     poll.finish(output, index);
     record_mapper_latency(timing, elapsed);
@@ -283,7 +296,7 @@ fn connect_reader(info: &skyline::nro::NroInfo<'_>) {
     let Some(config) = CONFIG.get() else { return };
     let mut address = 0usize;
     unsafe {
-        if skyline::nn::ro::LookupSymbol(&mut address, c"game_reader_subscribe_v6".as_ptr().cast()) != 0
+        if skyline::nn::ro::LookupSymbol(&mut address, c"game_reader_subscribe_v7".as_ptr().cast()) != 0
             || address == 0 || address % 4 != 0
         {
             skyline_log!("[kirby_assist] matching Game Reader not found; input disabled");

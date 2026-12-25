@@ -88,10 +88,20 @@ def _section_schema():
 SECTIONS = _section_schema()
 QUERY_LIMIT = SECTIONS.QUERY.limit
 GEOMETRY_LIMIT = SECTIONS.GEOMETRY.limit
+CRITICAL_COUNTERS = ('phase_unknown', 'snapshot_rejected', 'initial_fence_changed', 'final_fence_changed')
+RECORDER_FORMAT = '16s16sI4I'
+POLL_FORMAT = 'IQiIIIIiBBQ'
+POLL_SIZE = struct.calcsize('<' + POLL_FORMAT) + 3 * struct.calcsize('<Q6f')
+POLL_LIMIT = 64
+GROUND_LIMIT = 16
+ISSUE_REASONS = {1: 'unavailable_value', 2: 'nonfinite_value', 3: 'query_capacity',
+                 4: 'unverified_manager_or_entry', 5: 'unsupported_or_unstable_mode'}
 # Both query forms share a count limit. The original form is always larger.
 MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECTIONS).values()
                      if section is not SECTIONS.COMPACT_QUERY)
-                 + SECTIONS.CONTROLLER.limit * (8 + 2 * 32))
+                 + SECTIONS.CONTROLLER.limit * (8 + 2 * 32)
+                 + 6 + struct.calcsize('<' + RECORDER_FORMAT) + POLL_LIMIT * (6 + POLL_SIZE)
+                 + GROUND_LIMIT * (6 + struct.calcsize('<IffB')) + 64 * (6 + struct.calcsize('<IHBI')))
 QUERY_SCHEMA = _query_schema()
 # Native ControlModule selectors in CONTROL_PAD_BUTTON order. TERM is exclusive.
 BUTTON_NAMES = (
@@ -203,9 +213,35 @@ def _valid_volume(kind, obj, args, node, values):
     return (kind != 12 or not node) and values[6] > 0 and not any(values[7:])
 
 
+def _version_label(raw):
+    text, _, padding = raw.partition(b'\0')
+    if any(padding) or any(not 32 <= byte < 127 for byte in text):
+        raise ValueError('Invalid recorder version label')
+    return text.decode('ascii') or None
+
+
+def _synchronized_input(payload):
+    tick, update, index, npad, style, controller_id, obj, entry, flick, valid, flags = payload.take(POLL_FORMAT)
+    if (index not in range(8) or entry not in range(-1, 8) or flick not in (0, 1, 255)
+            or (obj == 0xffffffff) != (entry == -1) or (entry == -1 and flick != 255)
+            or (obj != 0xffffffff and obj >> 28) or valid & ~7 or (flags and not valid & 2)):
+        raise ValueError('Invalid synchronized input identity or validity flags')
+    poll = dict(provenance='synchronized_input', global_counter=tick, update=str(update), index=index,
+                npad=npad, style=style, controller_id=controller_id, object=None if obj == 0xffffffff else obj,
+                entry=None if entry == -1 else entry, flick_jump=None if flick == 255 else bool(flick),
+                validity=valid, flags=hex(flags) if valid & 2 else None)
+    for name, present in (('physical', True), ('assisted', valid & 1), ('mapped', valid & 4)):
+        if not present and any(payload.data[payload.offset:payload.offset + 32]):
+            raise ValueError('Nonzero absent synchronized input state')
+        buttons, sticks, triggers = payload.take('Q'), payload.take('4f'), payload.take('2f')
+        poll[name] = (dict(buttons=hex(buttons), sticks=sticks, triggers=triggers,
+                           triggers_available=name != 'mapped') if present else None)
+    return poll
+
+
 def capture_extension(reader, row, recording_generation):
     length = reader.take('I')
-    if not 6 + SECTIONS.COVERAGE.size <= length <= MAX_EXTENSION or length != len(reader.data) - reader.offset:
+    if not 6 + struct.calcsize('<IffB') <= length <= MAX_EXTENSION or length != len(reader.data) - reader.offset:
         raise ValueError('Invalid battle capture extension length')
     end = reader.offset + length
     weapons = {obj['id']: obj for obj in row['objects'] if obj['id'] >> 28 == 1}
@@ -479,13 +515,39 @@ def capture_extension(reader, row, recording_generation):
             dropped, deduplicated, unavailable = payload.take('3I')
             row['geometry_coverage'] = {'dropped': dropped, 'deduplicated': deduplicated, 'unavailable': unavailable,
                                         'scope': 'Local hurtbox and attack geometry, world grabs, local and world defensive and search volumes, and joint transforms where available. Brief events between observations may be missed.'}
+        elif kind == 0x7001:
+            if payload_length != struct.calcsize('<' + RECORDER_FORMAT) or row['recorder_metadata'] is not None:
+                raise ValueError('Invalid or duplicate recorder metadata')
+            game, recorder, abi, *counts = payload.take(RECORDER_FORMAT)
+            row['recorder_metadata'] = dict(game_version=_version_label(game), recorder_version=_version_label(recorder),
+                                            reader_abi=abi, critical_counts=dict(zip(CRITICAL_COUNTERS, counts)))
+        elif kind == 0x7002:
+            if payload_length != POLL_SIZE or len(row['synchronized_inputs']) >= POLL_LIMIT:
+                raise ValueError('Invalid synchronized input length or count')
+            # A later update transports these polls; do not relabel them with its counter or time.
+            row['synchronized_inputs'].append(_synchronized_input(payload))
+        elif kind == 0x7003:
+            if payload_length != struct.calcsize('<IffB') or len(row['ground_contacts']) >= GROUND_LIMIT:
+                raise ValueError('Invalid ground contact length or count')
+            obj, x, y, passable = payload.take('IffB')
+            if obj >> 28 or passable > 1 or any(c['object'] == obj for c in row['ground_contacts']):
+                raise ValueError('Invalid or duplicate ground contact')
+            row['ground_contacts'].append(dict(object=obj, x=x, y=y, passable=bool(passable)))
+        elif kind == 0x7004:
+            if payload_length != 11 or len(row['observation_issues']) >= 64:
+                raise ValueError('Invalid observation issue length or count')
+            obj, query, code, count = payload.take('IHBI')
+            if query not in QUERY_SCHEMA or code not in ISSUE_REASONS or not count:
+                raise ValueError('Invalid observation issue')
+            row['observation_issues'].append(dict(object=obj, query=query, name=QUERY_SCHEMA[query][0],
+                                                  reason=ISSUE_REASONS[code], count=count, update=row['update']))
         else:
             raise ValueError('Unknown capture TLV kind')
         if kind in (SECTIONS.QUERY.id, SECTIONS.CONTROLLER.id, SECTIONS.GEOMETRY.id) and not (kind == SECTIONS.CONTROLLER.id and flags & 16) and (str(update) != row['update'] or elapsed < row['time_us']):
             raise ValueError('Invalid capture observation provenance')
-    # A failed or contended enrichment can leave only loss TLVs on a valid
-    # base record. Do not fabricate coverage or relax checks for data TLVs.
-    if (row['losses'] and not (row['queries'] or row['controllers'] or row['geometry'])
+    # Standalone diagnostics and synchronized polls do not require legacy enrichment.
+    if ((row['losses'] or row['recorder_metadata'] or row['synchronized_inputs'] or row['ground_contacts'])
+            and not (row['queries'] or row['controllers'] or row['geometry'])
             and row['capture_coverage'] is None and row['geometry_coverage'] is None):
         return
     if row['capture_coverage'] is None:
@@ -968,6 +1030,162 @@ def _fighter_event(index, elapsed, fighter, kind, text):
             'text': f"{fighter['name']} · {text}"}
 
 
+def _gameplay_evidence(row):
+    facts = {}
+    bounds = {}
+    terms = {}
+    for query in row['queries']:
+        obj, name, value = query['object'], query['name'], query['value']
+        if name == 'dead_range_component':
+            component, sequence = map(int, query['args'][:2])
+            vector = bounds.setdefault((obj, sequence), {})
+            if vector.setdefault(component, value) != value:
+                vector[component] = None
+        elif name == 'transition_mask':
+            first = int(query['args'][0]) - 0x1e000000
+            terms.setdefault(obj, {})[first] = query['enabled_terms']
+        elif name in ('training_mode', 'native_mode_initialized', 'native_mode_word', 'fighter_is_cpu',
+                      'status_changing', 'continuous_up_special_disabled', 'time_limit_enabled') or 89 <= query['query'] <= 158:
+            fields = facts.setdefault(obj, {})
+            if fields.setdefault(name, value) != value:
+                fields[name] = None
+    row['stage_observations'] = dict(
+        camera_dead_ranges=[dict(source=obj, sequence=seq, components=[vector[i] for i in range(4)])
+                            for (obj, seq), vector in bounds.items() if len(vector) == 4 and None not in vector.values()],
+        ledges=[dict(object=g['object'], position=g['values']['position']) for g in row['geometry']
+                if g['kind'] == 'cliff' and g['values']],
+        platform_contacts=[c for c in row['ground_contacts'] if c['passable']])
+    world = facts.get(0xffffffff, {})
+    mode = int(world.get('native_mode_word') or 0) if world.get('native_mode_initialized') else None
+    cpus = [facts.get(f['id'], {}).get('fighter_is_cpu') for f in row['fighters']]
+    routed = any(p['object'] in facts and facts[p['object']].get('fighter_is_cpu') is False
+                 for p in row['synchronized_inputs'])
+    complete = len(cpus) == len(row['roster']) and None not in cpus
+    category = 'battle' if world.get('training_mode') is False else 'unknown'
+    if world.get('training_mode') is True:
+        category = 'training'
+    elif (mode in (0x07010100, 0x07010101) and complete and True in cpus and False in cpus
+          and routed and world.get('time_limit_enabled') is False):
+        category = 'matchmaking_warmup_candidate'
+    elif (mode == 0x07010200 and complete and len(cpus) >= 2 and not any(cpus)
+          and row['synchronized_inputs'] and not routed):
+        category = 'spectating_candidate'
+    row['match_class'] = category
+    for fighter in row['fighters']:
+        obj = fighter['id']
+        fields = facts.get(obj, {})
+        masks = terms.get(obj, {})
+        enabled = [term for start in sorted(masks) for term in masks[start]]
+        jumps = fighter.get('jumps')
+        fighter['resources'] = {k: v for k, v in fields.items() if k not in
+                                ('fighter_is_cpu', 'status_changing', 'continuous_up_special_disabled')}
+        fighter['action_state'] = dict(stopped=fighter['stopped'], changing=fields.get('status_changing'),
+                                       cancel_enabled=fighter.get('battle', {}).get('cancel_enabled'),
+                                       enabled_terms=enabled, complete_masks=len(masks) == 3)
+        fighter['recovery'] = dict(jumps_remaining=jumps[1] - jumps[0] if jumps and 0 <= jumps[0] <= jumps[1] else None,
+                                   up_special_term='cont_special_hi' in enabled if 64 in masks else None,
+                                   continuous_up_special_disabled=fields.get('continuous_up_special_disabled'),
+                                   air_dodge_term='cont_escape_air' in enabled if 0 in masks else None)
+
+
+def _combat_evidence(row):
+    """Keep current contact samples separate from status latches and victim attribution."""
+    fighters = {f['id']: f for f in row['fighters']}
+    facts = {}
+    signals = {}
+    for f in fighters.values():
+        if f['combat_state_available'] and 'battle' in f:
+            signals[f['id'], 'hit'] = {'battle': f['battle']['infliction_hit']}
+    for q in row['queries']:
+        if q['source'] != 'native' or q['update'] != row['update']:
+            continue
+        obj, name, value = q['object'], q['name'], q['value']
+        if name in ('attack_infliction_now', 'attack_contact_mask'):
+            for bit, kind in ((2, 'hit'), (4, 'shield')):
+                if name == 'attack_infliction_now':
+                    if q['args'] != [str(bit), '0', '0', '0', '0']:
+                        continue
+                    active = value
+                else:
+                    if value < 0 or any(int(arg) for arg in q['args']):
+                        continue
+                    active = bool(value & bit)
+                evidence = signals.setdefault((obj, kind), {})
+                if evidence.setdefault(name, active) != active:
+                    evidence[name] = None
+        elif name in ('weapon_founder', 'weapon_link_owner', 'reflected', 'reflection_count',
+                      'reflection_object_id', 'team_owner_id', 'attacker_entry'):
+            fields = facts.setdefault(obj, {})
+            if fields.setdefault(name, value) != value:
+                fields[name] = None
+    owners = {}
+    for obj in row['objects']:
+        fields = facts.get(obj['id'], {})
+        owner = int(obj['owner'])
+        conflict = fields.get('team_owner_id', obj['owner']) != obj['owner']
+        fighter = fighters.get(owner) if not conflict and owner >> 28 == 0 else None
+        owners[obj['id']] = dict(object=obj['id'], raw_owner=obj['owner'],
+                                  owner_fighter=owner if fighter else None,
+                                  owner_entry=fighter.get('battle', {}).get('entry') if fighter else None,
+                                  owner_conflict=conflict, **fields)
+    row['projectile_ownership'] = list(owners.values())
+    row['contacts'] = []
+    for (obj, kind), evidence in signals.items():
+        if (obj not in owners and not fighters.get(obj, {}).get('combat_state_available')
+                or set(evidence.values()) == {False}):
+            continue
+        row['contacts'].append(dict(object=obj, kind=kind, evidence=evidence,
+                                    status='observed' if all(evidence.values()) else 'conflicting',
+                                    owner_fighter=owners.get(obj, {}).get('owner_fighter'), target=None))
+    return {obj: fields['attacker_entry'] for obj, fields in facts.items()
+            if obj in fighters and fields.get('attacker_entry') in range(8)}
+
+
+def _quality_report(header, quality, coverage, losses, validation, flags, reason):
+    """Non-additive diagnostics. Auxiliary gaps do not imply a lost callback."""
+    critical, optional = {}, {}
+    for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters', 'omitted_controllers',
+                'global_counter_skipped', 'missing_counter_records', 'raw_counter_records',
+                'stale_observations', 'duplicate_update_ids', 'out_of_order_observations',
+                'unresolved_roster_entries', 'missing_roster_observations',
+                'missing_stage_observations', 'update_holes', 'missing_fighter_observations',
+                'controller_dropped', 'loss_details_incomplete', *CRITICAL_COUNTERS):
+        count = int(header.get(key, quality.get(key, coverage.get(key, 0))))
+        if count:
+            critical[key] = count
+    for key in ('omitted_queries', 'omitted_unavailable_queries', 'query_dropped', 'unavailable_queries',
+                'geometry_dropped', 'geometry_unavailable', 'deferred_status_work', 'contact_conflicts',
+                'unresolved_projectile_owners', 'unresolved_input_routes'):
+        if coverage[key]:
+            optional[key] = coverage[key]
+    if int(quality.get('incomplete_fighter_states', 0)):
+        optional['incomplete_fighter_states'] = int(quality['incomplete_fighter_states'])
+    for key in ('incomplete_collision_capture', 'incomplete_grab_capture'):
+        if key in validation['blockers']:
+            optional[key] = 1
+    if validation['consistency']['failures']:
+        critical['state_consistency_failures'] = len(validation['consistency']['failures'])
+    for condition, key in ((not header['count'], 'empty_recording'), ('stale_observations' not in quality, 'missing_quality'),
+                           (flags & 8, 'buffer_full'), (flags & 4, 'header_flag_0x04'),
+                           (reason != 6 and header['first_update'] > 1, 'starts_after_first_update'),
+                           (reason not in (1, 6), 'end_not_confirmed')):
+        if condition:
+            critical[key] = 1
+    reasons = []
+    for code, name in LOSS_REASONS.items():
+        matching = [loss for loss in losses if loss['reason'] == code]
+        if not matching and not header['loss_reasons'] & (1 << (code - 1)):
+            continue
+        severity = 'optional' if code == 6 else 'critical'
+        reasons.append(dict(reason=code, name=name, severity=severity, details=len(matching),
+                            domains=sorted({loss['domain'] for loss in matching}),
+                            first_update=next((loss['from_update'] for loss in matching if loss['from_update']), None)))
+        (optional if code == 6 else critical)['loss_' + name.lower().replace(' ', '_')] = len(matching) or 1
+    return dict(critical_failures=critical, optional_failures=optional, loss_reasons=reasons,
+                status='critical' if critical else 'optional' if optional else 'no_reported_failures',
+                scope='Part observations only; overlapping counters must not be summed. Replay is unverified.')
+
+
 def decode(data, vocabulary=None):
     if not 12 <= len(data) <= MAX_BYTES or data[:8] != b'KBRYREC\0':
         raise ValueError('Expected a KBRYREC game log (256 bytes to 24 MiB)')
@@ -1035,6 +1253,7 @@ def decode(data, vocabulary=None):
                'interval_us': elapsed - last_time if index else None,
                'update_gap': str(update - last_update - 1) if index else '0',
                'stage': reader.take('i') if options & 1 else None, 'roster': [], 'fighters': [], 'objects': [],
+               'recorder_metadata': None, 'synchronized_inputs': [], 'ground_contacts': [], 'observation_issues': [],
                'queries': [], 'controllers': [], 'capture_coverage': None, 'losses': [], 'geometry': [], 'geometry_coverage': None}
         for slot in range(16):
             if roster_mask & (1 << slot):
@@ -1080,26 +1299,55 @@ def decode(data, vocabulary=None):
         if reader.offset != length:
             raise ValueError('Unexpected bytes in battle record')
         current = {f['id']: f for f in row['fighters']}
+        _gameplay_evidence(row)
+        attacker_entries = _combat_evidence(row)
+        for contact in row['contacts']:
+            if contact['status'] != 'observed':
+                continue
+            if set(contact['evidence']) == {'battle'}:
+                # Legacy snapshots can repeat a positive flag. Emit only a witnessed rising edge.
+                old = previous.get(contact['object'])
+                actor = current[contact['object']]
+                if (not old or not old['combat_state_available'] or old['kind'] != actor['kind']
+                        or old['slot'] != actor['slot'] or old.get('battle', {}).get('infliction_hit') is not False
+                        or elapsed - last_time >= 250_000 or update != last_update + 1):
+                    continue
+            events.append(dict(index=index, time_us=elapsed, type=contact['kind'], contact=contact,
+                               text=f"Object {contact['object']} · {contact['kind']} contact (target unknown)"))
         if index and (elapsed - last_time >= 250_000 or update > last_update + 1):
             observed_stocks.clear()
             events.append({'index': index, 'time_us': elapsed, 'type': 'gap', 'text': 'Observation gap or omitted callbacks; no movement or hit attribution inferred'})
         elif index:
+            old_objects = {obj['id']: obj for obj in records[-1]['objects']}
+            for obj in row['objects']:
+                prior_object = old_objects.get(obj['id'])
+                if (prior_object and prior_object['kind'] == obj['kind']
+                        and prior_object['owner'] != obj['owner']):
+                    events.append(dict(index=index, time_us=elapsed, type='ownership', object=obj['id'],
+                                       before=prior_object['owner'], after=obj['owner'],
+                                       text=f"Object {obj['id']} · sampled owner {prior_object['owner']} → {obj['owner']}"))
             for identity, f in current.items():
                 old = previous.get(identity)
-                if not old:
+                if not old or (old['slot'], old['kind']) != (f['slot'], f['kind']):
                     continue
                 if f['status'] != old['status']:
                     events.append(_fighter_event(index, elapsed, f, 'status', f"{old['status_name']} → {f['status_name']}"))
                 if f['combat_state_available'] and old['combat_state_available'] and f['damage'] > old['damage'] + 0.01:
                     text = f"Damage +{f['damage'] - old['damage']:.1f}% → {f['damage']:.1f}% (attacker unknown)"
-                    events.append(_fighter_event(index, elapsed, f, 'damage', text))
+                    event = _fighter_event(index, elapsed, f, 'damage', text)
+                    if identity in attacker_entries:
+                        event['reported_attacker_entry'] = attacker_entries[identity]
+                    events.append(event)
                 prior = observed_stocks.get((identity, f['slot'], f['kind']))
-                if 'stocks' in f and prior is not None and int(f['stocks']) < int(prior):
-                    events.append(_fighter_event(index, elapsed, f, 'stock', f"Stock count {prior} → {f['stocks']}"))
+                if 'stocks' in f and prior is not None and int(f['stocks']) < int(prior[0]):
+                    event = _fighter_event(index, elapsed, f, 'stock', f"Stock count {prior[0]} → {f['stocks']}")
+                    event.update(before=prior[0], after=f['stocks'], lost=str(int(prior[0]) - int(f['stocks'])),
+                                 from_update=prior[1], to_update=row['update'], from_index=prior[2], attacker=None)
+                    events.append(event)
         # Keep the last observed count only across consecutive identity-only
         # samples. Report the new count when first observed, never backdate it.
         observed_stocks = {
-            key: f.get('stocks', observed_stocks.get(key))
+            key: (f['stocks'], row['update'], index) if 'stocks' in f else observed_stocks.get(key)
             for f in current.values()
             if 'stocks' in f or not f['combat_state_available']
             for key in [(f['id'], f['slot'], f['kind'])]
@@ -1114,12 +1362,13 @@ def decode(data, vocabulary=None):
     located_reasons = sum({1 << (loss['reason'] - 1) for loss in losses})
     unlocated_reasons = header.get('loss_reasons', 0) & ~located_reasons & ~(1 << 5)
     def loss_obscures(event):
-        if event['type'] != 'damage':
+        if event['type'] not in ('damage', 'stock', 'ownership') and not (
+                event['type'] == 'hit' and set(event['contact']['evidence']) == {'battle'}):
             return False
         if flags & 64 or unlocated_reasons:
             return True
         row = records[event['index']]
-        before = records[event['index'] - 1]
+        before = records[event.get('from_index', event['index'] - 1)]
         for loss in losses:
             if loss['reason'] == 6 or loss['generation'] not in (None, str(header['generation'])):
                 continue
@@ -1178,6 +1427,15 @@ def decode(data, vocabulary=None):
         'stage_samples': sum(row['stage'] is not None for row in records),
         'object_samples': sum(bool(row['objects']) for row in records),
         'unique_objects': len({obj['id'] for row in records for obj in row['objects']}),
+        'unresolved_projectile_owners': sum(obj['owner_fighter'] is None for row in records
+                                            for obj in row['projectile_ownership']),
+        'contact_conflicts': sum(c['status'] == 'conflicting' for row in records for c in row['contacts']),
+        'hit_observations': sum(c['status'] == 'observed' and c['kind'] == 'hit'
+                                for row in records for c in row['contacts']),
+        'shield_observations': sum(c['status'] == 'observed' and c['kind'] == 'shield'
+                                   for row in records for c in row['contacts']),
+        'stock_loss_observations': sum(e['type'] == 'stock' for e in events),
+        'owner_change_observations': sum(e['type'] == 'ownership' for e in events),
         'surface_samples': sum(any(f['surfaces'] for f in row['fighters']) for row in records),
         'geometry_observations': sum(len(row['geometry']) for row in records),
         'geometry_deduplicated': sum((row['geometry_coverage'] or {}).get('deduplicated', 0) for row in records),
@@ -1185,8 +1443,13 @@ def decode(data, vocabulary=None):
         'geometry_unavailable': sum((row['geometry_coverage'] or {}).get('unavailable', 0) for row in records),
         'query_observations': sum(len(row['queries']) for row in records),
         'controller_observations': sum(len(row['controllers']) for row in records),
+        'synchronized_input_observations': sum(len(row['synchronized_inputs']) for row in records),
+        'ground_contact_observations': sum(len(row['ground_contacts']) for row in records),
+        'recorder_metadata_observations': sum(row['recorder_metadata'] is not None for row in records),
         'opening_mapper_reports': sum(bool(packet.get('before_first_sample'))
                                       for row in records for packet in row['controllers']),
+        'synchronized_polls': sum(len(row['synchronized_inputs']) for row in records),
+        'unresolved_input_routes': sum(p['object'] is None for row in records for p in row['synchronized_inputs']),
         'mapper_same_counter': sum(packet.get('sample_association') == 'same_counter'
                                    for row in records for packet in row['controllers']),
         'mapper_unmatched': sum(packet.get('sample_association') == 'unverified'
@@ -1208,7 +1471,8 @@ def decode(data, vocabulary=None):
     warnings = ['Captured-state checksums cover observed fighter/object fields only; they do not prove engine determinism or detect unobserved desyncs', coverage['timing'],
                 'Objects are attack-observed only; absence does not prove no projectiles/items existed',
                 'Surface contacts are not a complete stage mesh',
-                'Timeline events are derived from sampled changes, not confirmed hit or KO attribution']
+                'Timeline events are derived from sampled changes, not confirmed hit or KO attribution',
+                'Hit and shield observations can repeat; current team owner, founder and link owner are distinct.']
     warnings.extend([
         'Native queries are successful auxiliary reads with their own callback update and timestamp; not a full reconstruction',
         'Geometry is limited to sampled native details; it is not a complete collision history',
@@ -1262,17 +1526,27 @@ def decode(data, vocabulary=None):
         quality['supplemental_detail_stride'] = str(quality_fields[14])
         if quality_fields[-1]:
             quality['exit_counter'] = quality_fields[-1] & 0xffffffff
+    metadata = [row['recorder_metadata'] for row in records if row['recorder_metadata'] is not None]
+    critical_counts = {}
+    if metadata:
+        critical_counts = {key: max(item['critical_counts'][key] for item in metadata) for key in CRITICAL_COUNTERS}
+        quality.update({key: str(value) for key, value in critical_counts.items()})
     quality['observation_coverage_complete'] = str(bool(quality_fields[0]) and bool(records) and reason == 1
+        and not any(critical_counts.values())
         and header['first_update'] == 1 and not int(coverage['update_holes']) and not coverage['deferred_status_work']
         and not validated.count(None) and not skipped and not flags & 0b01101100
         and not data[15] & ~(1 << 5) and not any(quality_fields[2:9])
         and not any(header[key] for key in ('omitted_callbacks', 'gaps', 'full_drops', 'missing_fighters',
                                           'omitted_queries', 'omitted_controllers', 'omitted_unavailable_queries'))).lower()
+    validation = native_state_report(records, quality, coverage)
+    report = _quality_report(header, quality, coverage, losses, validation, flags, reason)
+    report['observations'] = [issue for row in records for issue in row['observation_issues']]
     return {'summary': {**{key: str(value) if key not in ('count', 'duration_us', 'byte_length') else value for key, value in header.items()},
                         'recording_sha256': recording_hash,
+                        'recorder_metadata': metadata[-1] if metadata else None,
                         'checksum_scope': 'captured-state-v1; stage/local/roster/fighters/objects including availability; excludes clocks, inputs and geometry',
                         'participants': participant_coverage, 'stage': stage,
-                        'quality': quality, 'native_state_validation': native_state_report(records, quality, coverage),
+                        'quality': quality, 'quality_report': report, 'native_state_validation': validation,
                         'version': version, 'finish': REASONS[reason], 'warnings': warnings,
                         'event_count': len(events), 'input_recorded': bool(flags & 1), 'coverage': coverage,
                         'winner_entries': [entry for entry in range(8) if data[120] & (1 << entry)] if result_present else None},
@@ -1558,7 +1832,7 @@ class BattleLogs:
 
     def get(self, identity, start=0, time_us=None, event_start=0, event_type='all',
             part='all', event_index=None):
-        event_types = ('all', 'status', 'damage', 'stock', 'gap', 'loss')
+        event_types = ('all', 'status', 'damage', 'stock', 'hit', 'shield', 'ownership', 'gap', 'loss')
         if (start < 0 or event_start < 0 or event_type not in event_types
                 or part not in ('all', 'records', 'events')
                 or (event_index is not None and event_index < 0)):

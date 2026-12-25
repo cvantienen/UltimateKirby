@@ -68,9 +68,9 @@ pub(super) struct Snapshot {
     #[cfg(test)]
     pub(super) dropdown: Option<CString>,
     pub(super) command_heading: Option<CString>,
-    pub(super) action_bar: &'static CStr,
+    pub(super) action_bar: Option<&'static CStr>,
+    pub(super) directions: &'static [&'static CStr],
     pub(super) shortcut: Option<&'static CStr>,
-    pub(super) action_list: Option<CString>,
     pub(super) assistance_off: bool,
     pub(super) summary: Option<CString>,
     pub(super) popup_scroll: u8,
@@ -418,18 +418,47 @@ fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: 
     format!("{name} · {title}")
 }
 
-fn action_bar(selection: &MenuSelection) -> (&'static CStr, bool) {
-    if selection.menu_action_cursor.is_some() {
-        return (c"L+R3 Confirm  |  L+Left/Right Back", true);
-    }
+fn direct_action(selection: &MenuSelection) -> Option<&'static CStr> {
+    if selection.menu_action_cursor.is_some() { return None; }
     if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
         let section = selection.tuning_row - kirby_assist_core::config::fighter::COUNT;
-        return (if selection.tuning_section_expanded(section) { c"L+R3  Collapse section" } else { c"L+R3  Expand section" }, true);
+        return Some(if selection.tuning_section_expanded(section) {
+            c"L+R3  Collapse section"
+        } else {
+            c"L+R3  Expand section"
+        });
     }
     if selection.appearance_page() && selection.appearance_row >= 12 {
-        return (if selection.appearance_row == 12 { c"L+R3  Restore defaults" } else { c"L+R3  Undo appearance" }, true);
+        return Some(if selection.appearance_row == 12 {
+            c"L+R3  Restore defaults"
+        } else {
+            c"L+R3  Undo appearance"
+        });
     }
-    (c"L+R3  Actions", false)
+    None
+}
+
+fn toolbar(selection: &MenuSelection, direct: Option<&'static CStr>, has_commands: bool) -> (Option<&'static CStr>, &'static [&'static CStr]) {
+    if selection.menu_action_cursor.is_some() {
+        return (Some(c"L+R3 Confirm"), &[c"L+Left/Right Select", c"L+Down Back"]);
+    }
+    if direct.is_some() {
+        return (direct, &[c"L+Up/Down Row"]);
+    }
+    let directions: &[&CStr] = if selection.telemetry_page() {
+        &[c"L+Up/Down Scroll"]
+    } else if selection.managing() || selection.editor_tool_title().is_some() {
+        &[c"L+D-pad Navigate"]
+    } else if selection.assist_rule_page() && !selection.recipe_editing {
+        &[c"L+Up/Down Rule"]
+    } else if selection.recipe_editing || selection.appearance_page() || selection.tuning_page {
+        &[c"L+D-pad Move/Edit"]
+    } else if selection.modes_menu && selection.row.slot().is_none() {
+        &[c"L+Up/Down Row", c"L+Left/Right Toggle"]
+    } else {
+        &[c"L+Up/Down Row", c"L+Left/Right Cycle"]
+    };
+    (has_commands.then_some(c"L+R3  Actions"), directions)
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -568,9 +597,14 @@ pub(super) fn build(
     #[cfg(test)]
     let row_context = Vec::new();
     let editor_workspace = selection.recipe_editing || selection.managing() || selection.assist_rule_page();
-    let commands = selection.command_labels().into_iter()
-        .map(|label| CString::new(label).map_err(|_| "Invalid menu command"))
-        .collect::<Result<Vec<_>, _>>()?;
+    let direct = direct_action(selection);
+    let commands = if direct.is_some() {
+        Vec::new()
+    } else {
+        selection.command_labels().into_iter()
+            .map(|label| CString::new(label).map_err(|_| "Invalid menu command"))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     let draft_focus = context.as_ref().and_then(|panel| panel.focus);
     let draft = context.map(|panel| text_cache::copy_lines(&panel.body)).transpose()?.unwrap_or_default();
     let heading = if editor_workspace {
@@ -627,8 +661,8 @@ pub(super) fn build(
             _ if selection.mode_enabled(row) == Some(false) => "Disabled",
             TripFollowup | FairFollowup if !selection.combo_assist => "Blocked: enable Combo follow-ups",
             IdleCrouch | TiltTurn if !selection.manual_assist => "Blocked: enable Manual tools",
-            AutoSpacing if !selection.l_spacing_selected() => "Waiting: select Spacing with R3",
-            HeldLedge if selection.l_spacing_selected() => "Waiting: select Ledge with R3",
+            AutoSpacing if !selection.l_spacing_selected() => "Waiting: switch L mode to Spacing in gameplay",
+            HeldLedge if selection.l_spacing_selected() => "Waiting: switch L mode to Ledge in gameplay",
             AutoSpacing if selection.auto_spacing_held() => "Active hold: Spacing",
             HeldLedge | AutoSpacing => "Waiting: hold L",
             _ => "Enabled",
@@ -649,13 +683,7 @@ pub(super) fn build(
             selection.recipe_input_error(&profile.menu_options)
         } else { None }
     } else { None };
-    let (action_bar, direct) = action_bar(selection);
-    let action_list = if direct {
-        None
-    } else {
-        let labels: Vec<_> = commands.iter().map(|s| s.to_string_lossy()).collect();
-        Some(CString::new(labels.join("  |  ")).map_err(|_| "Invalid action list")?)
-    };
+    let (action_bar, directions) = toolbar(selection, direct, !commands.is_empty());
     Ok(Snapshot {
         summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
@@ -674,13 +702,13 @@ pub(super) fn build(
         } else if selection.appearance_page() {
             Some(c"L+L3  Save settings")
         } else if selection.assistance_switch_visible() {
-            Some(if selection.assistance_off { c"L+L3  Assistance: OFF" } else { c"L+L3  Assistance: ON" })
+            Some(if selection.assistance_off { c"L+L3  All assists: OFF" } else { c"L+L3  All assists: ON" })
         } else if selection.assistance_off {
-            Some(c"Assist OFF (TCP)")
+            Some(c"All assists OFF")
         } else {
             None
         },
-        action_list,
+        directions,
         assistance_off: selection.assistance_off,
         commands,
         popup_scroll: selection.popup_scroll,
@@ -689,7 +717,7 @@ pub(super) fn build(
         draft,
         draft_focus,
         telemetry: selection.telemetry_page(),
-        telemetry_section: selection.telemetry_section,
+        telemetry_section: usize::from(selection.diagnostics_page()),
         telemetry_scroll: selection.telemetry_scroll,
         #[cfg(test)]
         details,

@@ -417,7 +417,7 @@ fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, labe
         .unwrap();
     for _ in 0..index {
         selection.input(
-            MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN,
+            MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT,
             presets,
         );
         selection.input(MAPPER_L, presets);
@@ -825,6 +825,37 @@ fn no_fighter_menu_preserves_selection_without_claiming_gameplay_scope() {
 }
 
 #[test]
+fn arena_without_a_fighter_opens_navigates_and_closes_without_gameplay() {
+    use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
+    let _guard = save_test_guard();
+    PROFILES.get_or_init(FighterProfiles::default);
+    for retained in [false, true] {
+        let mut menu = SettingsMenu::default();
+        let mut poll = |buttons| {
+            let input = MenuInput::from_controller(&LiveConfig::default(), buttons, false);
+            if retained {
+                menu.input_retained_presentation(input);
+            } else {
+                menu.input(input);
+            }
+            assert!(!menu.scope && !menu.ledge_held && !menu.manual_assist());
+            let selection = menu.current().unwrap();
+            assert!(selection.preview_slot.is_none());
+            (selection.menu_hidden, selection.current_page())
+        };
+        poll(0);
+        poll(MAPPER_MINUS);
+        let (hidden, page) = poll(0);
+        assert!(!hidden);
+        poll(MAPPER_L);
+        poll(MAPPER_L | MAPPER_ZR);
+        assert_ne!(poll(0).1, page);
+        poll(MAPPER_MINUS);
+        assert!(poll(0).0);
+    }
+}
+
+#[test]
 fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizing_gameplay() {
     use kirby_assist_core::shared::native_input::{MAPPER_DPAD_UP, MAPPER_L, MAPPER_MINUS};
     let _guard = save_test_guard();
@@ -1073,7 +1104,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         for _ in 0..index {
             sample(
                 menu,
-                MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN,
+                MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT,
             );
             sample(menu, MAPPER_L);
         }
@@ -1219,7 +1250,7 @@ fn maintenance_deletion_cancels_once_when_gameplay_can_accept_it() {
 
 #[test]
 fn controller_only_telemetry_can_restart_reader_without_restarting_tcp() {
-    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_DOWN, MAPPER_MINUS, MAPPER_ZL};
+    use kirby_assist_core::shared::native_input::{MAPPER_DPAD_RIGHT, MAPPER_MINUS, MAPPER_ZL};
     let _guard = save_test_guard();
     super::super::PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
@@ -1232,7 +1263,7 @@ fn controller_only_telemetry_can_restart_reader_without_restarting_tcp() {
     let choose = |menu: &mut SettingsMenu, action| {
         tap(menu, MENU_STICK_CLICK);
         let index = menu.current().unwrap().menu_actions().iter().position(|&a| a == action).unwrap();
-        for _ in 0..index { tap(menu, MAPPER_DPAD_DOWN); }
+        for _ in 0..index { tap(menu, MAPPER_DPAD_RIGHT); }
         tap(menu, MENU_STICK_CLICK);
     };
     menu.input(input(0));
@@ -1255,7 +1286,7 @@ fn controller_only_telemetry_can_restart_reader_without_restarting_tcp() {
 
 #[test]
 fn roster_picker_routes_edits_only_outside_gameplay_and_ignores_stale_requests() {
-    use kirby_assist_core::shared::native_input::{MAPPER_MINUS, MAPPER_DPAD_DOWN};
+    use kirby_assist_core::shared::native_input::{MAPPER_MINUS, MAPPER_DPAD_RIGHT};
     let _guard = save_test_guard();
     super::super::PROFILES.get_or_init(FighterProfiles::default);
     let mut menu = SettingsMenu::default();
@@ -1270,20 +1301,20 @@ fn roster_picker_routes_edits_only_outside_gameplay_and_ignores_stale_requests()
         m.input(input(MAPPER_L));
     };
     tap(&mut menu, MENU_STICK_CLICK);
-    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_RIGHT); }
     tap(&mut menu, MENU_STICK_CLICK);
     assert_eq!(menu.current().unwrap().dropdown_title(), Some("Fighter"));
     let roster = menu.current().unwrap().roster;
     assert_eq!(roster.len(), 90);
     let target = roster.iter().position(|&(kind, _)| kind != first).unwrap();
-    for _ in 0..target { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    for _ in 0..target { tap(&mut menu, MAPPER_DPAD_RIGHT); }
     tap(&mut menu, MENU_STICK_CLICK);
     menu.input(input(0));
     assert_eq!(menu.kind, Some(roster[target].0));
     assert!(!menu.current().unwrap().menu_hidden);
     assert!(!menu.scope && !menu.ledge_held);
     tap(&mut menu, MENU_STICK_CLICK);
-    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_DOWN); }
+    for _ in 0..index { tap(&mut menu, MAPPER_DPAD_RIGHT); }
     tap(&mut menu, MENU_STICK_CLICK);
     assert_eq!(menu.current().unwrap().dropdown_title(), Some("Fighter"));
     menu.input_retained_presentation(input(0));

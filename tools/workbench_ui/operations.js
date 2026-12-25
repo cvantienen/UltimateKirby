@@ -722,49 +722,33 @@ function shippedCards(target_el, shipped) {
 function drawHistory(rows, shipped) {
   const signature = JSON.stringify([rows, shipped, Object.keys(servers)]);
   if (signature === lastHistory) return;
+  if (lastHistory) timelineFilter.dispatchEvent(new Event("historyChanged"));
   lastHistory = signature;
   paintActivity(rows);
-  $("historyRows").replaceChildren();
   shippedCards($("shipped"), shipped);
   shippedCards($("shippedMini"), shipped);
-  for (const r of [...rows].reverse()) {
-    const row = document.createElement("div");
-    row.className = "history-row";
-    row.dataset.search = JSON.stringify(r).toLowerCase();
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    const title = document.createElement("strong");
-    title.textContent = [
-      r.action,
-      r.details.version,
-      r.details.build,
-      r.details.target,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const detail = document.createElement("div");
-    detail.textContent = `${r.status} · ${new Date(r.time).toLocaleString()}`;
-    detail.className =
-      r.status === "success" ? "ok" : r.status === "failed" ? "fail" : "";
-    meta.append(title, detail);
-    const button = document.createElement("button");
-    button.textContent = "View operation output";
-    button.className = "small";
-    button.onclick = async () => {
-      try {
-        const result = await api("/api/log?id=" + encodeURIComponent(r.id));
-        resetConsoleOutput(result.output);
-        lastOut = null;
-        $("operationConsole").scrollIntoView?.({ block: "nearest" });
-      } catch (e) {
-        showError(e.message);
-      }
-    };
-    row.append(meta, button);
-    $("historyRows").append(row);
-  }
-  filterHistory();
 }
+
+const timelineFilter = $("historyFilter");
+timelineFilter.addEventListener("htmx:configRequest", (event) => {
+  event.detail.headers["X-Workbench-Token"] = TOKEN;
+});
+timelineFilter.addEventListener("htmx:afterRequest", (event) => {
+  if (event.detail.failed) $("historyRows").textContent = "Could not load runs. Edit the filter to retry.";
+});
+$("historyRows").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-log-id]");
+  if (!button) return;
+  try {
+    const result = await api("/api/log?id=" + encodeURIComponent(button.dataset.logId));
+    resetConsoleOutput(result.output);
+    lastOut = null;
+    $("operationConsole").scrollIntoView?.({ block: "nearest" });
+  } catch (error) {
+    showError(error.message);
+  }
+});
+
 async function refresh() {
   if (polling) return;
   polling = true;
@@ -860,12 +844,6 @@ async function closeApp() {
     showError(e.message);
   }
 }
-function filterHistory() {
-  const query = $("historyFilter").value.trim().toLowerCase();
-  for (const row of $("historyRows").children)
-    row.hidden = !row.dataset.search.includes(query);
-}
-$("historyFilter").addEventListener("input", filterHistory);
 initDashboard();
 const timer = setInterval(refresh, 500);
 refresh();

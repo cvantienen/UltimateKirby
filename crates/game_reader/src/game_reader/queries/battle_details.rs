@@ -98,14 +98,14 @@ pub(crate) unsafe fn capture_recording_details(
                 if let Some(next) = ready.next_status {
                     record(Query::NextStatusKind, next as u64);
                 } else {
-                    unavailable_observation();
+                    super::missing_query(fighter.id, Query::NextStatusKind, 1);
                 }
             }
         }
         if let Some(previous) = ready.previous_situation {
             record(Query::PreviousSituationKind, previous as u64);
         } else {
-            unavailable_observation();
+            super::missing_query(fighter.id, Query::PreviousSituationKind, 1);
         }
         if let Some(ended) = ready.motion_ended {
             record(Query::MotionEnded, u64::from(ended));
@@ -234,7 +234,7 @@ unsafe fn capture_battle_context(
             record(query, value);
         }
     } else {
-        unavailable_observation();
+        super::missing_query(u32::MAX, Query::NativeModeWord, 5);
     }
     for (query, value) in [
         (Query::SlowRate, u64::from(context.slow_rate.to_bits())),
@@ -249,7 +249,7 @@ unsafe fn capture_battle_context(
         if let Some(count) = count {
             record(query, count as u64);
         } else {
-            unavailable_observation();
+            super::missing_query(u32::MAX, query, 4);
         }
     }
     battle_capture::current(sample)
@@ -301,7 +301,7 @@ fn record_resources(fighter: &FighterSample, update: u64) {
         if let Some(entry) = fighter.additional.entry_id {
             record(Query::FighterEntryId, entry as u64);
         } else {
-            unavailable_observation();
+            super::missing_query(id, Query::FighterEntryId, 4);
         }
     }
     if !fighter.has_recording_pose() {
@@ -316,7 +316,7 @@ fn record_resources(fighter: &FighterSample, update: u64) {
     if let Some(cpu) = fighter.additional.is_cpu {
         record(Query::FighterIsCpu, u64::from(cpu));
     } else {
-        unavailable_observation();
+        super::missing_query(id, Query::FighterIsCpu, 4);
     }
     if let Some(info) = fighter.additional.info {
         record(Query::FighterColor, info.color);
@@ -427,7 +427,7 @@ unsafe fn capture_extended(object: *mut native::Object, fighter: &FighterSample,
     let stamina = native::stamina_mode(object);
     record(Query::StaminaMode, u64::from(stamina));
     if stamina && fighter.additional.hit_points.is_none() {
-        unavailable_observation();
+        super::missing_query(id, Query::FighterHitPoint, 1);
     }
     record(Query::AttachedItemCount, native::attached_item_count(object));
     record(Query::PerfectNoReaction, native::perfect_no_reaction(object) as u64);

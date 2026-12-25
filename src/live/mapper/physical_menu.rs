@@ -318,9 +318,13 @@ pub(super) mod standalone_menu {
             }
             track_menu_battle(&mut state, index, true, menu_ready_go);
             let battle_active = state.presentation.menu_battle_active;
-            // Ready-Go also runs for spectators. Only an established local battle
-            // may retain menu ownership across a missing fighter (e.g. respawn).
+            // Arena lobbies and spectators can report Ready-Go without a local fighter.
+            // Observe the selected pad for presentation only; never reserve native input.
             if menu_ready_go == Some(true) && !training && !battle_active {
+                let menu = state.presentation.settings_menu
+                    .get_or_insert_with(settings_menu::SettingsMenu::default);
+                menu.input(settings_menu::MenuInput::from_controller(config, physical.held, false));
+                menu.display_battle(false);
                 return None;
             }
             let local_fighter_current = local_route_current(&state, index);

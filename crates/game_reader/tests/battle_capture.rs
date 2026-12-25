@@ -73,13 +73,14 @@ mod live {
         thread_local! {
             pub static ACTIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(Some(true)) };
             pub static RESULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+            pub static RANKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
         }
         pub enum BattlePhase { Idle, Playing, Results }
         pub fn battle_phase() -> Option<BattlePhase> {
             if RESULT.get() { return Some(BattlePhase::Results); }
             ACTIVE.get().map(|active| if active { BattlePhase::Playing } else { BattlePhase::Idle })
         }
-        pub fn recording_match_result() -> Option<crate::recording::MatchResult> { Some(crate::recording::MatchResult { winners: 5 }) }
+        pub fn recording_match_result() -> Option<crate::recording::MatchResult> { RANKED.get().then_some(crate::recording::MatchResult { winners: 5 }) }
         pub fn recording_active() -> Option<bool> { ACTIVE.get() }
     }
 }

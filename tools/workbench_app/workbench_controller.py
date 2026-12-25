@@ -34,6 +34,13 @@ class Output(io.TextIOBase):
             return self.text
 
 
+def compact_history_row(row):
+    return {**{k: row.get(k) for k in ('id', 'action', 'status', 'time', 'log')},
+            'details': {k: v for k, v in row.get('details', {}).items()
+                        if k in {'version', 'build', 'target', 'source', 'destination', 'fighter'}},
+            'receipt': {'verified_deployment': row.get('receipt', {}).get('verified_deployment', False)}}
+
+
 class Controller:
     def __init__(self, app):
         self.app = app
@@ -53,25 +60,27 @@ class Controller:
         self.result_id = None
         self.action = None
 
+    def _recent_history(self):
+        return [compact_history_row(row) for row in self.rows[-30:]]
+
+    def recent_history(self):
+        with self.lock:
+            return self._recent_history()
+
     def snapshot(self):
         with self.lock:
-            def compact(row):
-                return {**{k: row.get(k) for k in ('id', 'action', 'status', 'time', 'log')},
-                        'details': {k: v for k, v in row.get('details', {}).items()
-                                    if k in {'version', 'build', 'target', 'source', 'destination', 'fighter'}},
-                        'receipt': {'verified_deployment': row.get('receipt', {}).get('verified_deployment', False)}}
             shipped = {}
             for row in self.rows:
                 if row.get('action') == 'upload' and row.get('status') == 'success' and row.get('receipt', {}).get('verified_deployment'):
                     target = row.get('details', {}).get('target')
                     if isinstance(target, str):
-                        shipped[target] = compact(row)
+                        shipped[target] = compact_history_row(row)
             return {"servers": self.app.servers.status.copy(), "busy": self.busy, "status": self.status, "output": self.output.value(),
                     "result": self.result, "result_id": self.result_id, "action": self.action,
                     "preview": self.preview, "plan_id": self.plan_id,
                     "editor": self.editor.metadata(), "editor_fighter": self.editor_fighter,
                     "lan_editor": self.app.lan_editor_state(),
-                    "history": [compact(r) for r in self.rows[-30:]], "shipped": shipped}
+                    "history": self._recent_history(), "shipped": shipped}
 
     def start(self, data):
         if self.app.offline_smoke:

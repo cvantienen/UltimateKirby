@@ -385,7 +385,7 @@ test("copy selection is scoped to its log, and visible export uses filtered text
   assert.equal(exported.size, 6);
   w.close();
 });
-test("history cards and charts use actual outcomes, and timeline search hides unmatched runs", () => {
+test("history refresh updates charts and requests the timeline only when data changes", () => {
   const w = dashboard(),
     d = w.document,
     charts = [];
@@ -413,17 +413,23 @@ test("history cards and charts use actual outcomes, and timeline search hides un
       details: { version: "1.0.1", target: "silent" },
     },
   ];
+  w.drawHistory([], {});
+  const filter = d.getElementById("historyFilter");
+  let updates = 0;
+  filter.addEventListener("historyChanged", () => updates++);
+  w.drawHistory(rows, {});
+  assert.equal(updates, 1);
   w.drawHistory(rows, {});
   assert.equal(d.getElementById("runsSuccess").textContent, "1");
   assert.equal(d.getElementById("runsFailed").textContent, "1");
   assert.deepEqual(Array.from(charts[1].data.datasets[0].data), [1, 1, 0]);
-  d.getElementById("historyFilter").value = "silent";
-  w.filterHistory();
-  assert.equal(
-    [...d.getElementById("historyRows").children].filter((row) => !row.hidden)
-      .length,
-    1,
-  );
+  filter.value = "silent";
+  w.drawHistory(rows, {});
+  assert.equal(updates, 1);
+  rows[1].status = "success";
+  w.drawHistory(rows, {});
+  assert.equal(updates, 2);
+  assert.equal(filter.value, "silent");
   assert.equal(d.querySelectorAll("table").length, 0);
   w.close();
 });
@@ -591,7 +597,7 @@ test("shared MCP group is reachable from editing and transfers without sending r
   for (const page of ["editor", "sequences"]) {
     w.tab(page);
     d.getElementById(page)
-      .querySelector('[onclick="openServerReadiness()"]')
+      .querySelector('[data-readiness]')
       .click();
     assert.equal(d.querySelector(".tab.active").id, "ship");
     assert.equal(d.activeElement.id, "ready");
