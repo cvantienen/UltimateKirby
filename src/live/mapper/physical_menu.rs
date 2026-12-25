@@ -75,7 +75,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     frame: &OverlayFrame,
     menu_ready_go: Option<bool>,
     menu_training_mode: bool,
-) -> Option<u32> {
+) -> Option<(u32, bool)> {
     let Ok(mut state) = STATE.try_lock() else {
         return None;
     };
@@ -93,13 +93,20 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     let policy_buttons = observe_raw_input(&mut state, frame);
     let kind = state.presentation.menu_fighter_kind;
     run_settings_menu(&mut state, frame, policy_buttons, menu_training_mode, kind);
-    let reserved = state.presentation.settings_menu.as_ref().map_or(0, |menu| {
-        kirby_assist_core::shared::native_input::menu_button_reservation(
-            state.presentation.menu_battle_active,
-            menu.consumed,
-            menu.builtin_consumed,
-        )
-    });
+    let battle = state.presentation.menu_battle_active;
+    let menu = state.presentation.settings_menu.as_mut()?;
+    let reset = menu.take_assistance_reset();
+    if menu.assistance_off() || reset {
+        let reserved = menu.consumed;
+        if reset {
+            state.interrupt_report();
+            attack_sources::clear();
+        }
+        return Some((reserved, false));
+    }
+    let reserved = kirby_assist_core::shared::native_input::menu_button_reservation(
+        battle, menu.consumed, menu.builtin_consumed,
+    );
     let layout = frame.config.control_layout;
     let manual = layout.unreserved_buttons(frame.physical.held, reserved);
     let [x, y] = frame.physical_stick;
@@ -111,7 +118,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     {
         apply_menu_modes(&mut state);
     }
-    Some(reserved)
+    Some((reserved, true))
 }
 
 /// Records this poll's physical input, advances the local scheduling tick and
@@ -338,11 +345,13 @@ pub(super) mod standalone_menu {
                 menu.consumed
             };
             menu.display_battle(battle_active);
-            kirby_assist_core::shared::native_input::menu_button_reservation(
-                battle_active,
-                menu_consumed,
-                menu.builtin_consumed,
-            )
+            if menu.assistance_off() {
+                menu_consumed
+            } else {
+                kirby_assist_core::shared::native_input::menu_button_reservation(
+                    battle_active, menu_consumed, menu.builtin_consumed,
+                )
+            }
         };
         controller::consume_menu_input(controller, consumed)
     }

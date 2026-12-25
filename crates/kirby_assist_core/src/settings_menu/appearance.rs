@@ -1,6 +1,7 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Appearance {
     pub theme: u8,
     pub scale: u16,
@@ -14,6 +15,36 @@ pub struct Appearance {
     pub position_x: u16,
     pub position_y: u16,
     pub rounding: u16,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MenuPreferences {
+    pub appearance: Appearance,
+    pub assistance_off: bool,
+}
+
+impl MenuPreferences {
+    pub fn parse(source: &str) -> Result<Self, String> {
+        let document = source.parse::<toml::Table>().map_err(|e| e.to_string())?;
+        let Some(menu) = document.get("menu") else { return Ok(Self::default()) };
+        let appearance: Appearance = menu.clone().try_into().map_err(|e: toml::de::Error| e.to_string())?;
+        let assistance_off = match menu.get("assistance_enabled") {
+            None => false,
+            Some(toml::Value::Boolean(enabled)) => !enabled,
+            _ => return Err("menu.assistance_enabled must be true or false".into()),
+        };
+        Ok(Self { appearance: appearance.validated(), assistance_off })
+    }
+
+    pub fn update(self, source: &str) -> Result<String, String> {
+        let mut document = source.parse::<toml::Table>().map_err(|e| e.to_string())?;
+        let menu = document.entry("menu").or_insert_with(|| toml::Value::Table(toml::Table::new()))
+            .as_table_mut().ok_or("Expected a [menu] table in config.toml")?;
+        let fields = toml::Table::try_from(self.appearance.validated()).map_err(|e| e.to_string())?;
+        menu.extend(fields);
+        menu.insert("assistance_enabled".into(), toml::Value::Boolean(!self.assistance_off));
+        toml::to_string_pretty(&document).map_err(|e| e.to_string())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -98,11 +129,11 @@ impl Appearance {
         // Opaque control surfaces keep game scenery out of the text contrast.
         let [surface, row, selected, text, muted, accent, value, success, warning, error] =
             match self.theme.min(THEMES.len() as u8 - 1) {
-                1 => [0x161012, 0x241920, 0x43202e, 0xfffaf2, 0xe3c9cc, 0xff86ac, 0xffd166, 0xadff68, 0xffca77, 0xff9890],
-                2 => [0x081628, 0x10243a, 0x163754, 0xf6fbff, 0xbad7f0, 0x58dfff, 0xc5baff, 0x66ffcf, 0xffdc77, 0xffa5ba],
-                3 => [0x001a1e, 0x04272c, 0x063b40, 0xfffae7, 0xc0e0d6, 0x38ffe0, 0xffdd76, 0xc3ff76, 0xffc982, 0xffaaa0],
+                1 => [0x160e13, 0x281623, 0x481b31, 0xfffaf2, 0xe3c9cc, 0xff86ac, 0xffd166, 0xadff68, 0xffca77, 0xff9890],
+                2 => [0x070f20, 0x101e34, 0x173250, 0xf6fbff, 0xbad7f0, 0x58dfff, 0xc5baff, 0x66ffcf, 0xffdc77, 0xffa5ba],
+                3 => [0x001513, 0x042521, 0x063b32, 0xfffae7, 0xc0e0d6, 0x38ffe0, 0xffdd76, 0xc3ff76, 0xffc982, 0xffaaa0],
                 4 => [0x000000, 0x0d0d0d, 0x102648, 0xffffff, 0xe3eaff, 0x00ffff, 0xfff66b, 0x55ff88, 0xffc45a, 0xff9898],
-                _ => [0x0d0b20, 0x191733, 0x33245c, 0xfcfaff, 0xd1c8ef, 0xff94d4, 0x56eeff, 0x68ffb7, 0xffda72, 0xff9d9d],
+                _ => [0x100b1f, 0x1d1632, 0x372456, 0xfcfaff, 0xd1c8ef, 0xff94d4, 0x56eeff, 0x68ffb7, 0xffda72, 0xff9d9d],
             };
         ThemeScheme { surface: rgb(surface), row: rgb(row), selected: rgb(selected),
             text: rgb(text), muted: rgb(muted),
@@ -274,7 +305,7 @@ impl MenuSelection {
         }
         if self.appearance != previous {
             self.previous_appearance = Some(previous);
-            self.appearance_status = Some("Appearance · This session only".into());
+            self.appearance_status = Some("Unsaved appearance".into());
         }
     }
 }

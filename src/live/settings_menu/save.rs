@@ -1,7 +1,8 @@
 //! Serialized menu and live editor saves. No SD work on the input/render/observation thread.
 use kirby_assist_core::fighters::fighter_profiles::{presets::PresetSlot, profile_name, FighterProfiles, PROFILE_NAMES};
 use kirby_assist_core::sequence_config::toml_format::{self, persist};
-use kirby_assist_core::config::document::{read_bounded_bytes, FIGHTERS_PATH};
+use kirby_assist_core::config::document::{read_bounded_bytes, CONFIG_PATH, FIGHTERS_PATH};
+use kirby_assist_core::settings_menu::MenuPreferences;
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use std::{
     fs::{self, OpenOptions},
@@ -167,12 +168,14 @@ impl Drop for LiveAccess {
         ACTIVE_SAVE.store(false, Ordering::Release);
     }
 }
-/// Join handle and request identity retained until worker teardown.
+pub(super) enum Completion {
+    Fighter(ResultMessage),
+    Settings(Result<MenuPreferences, String>),
+}
+
 struct Worker {
-    /// Join handle used to confirm worker termination without blocking on active work.
-    handle: std::thread::JoinHandle<ResultMessage>,
-    /// Request identity used if the worker exits without publishing a result.
-    identity: Identity,
+    handle: std::thread::JoinHandle<Completion>,
+    identity: Option<Identity>,
 }
 /// Owns the sole current save worker until its join completes.
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
@@ -216,7 +219,7 @@ fn try_worker_lock<T>(slot: &Mutex<T>) -> Option<std::sync::MutexGuard<'_, T>> {
 }
 
 /// Joins only a finished worker, consumes its result, and releases the save gate.
-pub(super) fn poll() -> Option<ResultMessage> {
+pub(super) fn poll_completion() -> Option<Completion> {
     if !busy() {
         return None;
     }
@@ -225,13 +228,24 @@ pub(super) fn poll() -> Option<ResultMessage> {
         let mut slot = try_worker_lock(&WORKER)?;
         slot.take_if(|worker| worker.handle.is_finished())?
     };
-    let result = worker.handle.join().unwrap_or_else(|_| ResultMessage::failure(
-        worker.identity,
-        "Save worker stopped unexpectedly; save not confirmed. Retry Save".into(),
-    ));
+    let result = worker.handle.join().unwrap_or_else(|_| {
+        let error = "Save worker stopped unexpectedly; save not confirmed. Retry Save".into();
+        match worker.identity {
+            Some(id) => Completion::Fighter(ResultMessage::failure(id, error)),
+            None => Completion::Settings(Err(error)),
+        }
+    });
     ACTIVE_SAVE.store(false, Ordering::Release);
     Some(result)
 }
+#[cfg(test)]
+pub(super) fn poll() -> Option<ResultMessage> {
+    match poll_completion()? {
+        Completion::Fighter(result) => Some(result),
+        Completion::Settings(_) => panic!("Expected a fighter save"),
+    }
+}
+
 /// Claims the exclusive save state only for a connected menu controller.
 fn claim_worker(available: bool) -> Result<(), &'static str> {
     if !available {
@@ -273,6 +287,27 @@ fn request_with(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
 }
 
 fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static) -> Result<(), String> {
+    spawn_worker(available, Some(job.identity()), move || {
+        let outcome = operation(&job);
+        let message = completion_message(&job, &outcome);
+        Completion::Fighter(ResultMessage::from_job(job, outcome.is_ok(), message))
+    })
+}
+
+pub(super) fn request_settings(settings: MenuPreferences, available: bool) -> String {
+    request_settings_at(PathBuf::from(CONFIG_PATH), settings, available)
+}
+
+fn request_settings_at(path: PathBuf, settings: MenuPreferences, available: bool) -> String {
+    let result = spawn_worker(available, None, move || {
+        Completion::Settings(write_settings(&path, settings).map(|()| settings))
+    });
+    result.err().unwrap_or_else(|| "Saving config.toml...".into())
+}
+
+fn spawn_worker(
+    available: bool, identity: Option<Identity>, operation: impl FnOnce() -> Completion + Send + 'static,
+) -> Result<(), String> {
     claim_worker(available)?;
     // Keep native thread ownership through completion. Detaching immediately
     // after creation overlapped the cached-menu destruction in crash reports.
@@ -280,15 +315,21 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
         ACTIVE_SAVE.store(false, Ordering::Release);
         return Err("Save busy; retry Save".into());
     };
-    let identity = job.identity();
-    match spawn_worker(job, operation) {
+    let handle = std::thread::Builder::new()
+        .name("menu-save".into())
+        .stack_size(WORKER_STACK_BYTES)
+        .spawn(move || {
+            drop(UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner()));
+            operation()
+        });
+    match handle {
         Ok(handle) => {
             *worker = Some(Worker { handle, identity });
             Ok(())
         }
         Err(error) => {
             ACTIVE_SAVE.store(false, Ordering::Release);
-            Err(error)
+            Err(format!("Cannot start save worker: {error}"))
         }
     }
 }
@@ -302,25 +343,29 @@ fn completion_message(job: &Job, outcome: &Result<bool, String>) -> String {
         Err(error) => format!("Save failed: {error}"),
     }
 }
-/// Starts a named, stack-sized worker and publishes one correlated result.
-fn spawn_worker(
-    job: Job,
-    operation: impl FnOnce(&Job) -> Result<bool, String> + Send + 'static,
-) -> Result<std::thread::JoinHandle<ResultMessage>, String> {
-    std::thread::Builder::new()
-        .name("recipe-save".into())
-        .stack_size(WORKER_STACK_BYTES)
-        .spawn(move || {
-            // Accept the first explicit save even if a cached view is being
-            // replaced. Only this background worker waits for that short edit;
-            // the input/render callbacks never wait or discard the snapshot.
-            let ui_gate = UI_SAVE_GATE.lock().unwrap_or_else(|e| e.into_inner());
-            drop(ui_gate);
-            let outcome = operation(&job);
-            let message = completion_message(&job, &outcome);
-            ResultMessage::from_job(job, outcome.is_ok(), message)
-        })
-        .map_err(|error| format!("Cannot start save worker: {error}"))
+pub(super) fn load_settings(path: &Path) -> Result<MenuPreferences, String> {
+    let source = live_source(path, &path.with_extension("toml.menu.tmp"))?;
+    MenuPreferences::parse(source.as_deref().unwrap_or_default())
+}
+
+fn write_settings(path: &Path, settings: MenuPreferences) -> Result<(), String> {
+    ensure_parent_directory(path)?;
+    let temp = path.with_extension("toml.menu.tmp");
+    let original = live_source(path, &temp)?;
+    let updated = settings.update(original.as_deref().unwrap_or_default())?;
+    if let Some(source) = &original {
+        if toml_format::same_document(source, &updated)? {
+            return ensure_unchanged(path, source);
+        }
+    }
+    if updated.len() as u64 > kirby_assist_core::sequence_config::MAX_FILE_BYTES {
+        return Err("config.toml exceeds the save limit".into());
+    }
+    if MenuPreferences::parse(&updated)? != settings {
+        return Err("Invalid menu settings".into());
+    }
+    publish_file(path, &temp, original.as_deref(), &updated, &path.with_extension("toml.menu.bak"))?;
+    verify_saved_bytes(path, &updated)
 }
 
 /// Publish the validated catalog only after verifying the saved bytes.
@@ -690,6 +735,9 @@ fn exists(path: &Path) -> Result<bool, String> {
 /// Bounded-reads and validates persisted sequence syntax.
 fn validate_file(path: &Path, destination: &Path) -> Result<(), String> {
     let source = String::from_utf8(read_bounded(path)?).map_err(|e| e.to_string())?;
+    if destination.file_name().is_some_and(|name| name == "config.toml") {
+        return MenuPreferences::parse(&source).map(|_| ());
+    }
     let owner = destination.file_stem().and_then(|s| s.to_str()).ok_or("Invalid fighter path")?;
     Catalog::parse_fighter_toml(&source, owner)?.validate(&FighterProfiles::default())
 }

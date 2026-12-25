@@ -4,10 +4,11 @@
 
 | File under `sd:/ultimate/kirby_assist/` | Sections |
 | --- | --- |
+| Optional `config.toml` | `[menu]` for appearance and `assistance_enabled` |
 | Optional `templates.toml` | Only `[template.id]` recipe starters |
 | `fighters/<profile>.toml` | `[profile.settings]` for overrides and `[profile.slot.id]` for recipes |
 
-The Standard pair uses compiled gameplay defaults. Shared startup and menu preferences are no longer loaded or written. Appearance, the reader (on by default) and [TCP telemetry](TELEMETRY.md) (off by default) are session-only. Only explicitly saved fighter overrides and recipes persist in the selected [fighter file](FIGHTERS.md#roster). Restart Smash after external changes.
+**Appearance → L + L3** or **TCP → Actions → Save settings** saves shared preferences in `sd:/ultimate/kirby_assist/config.toml`. Other TOML values are retained; formatting and comments may change. The previous file is backed up as `config.toml.menu.bak`. A missing file uses defaults. A read or parse error leaves assistance off; correct the file before retrying. The reader starts on and [TCP telemetry](TELEMETRY.md) starts off. Save fighter overrides and recipes separately in the selected [fighter file](FIGHTERS.md#roster). Restart Smash after external changes.
 
 ## Fighter overrides
 
@@ -52,7 +53,7 @@ Idle crouch is opt-in for every fighter and starts off. Crouch proximity require
 
 The editor uses up to 120% of panel width and 110% of panel height, capped at the display size.
 
-Adjust appearance in the menu. Numeric values are clamped. These are runtime controls, not TOML keys.
+Adjust appearance in the menu. Numeric values in `[menu]` are clamped. Set `assistance_enabled = false` for menu and telemetry without gameplay assistance (default `true`).
 
 | Key | Type / accepted bounds |
 | --- | --- |
@@ -70,7 +71,7 @@ Adjust appearance in the menu. Numeric values are clamped. These are runtime con
 
 ## Migration
 
-Back up the old installation. Keep `fighters/<profile>.toml`. Copy only `[template.id]` tables from `configs.toml` to optional `templates.toml` under `sd:/ultimate/kirby_assist/`. Do not copy `[settings]` or `[menu]`: neither table is supported. An old `configs.toml` is ignored and can be removed after backup. No file is needed if you have no shared templates. Validate the local folder before transferring it:
+Back up the old installation. Keep `fighters/<profile>.toml`. Copy only `[template.id]` tables from `configs.toml` to optional `templates.toml` under `sd:/ultimate/kirby_assist/`. The old plural `configs.toml` is ignored. Save appearance from the menu to create the singular `config.toml`. Validate the local fighter folder before transferring it:
 
 ```sh
 python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
@@ -83,7 +84,7 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 
 | Older item | Current path |
 | --- | --- |
-| `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Move supported fighter tables manually and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
+| Legacy fighter tables in `config.toml`, `config.txt`, `menu.json`, combined `sequences.txt` | Move supported fighter tables manually and [replace retired recipe spellings](SEQUENCE_SYNTAX_CHEATSHEET.md#migrating-older-recipes) |
 | `control_layout = "brother"` | Use `"default"` and match the [controller bindings](CONTROLS.md#controller-layouts) |
 | `auto_walk_spacing_percent` | Remove this unsupported setting |
 | `npad_id` | Use the compiled controller selection |

@@ -22,12 +22,18 @@ impl MenuSelection {
         Self::PAGE_ORDER[cycle(Self::page_position(category), Self::PAGE_ORDER.len(), forward)]
     }
 
+    pub const ASSISTANCE_CATEGORY: u8 = 2;
     pub const TELEMETRY_CATEGORY: u8 = 5;
     pub const DIAGNOSTICS_CATEGORY: u8 = 6;
     pub const TELEMETRY_SCROLL_STEPS: u8 = 8;
     pub const TELEMETRY_SECTIONS: [&'static str; 3] = [
         "Overview", "Assist decisions", "Training diagnostics",
     ];
+
+    pub fn assistance_switch_visible(&self) -> bool {
+        self.menu_action_cursor.is_none() && !self.recipe_editing && !self.managing()
+            && !self.assist_rule_page() && (self.tcp_page() || self.modes_menu)
+    }
 
     pub fn telemetry_page(&self) -> bool {
         self.tcp_page() || self.diagnostics_page()
@@ -167,7 +173,7 @@ impl MenuSelection {
         self.telemetry_section = usize::from(self.diagnostics_page());
         self.telemetry_scroll = 0;
         self.button_menu = self.training_category == 1;
-        self.modes_menu = self.training_category == 2;
+        self.modes_menu = self.training_category == Self::ASSISTANCE_CATEGORY;
         self.quick_menu = false;
         self.recipe_editing = false;
         self.mode_rule_list = false;

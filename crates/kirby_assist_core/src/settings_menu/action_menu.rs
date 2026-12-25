@@ -72,6 +72,9 @@ impl MenuSelection {
             actions.push("Toggle Native Reader");
             if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
         }
+        if appearance || self.tcp_page() {
+            actions.push("Save settings");
+        }
         if self.tuning_page {
             actions.push("Save fighter settings");
             if self.tuning_row < crate::config::fighter::COUNT { actions.push("Restore selected setting"); }
@@ -184,6 +187,24 @@ impl MenuSelection {
             }
             return Some(sample.consume(MAPPER_L | MAPPER_ZL | MAPPER_ZR));
         }
+        if (self.assistance_switch_visible() || self.appearance_page()) && self.binding_physical & MENU_L3 != 0 {
+            self.select_pending = false;
+            self.pad_quarantine |= MENU_L3;
+            if self.menu_action_cursor.is_none() && self.binding_pressed & MENU_L3 != 0
+                && sample.buttons == MAPPER_L && sample.quarantined & MENU_L3 == 0
+                && self.binding_physical & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R) == 0
+            {
+                if self.assistance_switch_visible() {
+                    self.assistance_off = !self.assistance_off;
+                    self.cancel_actions();
+                    self.changed();
+                    self.appearance_status = Some("Unsaved mode - save on Appearance".into());
+                } else {
+                    self.save_settings_requested = true;
+                }
+            }
+            return Some(sample.consume(MAPPER_L | MENU_L3));
+        }
         let select = sample.buttons & MENU_STICK_CLICK == 0 && std::mem::take(&mut self.select_pending) && sample.pad == 0;
         if sample.buttons & MENU_STICK_CLICK != 0 && sample.pad == 0 {
             if sample.pressed & MENU_STICK_CLICK != 0 {
@@ -276,6 +297,10 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
         self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
+        if action == "Save settings" && (self.appearance_page() || self.tcp_page()) {
+            self.save_settings_requested = true;
+            return;
+        }
         if self.tcp_page() {
             if action == "Toggle Live Editor" && !self.menu_hidden {
                 self.editor_toggle_requested = true;

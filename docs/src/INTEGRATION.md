@@ -19,7 +19,7 @@ Controller identity, game readiness, and supported native layout gate assistance
 | Menu missing | Check the ImGui host, runtime switch and first local controller |
 | Assists inactive | Check the reader on **TCP**, the runtime switch and the active fighter |
 | The wrong move comes out | Smash controller mapping, plugin layout, fighter state, and the recipe's emitted buttons |
-| Changes vanish after restart | Check the fighter save result. Appearance and telemetry are session-only. |
+| Changes vanish after restart | Check the fighter save result. For appearance and assistance mode, use **Appearance → L + L3** and wait for **Saved config.toml**. TCP resets to off. |
 | A reaction does not run | Enable its assist family, save its rule, then check eligibility and current ownership |
 | A previous version still runs | Check for duplicate or renamed NROs and compare the installed artifact with the intended release |
 

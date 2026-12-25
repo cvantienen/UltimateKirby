@@ -183,6 +183,37 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
 }
 
 #[test]
+fn stream_only_preserves_menu_navigation_and_does_not_consume_fighter_bindings() {
+    use kirby_assist_core::shared::native_input::*;
+    let _guard = live_menu::save_test_guard();
+    let mut menu = menu_with_jump_choices();
+    let sample = |menu: &mut live_menu::SettingsMenu, buttons| {
+        menu.input(live_menu::MenuInput {
+            available: true, gameplay: true, fighter_kind: Some(6), buttons, physical: buttons,
+            training: true, ..Default::default()
+        });
+    };
+    for buttons in [0, MAPPER_MINUS, 0, MAPPER_L] { sample(&mut menu, buttons); }
+    for _ in 0..5 {
+        sample(&mut menu, MAPPER_L | MAPPER_ZR);
+        sample(&mut menu, MAPPER_L);
+    }
+    sample(&mut menu, MAPPER_L | MAPPER_L3);
+    assert!(menu.assistance_off() && menu.take_assistance_reset());
+    sample(&mut menu, 0);
+    sample(&mut menu, MAPPER_MINUS);
+    sample(&mut menu, 0);
+    for buttons in [MAPPER_X, MAPPER_Y, MAPPER_L, MAPPER_R3, MAPPER_DPAD_UP] {
+        sample(&mut menu, buttons);
+        assert_eq!(menu.consumed & buttons, 0);
+        assert!(menu.preview_slot().is_none() && !menu.ledge_held);
+        sample(&mut menu, 0);
+    }
+    for buttons in [MAPPER_MINUS, 0, MAPPER_L, MAPPER_L | MAPPER_L3] { sample(&mut menu, buttons); }
+    assert!(!menu.assistance_off() && menu.take_assistance_reset());
+}
+
+#[test]
 fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
     let _save_guard = live_menu::save_test_guard();

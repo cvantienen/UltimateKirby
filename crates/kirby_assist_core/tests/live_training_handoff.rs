@@ -98,6 +98,7 @@ mod settings_menu {
     }
 
     impl SettingsMenu {
+        pub fn assistance_off(&self) -> bool { false }
         pub fn input(&mut self, input: MenuInput) {
             self.inputs += 1;
             self.consumed = input.buttons;

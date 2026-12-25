@@ -156,20 +156,23 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
 
     def test_battle_fallback_reserves_builtin_mode_buttons(self):
         body = section('src/live/mapper/physical_menu.rs',
-                       '            kirby_assist_core::shared::native_input::menu_button_reservation(',
+                       '            if menu.assistance_off() {',
                        '        };\n        controller::consume_menu_input')
         reservation = section('crates/kirby_assist_core/src/shared/input/native_input.rs',
                               'pub fn menu_button_reservation(', '\n}') + '\n}'
         harness = r'''
 mod kirby_assist_core { pub mod shared { pub mod native_input { RESERVATION }}}
-struct Menu { builtin_consumed: u32 }
-fn consume(battle_active: bool, menu_consumed: u32) -> u32 {
- let menu = Menu { builtin_consumed: 64 }; BODY
+struct Menu { builtin_consumed: u32, off: bool }
+impl Menu { fn assistance_off(&self) -> bool { self.off } }
+fn consume(battle_active: bool, menu_consumed: u32, off: bool) -> u32 {
+ let menu = Menu { builtin_consumed: 64, off }; BODY
 }
 #[test] fn fallback_keeps_mode_key_reserved_in_battle_only() {
- assert_eq!(consume(true, 0), 64);
- assert_eq!(consume(true, 1), 65);
- assert_eq!(consume(false, 65), 1);
+ assert_eq!(consume(true, 0, false), 64);
+ assert_eq!(consume(true, 1, false), 65);
+ assert_eq!(consume(false, 65, false), 1);
+ assert_eq!(consume(true, 1, true), 1);
+ assert_eq!(consume(false, 1, true), 1);
 }
 '''.replace('BODY', body).replace('RESERVATION', reservation)
         run_harness(harness)

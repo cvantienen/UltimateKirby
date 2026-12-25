@@ -259,9 +259,8 @@ fn build_report(section: usize) -> TelemetryReport {
             add(c"Controller", format!("P{}", crate::live::master_switch::player() + 1), false);
             add(c"Native Reader", reader.into(), false);
             add(c"Live Editor 42421", crate::live::live_editor::status(), false);
-            if available {
-                let hint = if enabled { "L + R3: Editor, reader, TCP" } else { "L + R3: Enable reader for TCP" };
-                add(c"Session only", hint.into(), false);
+            if available && !enabled {
+                add(c"TCP setup", "Enable Native Reader first".into(), true);
             }
             add(c"Receiver", "Private LAN / Send only".into(), false);
             add(c"Frames / bytes", format!("{} / {}", status.frames, status.bytes), false);

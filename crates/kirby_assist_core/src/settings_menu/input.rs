@@ -300,7 +300,9 @@ impl MenuSelection {
         let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview)
             | quarantined | self.pad_quarantine;
         if navigating {
-            mask & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS)
+            mask & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_L3 | MENU_STICK_CLICK | MAPPER_MINUS)
+        } else if self.assistance_off {
+            MAPPER_MINUS | (quarantined | self.pad_quarantine) & (MAPPER_DPAD_BUTTONS | MENU_L3 | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR)
         } else {
             mask
         }
@@ -370,6 +372,10 @@ impl MenuSelection {
             return mask;
         }
         if !sample.navigation && !sample.toggled {
+            if self.assistance_off {
+                self.binding_ready &= !self.binding_physical;
+                return MAPPER_MINUS;
+            }
             if self.quick_menu
                 && self.preview_slot.is_some()
                 && sample.pressed & (MAPPER_Y | MAPPER_A | MAPPER_B) != 0

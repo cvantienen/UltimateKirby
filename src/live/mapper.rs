@@ -145,11 +145,14 @@ unsafe fn prepare_mapper_overlay(
     }
     let frame = sample_physical_controller(controller, index, config, physical);
     // Menu bindings and Training shortcuts must use the same scene sample.
-    let Some(menu_consumed) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
+    let Some((menu_consumed, assist)) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
         INTERRUPT_PENDING.store(true, Ordering::Release);
         return Some(prep);
     };
     prep.menu_consumed = menu_consumed;
+    if !assist {
+        return Some(prep);
+    }
     // Revalidate identity on every refresh; never retain a pointer.
     super::refresh_selected_fighter(index);
     if let Ok(mut state) = STATE.try_lock() {

@@ -68,7 +68,10 @@ pub(super) struct Snapshot {
     #[cfg(test)]
     pub(super) dropdown: Option<CString>,
     pub(super) command_heading: Option<CString>,
-    pub(super) action_footer: Vec<CString>,
+    pub(super) action_bar: &'static CStr,
+    pub(super) shortcut: Option<&'static CStr>,
+    pub(super) action_list: Option<CString>,
+    pub(super) assistance_off: bool,
     pub(super) summary: Option<CString>,
     pub(super) popup_scroll: u8,
     pub(super) editor_workspace: bool,
@@ -235,8 +238,9 @@ impl Snapshot {
             && self.auto_mash == auto_mash
             && self.damage_sticks == selection.damage_sticks()
             && self.appearance == selection.appearance
+            && self.assistance_off == selection.assistance_off
             && self.status.as_ref().map(|status| status.to_bytes())
-                == if selection.appearance_page() {
+                == if selection.appearance_page() || selection.tcp_page() {
                     selection.appearance_status.as_deref()
                 } else {
                     selection.save_status.as_deref()
@@ -414,34 +418,18 @@ fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: 
     format!("{name} · {title}")
 }
 
-/// Cache complete labels in descending width so drawing never formats or allocates.
-fn action_footer(selection: &MenuSelection, commands: &[CString]) -> Vec<CString> {
-    let single = |label: &str| vec![CString::new(format!("L+R3  {label}")).unwrap()];
-    if let Some(cursor) = selection.menu_action_cursor {
-        return commands.get(cursor).map_or_else(|| single("Confirm"), |label| {
-            single(&format!("Confirm: {}", label.to_string_lossy()))
-        });
+fn action_bar(selection: &MenuSelection) -> (&'static CStr, bool) {
+    if selection.menu_action_cursor.is_some() {
+        return (c"L+R3 Confirm  |  L+Left/Right Back", true);
     }
     if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
         let section = selection.tuning_row - kirby_assist_core::config::fighter::COUNT;
-        return single(if selection.tuning_section_expanded(section) { "Collapse section" } else { "Expand section" });
+        return (if selection.tuning_section_expanded(section) { c"L+R3  Collapse section" } else { c"L+R3  Expand section" }, true);
     }
     if selection.appearance_page() && selection.appearance_row >= 12 {
-        return single(if selection.appearance_row == 12 { "Restore defaults" } else { "Undo appearance" });
+        return (if selection.appearance_row == 12 { c"L+R3  Restore defaults" } else { c"L+R3  Undo appearance" }, true);
     }
-    let mut actions = commands;
-    if actions.len() > 1 && actions.last().is_some_and(|s| s.as_bytes() == b"Back") {
-        actions = &actions[..actions.len() - 1];
-    }
-    let labels: Vec<_> = actions.iter().take(4).map(|s| s.to_string_lossy()).collect();
-    let mut previews = Vec::new();
-    for shown in (1..=labels.len()).rev() {
-        let mut text = format!("L+R3  {}", labels[..shown].join("  /  "));
-        if shown < actions.len() { text.push_str(&format!("  +{}", actions.len() - shown)); }
-        previews.push(CString::new(text).unwrap());
-    }
-    previews.push(CString::new(format!("L+R3  Actions ({})", actions.len())).unwrap());
-    previews
+    (c"L+R3  Actions", false)
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -471,7 +459,7 @@ pub(super) fn build(
         }
         panel
     };
-    let status_source = if selection.appearance_page() {
+    let status_source = if selection.appearance_page() || selection.tcp_page() {
         selection.appearance_status.as_deref()
     } else {
         selection.save_status.as_deref()
@@ -661,6 +649,13 @@ pub(super) fn build(
             selection.recipe_input_error(&profile.menu_options)
         } else { None }
     } else { None };
+    let (action_bar, direct) = action_bar(selection);
+    let action_list = if direct {
+        None
+    } else {
+        let labels: Vec<_> = commands.iter().map(|s| s.to_string_lossy()).collect();
+        Some(CString::new(labels.join("  |  ")).map_err(|_| "Invalid action list")?)
+    };
     Ok(Snapshot {
         summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
@@ -673,7 +668,20 @@ pub(super) fn build(
         }),
         #[cfg(test)]
         dropdown: selection.dropdown_title().map(|s| CString::new(s).unwrap()),
-        action_footer: action_footer(selection, &commands),
+        action_bar,
+        shortcut: if selection.menu_action_cursor.is_some() {
+            None
+        } else if selection.appearance_page() {
+            Some(c"L+L3  Save settings")
+        } else if selection.assistance_switch_visible() {
+            Some(if selection.assistance_off { c"L+L3  Assistance: OFF" } else { c"L+L3  Assistance: ON" })
+        } else if selection.assistance_off {
+            Some(c"Assist OFF (TCP)")
+        } else {
+            None
+        },
+        action_list,
+        assistance_off: selection.assistance_off,
         commands,
         popup_scroll: selection.popup_scroll,
         editor_workspace,

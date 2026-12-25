@@ -143,7 +143,7 @@ static BATTLE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static BATTLE_HUD: view::BattleHud = view::BattleHud::new();
 
 pub(super) fn publish_battle_hud(selection: &MenuSelection) {
-    if super::super::CONFIG.get().is_some() {
+    if !selection.assistance_off && super::super::CONFIG.get().is_some() {
         publish_hud(selection, super::super::master_switch::player());
     } else {
         BATTLE_HUD.clear();

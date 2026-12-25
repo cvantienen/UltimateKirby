@@ -32,7 +32,7 @@ use crate::shared::native_input::{
     ControlLayout, MAPPER_A, MAPPER_B, MAPPER_DPAD_BUTTONS, MAPPER_L, MAPPER_MINUS, MAPPER_PLUS,
     MAPPER_R, MAPPER_X, MAPPER_Y, MAPPER_ZL, MAPPER_ZR,
 };
-pub use appearance::{Appearance, ThemeScheme, THEMES};
+pub use appearance::{Appearance, MenuPreferences, ThemeScheme, THEMES};
 pub use choices::Choice;
 pub use editor::{action_presets, RecipeField};
 
@@ -270,6 +270,8 @@ impl RecipePanel {
 #[derive(Default)]
 pub struct MenuSelection {
     pub appearance: Appearance,
+    pub assistance_off: bool,
+    pub save_settings_requested: bool,
     previous_appearance: Option<Appearance>,
     pub appearance_row: usize,
     dropdown: Option<dropdown::Dropdown>,
@@ -659,6 +661,7 @@ impl MenuSelection {
     }
     /// One-shot menu requests live for a single input sample.
     fn clear_requests(&mut self) {
+        self.save_settings_requested = false;
         self.save_requested = false;
         self.delete_requested = false;
         self.default_requested = false;
@@ -750,8 +753,8 @@ impl MenuSelection {
         self.clear_requests();
         // Keep held navigation and assigned recipes out of gameplay even
         // when L is released while the save worker is still busy.
-        physical & (MAPPER_MINUS | self.pad_quarantine | self.button_latch
-            | self.recipe_sources | if navigating { MAPPER_L } else { 0 })
+        let bindings = if self.assistance_off { 0 } else { self.button_latch | self.recipe_sources };
+        physical & (MAPPER_MINUS | self.pad_quarantine | bindings | if navigating { MAPPER_L } else { 0 })
     }
     /// A momentary Training save/load may resume held-L practice, never Y.
     pub fn resume_training_ledge_hold(&mut self) {

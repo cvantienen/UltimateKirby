@@ -786,9 +786,9 @@ fn retained_appearance_adjustments_are_not_discarded_on_the_next_poll() {
     selection.appearance_row = 1;
     menu.input_retained_presentation(input(0));
     menu.input_retained_presentation(input(MAPPER_L | MAPPER_DPAD_RIGHT));
-    assert_eq!(menu.appearance.scale, kirby_assist_core::settings_menu::Appearance::default().scale + 5);
+    assert_eq!(menu.preferences.appearance.scale, kirby_assist_core::settings_menu::Appearance::default().scale + 5);
     menu.input_retained_presentation(input(0));
-    assert_eq!(menu.current().unwrap().appearance.scale, menu.appearance.scale);
+    assert_eq!(menu.current().unwrap().appearance.scale, menu.preferences.appearance.scale);
     assert!(!menu.scope && !menu.ledge_held);
 }
 

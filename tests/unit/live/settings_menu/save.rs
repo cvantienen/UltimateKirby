@@ -27,6 +27,34 @@ impl Drop for Directory {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+#[test]
+fn global_settings_round_trip_preserves_other_keys_and_recovers_rollback() {
+    let dir = Directory::new();
+    let path = dir.0.join("config.toml");
+    let mut settings = load_settings(&path).unwrap();
+    assert!(!path.exists());
+    settings.appearance.theme = 3;
+    settings.assistance_off = true;
+    let _guard = WORKER_TEST.lock().unwrap();
+    assert!(request_settings_at(path.clone(), settings, true).starts_with("Saving"));
+    assert!(request(job(), true).contains("retry"));
+    wait_for_result();
+    let Some(Completion::Settings(result)) = poll_completion() else { panic!("wrong save result") };
+    assert_eq!(result.unwrap(), settings);
+    assert_eq!(load_settings(&path).unwrap(), settings);
+    let original = "[settings]\nother = 17\n[menu]\nfuture = true\n";
+    fs::write(&path, original).unwrap();
+    write_settings(&path, settings).unwrap();
+    assert_eq!(fs::read_to_string(path.with_extension("toml.menu.bak")).unwrap(), original);
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("other = 17") && saved.contains("future = true"));
+    fs::rename(&path, recovery_path(&path)).unwrap();
+    assert_eq!(load_settings(&path).unwrap(), settings);
+    fs::write(&path, "[invalid").unwrap();
+    assert!(write_settings(&path, settings).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "[invalid");
+}
+
 fn wait_for_result() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while !has_result() {
@@ -275,7 +303,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
         };
         posted.send(()).unwrap();
         finish.recv_timeout(timeout).expect("save teardown was not released");
-        result
+        Completion::Fighter(result)
     });
     *WORKER.lock().unwrap() = Some(Worker {
         handle,
@@ -285,7 +313,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
             index: 0,
             ..job()
         }
-        .identity(),
+        .identity().into(),
     });
     result_ready.recv_timeout(timeout).expect("save worker did not prepare its result");
     assert!(!has_result());
@@ -862,7 +890,7 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
                 tuning,
                 ..job()
             }
-            .identity(),
+            .identity().into(),
         });
         wait_for_result();
         let result = poll().unwrap();

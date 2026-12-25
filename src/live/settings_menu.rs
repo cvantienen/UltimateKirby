@@ -5,7 +5,7 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
 use kirby_assist_core::assistance::posture::TiltSettings;
-use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
+use kirby_assist_core::settings_menu::{MenuPreferences, MenuRow, MenuSelection};
 use kirby_assist_core::live_input::LiveConfig;
 use std::collections::BTreeMap;
 
@@ -116,6 +116,18 @@ pub(super) fn save_test_guard() -> std::sync::MutexGuard<'static, ()> {
 /// Performs startup recovery of an interrupted saved-file update.
 pub(super) fn recover_saved_file() {
     save::recover();
+    let path = std::path::Path::new(kirby_assist_core::config::document::CONFIG_PATH);
+    let settings = save::load_settings(path);
+    if let Ok(mut state) = super::STATE.lock() {
+        let menu = state.presentation.settings_menu.get_or_insert_with(SettingsMenu::default);
+        match settings {
+            Ok(settings) => menu.preferences = settings,
+            Err(error) => {
+                menu.preferences.assistance_off = true;
+                menu.settings_notice = Some(format!("Cannot load config.toml: {error}"));
+            }
+        }
+    }
 }
 
 pub(super) fn missing_saved_file(error: &std::io::Error) -> bool {
@@ -200,7 +212,7 @@ pub(super) fn poll_maintenance() {
     } else {
         // The owner may have been removed after Training ended. Join only an
         // already-finished worker and release its result instead of retaining it.
-        drop(save::poll());
+        drop(save::poll_completion());
         if cleanup {
             CLEANUP_PENDING.store(false, Ordering::Release);
         }
@@ -210,7 +222,9 @@ pub(super) fn poll_maintenance() {
 #[derive(Default)]
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
-    appearance: kirby_assist_core::settings_menu::Appearance,
+    preferences: MenuPreferences,
+    settings_notice: Option<String>,
+    reset_assistance: bool,
     /// Selections retained by native fighter kind.
     selections: BTreeMap<i32, MenuSelection>,
     /// Native fighter kind currently selected by the menu.
@@ -304,8 +318,32 @@ impl SelectionCache {
     }
 }
 
+fn route_preferences(
+    selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput,
+    preferences: &mut MenuPreferences, reset: &mut bool, notice: &mut Option<String>,
+) -> u32 {
+    selection.sync_appearance(preferences.appearance);
+    if selection.assistance_off != preferences.assistance_off {
+        selection.assistance_off = preferences.assistance_off;
+        selection.appearance_status = None;
+        selection.content_changed();
+    }
+    let mask = route_input(selection, options, input);
+    *reset |= preferences.assistance_off != selection.assistance_off;
+    preferences.appearance = selection.appearance;
+    preferences.assistance_off = selection.assistance_off;
+    if !selection.menu_hidden && (selection.appearance_page() || selection.tcp_page()) {
+        if let Some(message) = notice.take() {
+            selection.appearance_status = Some(message);
+            selection.content_changed();
+        }
+    }
+    mask
+}
+
 /// Routes local edits and permits live recipe tests only in Training gameplay.
 pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput) -> u32 {
+    let input = input.for_gameplay(!selection.assistance_off);
     let MenuInput { bindings_blocked, buttons, training, .. } = input;
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
@@ -346,6 +384,14 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
             selection.reader_unavailable = !available;
             selection.content_changed();
         }
+    }
+    if std::mem::take(&mut selection.save_settings_requested) {
+        let settings = MenuPreferences {
+            appearance: selection.appearance.validated(),
+            assistance_off: selection.assistance_off,
+        };
+        selection.appearance_status = Some(save::request_settings(settings, input.available));
+        selection.content_changed();
     }
     if !training && !bindings_blocked && selection.preview_slot.is_some_and(|slot| !slot.is_button()) {
         selection.preview_slot = None;
@@ -407,10 +453,26 @@ impl SettingsMenu {
     }
     /// Polls the save worker and reconciles a completed result.
     pub(super) fn poll_save_result(&mut self) {
-        if let Some(result) = save::poll() {
-            self.apply_save_result(result, PROFILES.get());
+        match save::poll_completion() {
+            Some(save::Completion::Fighter(result)) => self.apply_save_result(result, PROFILES.get()),
+            Some(save::Completion::Settings(result)) => {
+                self.settings_notice = Some(match result {
+                    Ok(saved) if saved == self.preferences => "Saved config.toml".into(),
+                    Ok(_) => "Saved earlier settings; newer edits unsaved".into(),
+                    Err(error) => format!("Save failed: {error}"),
+                });
+            }
+            None => {}
         }
     }
+    pub(super) fn assistance_off(&self) -> bool {
+        self.preferences.assistance_off
+    }
+
+    pub(super) fn take_assistance_reset(&mut self) -> bool {
+        std::mem::take(&mut self.reset_assistance)
+    }
+
     /// Combines the base enablement with current ledge/sequence holds.
     pub fn sequence_enabled(&self, base: bool) -> bool {
         base || self.ledge_held || self.scoped().is_some_and(|s| s.preview_slot.is_some())
@@ -622,10 +684,9 @@ impl SettingsMenu {
             return 0;
         };
         selection.set_fighter_browser(false, &[]);
-        selection.sync_appearance(self.appearance);
         self.scope = false;
-        self.consumed = route_input(selection, &profile.menu_options, input.for_gameplay(false));
-        self.appearance = selection.appearance;
+        self.consumed = route_preferences(selection, &profile.menu_options, input.for_gameplay(false),
+            &mut self.preferences, &mut self.reset_assistance, &mut self.settings_notice);
         apply_mash_toggle(&mut self.auto_mash, input.mash_default, selection);
         self.builtin_consumed = selection.builtin_consumed;
         self.native_buttons = input.buttons;
@@ -689,7 +750,6 @@ impl SettingsMenu {
         self.poll_save_result();
         self.scope = gameplay;
         let selection = self.selections.get_mut(&kind).unwrap();
-        selection.sync_appearance(self.appearance);
         selection.set_fighter_browser(browsing, if browsing { fighter_roster() } else { &[] });
         if let Some(page) = self.pending_page.take().filter(|_| browsing) {
             selection.reset_inputs();
@@ -712,8 +772,9 @@ impl SettingsMenu {
         }
         let options = &profile.menu_options;
         let route = input.for_gameplay(gameplay);
-        self.consumed = route_input(selection, options, route);
-        self.appearance = selection.appearance;
+        self.consumed = route_preferences(selection, options, route,
+            &mut self.preferences, &mut self.reset_assistance, &mut self.settings_notice);
+        self.scope &= !self.preferences.assistance_off;
         #[cfg(not(test))]
         if fighter_present {
             menu::publish_battle_hud(selection);
@@ -739,7 +800,7 @@ impl SettingsMenu {
             selection.end_playback(None);
             selection.cancel_actions();
         }
-        self.ledge_held = gameplay && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
+        self.ledge_held = self.scope && (selection.preview_slot.is_some() || selection.ledge_held(buttons));
         self.resolved.refresh_settings(selection, profile, input.base);
         persistence::request_saves(selection, kind, options, available, &mut self.pending_batch);
 

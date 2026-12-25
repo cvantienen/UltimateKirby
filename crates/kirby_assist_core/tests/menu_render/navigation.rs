@@ -1,5 +1,5 @@
 #[test]
-fn action_preview_stays_below_content_and_status_messages_stay_at_the_top() {
+fn action_bar_precedes_page_content_and_preserves_status_messages() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
@@ -8,7 +8,10 @@ fn action_preview_stays_below_content_and_status_messages_stay_at_the_top() {
     menu.input(0, &profile.menu_options);
     let empty = view::build(profile, &menu, false, 0).unwrap();
     let empty_text = draw(&empty, false);
-    assert!(empty_text.iter().any(|text| text.starts_with("L+R3  Open Sequence Editor")));
+    assert!(empty_text.iter().any(|text| text == "L+R3  Actions"));
+    for command in &empty.commands {
+        assert!(empty_text.iter().any(|text| text.contains(command.to_str().unwrap())));
+    }
     menu.save_status = Some("Save failed: device unavailable".into());
     let status = view::build(profile, &menu, false, 0).unwrap();
     draw(&status, false);
@@ -17,8 +20,28 @@ fn action_preview_stays_below_content_and_status_messages_stay_at_the_top() {
         let message = trace.layout_text.iter().position(|(_, text, _, _)| text == "Save failed: device unavailable").unwrap();
         let heading = trace.layout_text.iter().position(|(_, text, _, _)| text.ends_with(" / Ledge")).unwrap();
         assert!(message > heading);
-        assert!(!trace.text.iter().any(|text| text.starts_with("Hold L")));
+        let bar = trace.layout_text.iter().position(|(_, text, _, _)| text == "L+R3  Actions").unwrap();
+        assert!(heading < bar && bar < message);
     });
+}
+
+#[test]
+fn global_controls_are_visible_above_the_workspace() {
+    let profiles = profiles();
+    let profile = profiles.profile(15).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    menu.assistance_off = true;
+    for (page, text) in [(2, "L+L3  Assistance: OFF"), (4, "L+L3  Save settings"), (5, "L+L3  Assistance: OFF")] {
+        menu.set_training_category(page);
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        let lines = draw(&snapshot, false);
+        assert!(lines.iter().any(|line| line == text));
+        assert!(lines.iter().any(|line| line.contains("ZL/ZR")));
+        if page != 2 {
+            assert!(lines.iter().any(|line| line.contains("Save settings")));
+        }
+    }
 }
 
 #[test]
@@ -96,7 +119,7 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
         assert_eq!(trace.begins, trace.ends);
         assert!(trace.text.iter().any(|text| text.ends_with(" / TCP")));
         assert!(trace.text.iter().any(|text| text == "TCP 42420 / Off"));
-        for label in ["Native Reader", "On", "Session only", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
+        for label in ["Native Reader", "On", "L+L3  Assistance: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
             assert!(trace.text.iter().any(|text| text == label), "{label}");
         }
         assert_eq!(
@@ -902,7 +925,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         input(&mut menu, p, MAPPER_L, true);
         let focused = view::build(p, &menu, false, 0).unwrap();
         assert_eq!(focused.command_cursor, Some(0));
-        assert!(focused.action_footer[0].to_bytes().starts_with(b"L+R3  Confirm: "));
+        assert!(focused.action_bar.to_bytes().starts_with(b"L+R3 Confirm"));
         assert_eq!(focused.body, before.body);
         assert_eq!(focused.row, before.row);
         assert_eq!(focused.location, before.location);
@@ -1131,7 +1154,7 @@ fn actions_overlay_preserves_full_width_content_and_stays_inside_display() {
             let content_width = TRACE.with(|trace| {
                 let trace = trace.borrow();
                 assert!(!trace.finished.iter().any(|region| region.name == "##commands"));
-                assert!(!trace.text.iter().any(|text| text == "Open Sequence Editor"));
+                assert!(trace.text.iter().any(|text| text == "L+R3  Actions"));
                 trace.finished.iter().find(|region| region.name == "##page_content").unwrap().width
             });
             menu.menu_action_cursor = Some(0);
@@ -1186,7 +1209,7 @@ fn full_theme_palette_is_scoped_to_menu_and_restored_for_badge_and_toast() {
 }
 
 #[test]
-fn footer_tracks_direct_section_actions_and_field_commands() {
+fn action_bar_tracks_direct_section_actions_and_field_commands() {
     let profiles = profiles();
     let profile = profiles.profile(15).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);

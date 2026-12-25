@@ -1,5 +1,4 @@
-//! Global preferences reset to compiled defaults on each launch. Only fighter
-//! documents and optional shared templates are loaded, before hooks run.
+//! Load menu preferences, fighter documents and optional shared templates before hooks run.
 #[cfg(test)]
 use std::io::{self, Read};
 #[cfg(test)]
@@ -38,7 +37,6 @@ fn load_on_worker() -> Result<LoadedConfig, String> {
     load_fighters(&mut catalog, &profiles, bytes);
     if let Ok(mut state) = super::STATE.lock() {
         state.combat.reactions.prepare();
-        state.presentation.settings_menu.get_or_insert_with(Default::default);
     }
     prepare_runtime(catalog, profiles)
 }

@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn shortcuts_are_page_scoped_and_do_not_repeat_or_claim_gameplay_buttons() {
+    let presets = MenuPresets::EMPTY;
+    let mut menu = MenuSelection::new(&presets);
+    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.menu_hidden = false;
+    menu.input(0, &presets);
+    menu.input(MAPPER_L, &presets);
+    let chord = MAPPER_L | MENU_L3 | crate::shared::native_input::MAPPER_DIGITAL_L;
+    let consumed = menu.input(chord, &presets);
+    assert_eq!(consumed & (MAPPER_L | MENU_L3), MAPPER_L | MENU_L3);
+    assert!(menu.assistance_off);
+    menu.input(chord, &presets);
+    assert!(menu.assistance_off && !menu.save_settings_requested);
+    menu.input(0, &presets);
+    menu.input(MAPPER_MINUS, &presets);
+    menu.input(0, &presets);
+    let physical = MAPPER_L | MAPPER_X | MAPPER_Y | MENU_L3 | MENU_STICK_CLICK | DPAD_DOWN;
+    assert_eq!(menu.input(physical, &presets) & physical, 0);
+    assert!(menu.assistance_off && menu.preview_slot.is_none());
+    menu.input(0, &presets);
+    menu.input(MAPPER_MINUS, &presets);
+    menu.input(MAPPER_L, &presets);
+    menu.input(chord, &presets);
+    assert!(!menu.assistance_off);
+    menu.input(MAPPER_L, &presets);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
+    menu.input(chord, &presets);
+    assert!(menu.save_settings_requested);
+    menu.input(chord, &presets);
+    assert!(!menu.save_settings_requested);
+}
+
+#[test]
 fn runtime_appearance_is_clamped() {
     let v = Appearance {
         scale: u16::MAX, text_size: 0, anchor: u8::MAX, theme: u8::MAX,
@@ -101,7 +134,7 @@ fn settings_navigation_adjustment_reset_and_undo_never_start_actions() {
     tap(&mut m, DPAD_DOWN);
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.scale, 105);
-    assert!(!m.menu_actions().contains(&"Save appearance"));
+    assert!(m.menu_actions().contains(&"Save settings"));
     super::super::select_menu_action(&mut m, &p, "Undo appearance", true);
     assert_eq!((m.appearance.theme, m.appearance.scale), (1, 100));
     assert!(!m.save_requested && m.preview_slot.is_none());
@@ -174,7 +207,7 @@ fn narrow_dimensions_survive_validation_and_controller_adjustments() {
     m.input(0, &p);
     m.input(MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT, &p);
     assert_eq!(m.appearance.width, 260);
-    assert!(m.appearance_status.as_ref().unwrap().contains("session only"));
+    assert!(m.appearance_status.as_ref().unwrap().contains("Unsaved"));
 }
 
 #[test]

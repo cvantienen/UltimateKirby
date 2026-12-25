@@ -2,6 +2,7 @@
 use std::io::{self, Read};
 
 pub const MAX_AGGREGATE_BYTES: u64 = 4 * 1024 * 1024;
+pub const CONFIG_PATH: &str = "sd:/ultimate/kirby_assist/config.toml";
 pub const TEMPLATES_PATH: &str = "sd:/ultimate/kirby_assist/templates.toml";
 pub const FIGHTERS_PATH: &str = "sd:/ultimate/kirby_assist/fighters";
 

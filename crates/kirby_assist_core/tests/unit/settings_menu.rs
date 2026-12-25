@@ -729,7 +729,7 @@ fn appearance_geometry_edits_apply_without_changing_gameplay() {
         .appearance_status
         .as_deref()
         .unwrap()
-        .contains("session only"));
+        .contains("Unsaved"));
 }
 
 #[test]

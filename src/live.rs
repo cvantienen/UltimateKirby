@@ -197,6 +197,8 @@ fn assist_report() -> Option<kirby_assist_core::shared::reliability::AssistRepor
     let mut report = state.delivery.trace.report(state.delivery.latency);
     let inactive = if !RUNTIME_ENABLED.load(Ordering::Acquire) {
         Some("Assistance disabled")
+    } else if state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.assistance_off()) {
+        Some("Assistance off - menu and telemetry only")
     } else if !CONFIG.get().is_some_and(|config| config.controls.enabled) {
         Some("Assistance disabled in settings")
     } else if passive_execution() {

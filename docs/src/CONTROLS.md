@@ -10,10 +10,14 @@ P1 starts active each launch. Press and release **Minus** alone on another conne
 | **L + D-pad** with the menu open | Up/Down selects a row. Left/Right changes its value or opens a field picker |
 | **L + R3** | Press and release R3 while holding L to open Actions or confirm the selected action. Up/Down chooses; Left/Right closes Actions |
 | **L + ZL/ZR** | Previous/next menu page |
+| **L + L3** on **Appearance** | Save appearance and the global Assistance switch to `config.toml` |
+| **L + L3** on **Assistance** or **TCP** | Toggle gameplay assistance without disabling the menu or reader |
 | **X/Y, D-pad, L3/R3** without navigation | Use the saved fighter-specific button assignment |
 | **Plus + Minus** | Hold for 0.35 seconds, then release for at least 0.15 seconds. You can disable assistance in battle and re-enable it outside battle |
 
-The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, **TCP**, and **Diagnostics**. The breadcrumb shows the current page. The bottom strip previews actions for the highlighted row. `+N` counts additional actions. Hold **L** and click **R3** to open the full list, then use Up/Down and click **R3** again while holding **L** to confirm the displayed choice. Fighter section headers and Appearance reset/undo rows show their direct action instead. Appearance groups text, panel size, placement, surface and reset controls; sliders show current values. The default panel width is 480 px at 720p. Menu navigation reserves its inputs through release.
+The menu pages are **Ledge**, **Buttons**, **Assistance**, **Fighter settings**, **Appearance**, **TCP**, and **Diagnostics**. The top bar shows navigation and the highlighted row’s commands. Hold **L** and click **R3** for the complete list. Keep holding **L**: Up/Down selects, R3 confirms, and Left/Right dismisses. Longer lists follow the selection. Fighter section headers and Appearance reset/undo rows show their direct action instead.
+
+**Stream without assists:** Open **TCP**, hold **L** and click **L3** until Assistance reads **OFF**. Enable **Toggle TCP telemetry** separately. Close with Minus for ordinary controller input without fighter helpers, automatic actions or recipe playback. To keep this mode after restarting, choose **TCP → Actions → Save settings**. The same shortcut switches assistance back on. This is separate from the Plus + Minus master switch, which also disables the menu.
 
 On **TCP**, choose **Toggle Live Editor** for a session-only [pairing code](WORKBENCH.md#live-editor). For telemetry, open Actions with **L + R3**, select **Toggle Native Reader** or **Toggle TCP telemetry** and confirm with **L + R3**. The reader starts on. The TCP action appears only while the reader is enabled. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
 
@@ -45,7 +49,7 @@ In Training, **ZL + Up/Down** passes through while held. **Plus**, **B + Up/Down
 
 ## Fighter settings and appearance
 
-Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. Appearance changes apply only to this session. [Settings reference](SETTINGS_REFERENCE.md)
+Use **Fighter settings** and **Assistance** for per-fighter numbers and switches. **Modified settings** shows saved and draft values. Select an entry to jump to it. **Restore selected setting** clears an override, and **Save fighter settings** writes the fighter file. On **Appearance**, hold **L** and click **L3** to save global preferences. Wait for **Saved config.toml** before closing Smash. [Settings reference](SETTINGS_REFERENCE.md)
 
 
 On **Diagnostics**, hold **L** and use Left/Right to switch reports and Up/Down to scroll.

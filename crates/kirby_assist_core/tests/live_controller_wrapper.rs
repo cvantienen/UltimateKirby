@@ -263,7 +263,9 @@ fn native_scene_publication_and_contended_sampling_fail_closed() {
         .split("unsafe fn compose_overlay(").next().unwrap();
     assert!(prepare.find("!output.cast::<MappedInputs>().is_aligned()").unwrap()
         < prepare.find("trace(controller)").unwrap());
-    let sampling = prepare.find("let Some(menu_consumed) = update_mapper_menu_and_input(").unwrap();
+    let sampling = prepare.find("let Some((menu_consumed, assist)) = update_mapper_menu_and_input(").unwrap();
+    let bypass = prepare.split_once("if !assist {").unwrap().1.split_once("refresh_selected_fighter(index)").unwrap().0;
+    assert!(bypass.contains("return Some(prep);"));
     let passthrough = prepare[sampling..].find("return Some(prep);").unwrap() + sampling;
     assert!(sampling < passthrough && passthrough < prepare.find("refresh_selected_fighter(index)").unwrap());
     assert!(prepare.find("prep.menu_consumed = menu_consumed").unwrap()
