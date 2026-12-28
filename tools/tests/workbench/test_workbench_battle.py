@@ -2083,6 +2083,35 @@ def test_mirror_match_activity_distinguishes_object_zero():
     assert 'Mario #0' in text and 'Mario #65536' in text
 
 
+def test_spectate_mode_without_local_mapper_preserves_legacy_context():
+    from receive_telemetry import decode_scene
+    base = struct.pack('<BBBBIII', 2, 0, 1, 25, 0x07020000, 3, 0)
+    for context in (0, 13):
+        extra = struct.pack('<4B8II32s', 1, 0, 1, context << 4, *([0] * 8), 0, b'')
+        assert decode_scene(base + extra)['match_class'] == 'spectating'
+    raw = recording_v4(query_tlv(53, value=0, object_id=0xffffffff)
+                       + query_tlv(68, object_id=0xffffffff)
+                       + query_tlv(70, 3, 0x07020000, object_id=0xffffffff) + coverage_tlv())
+    assert decode(raw)['records'][0]['match_class'] == 'spectating'
+
+
+def test_extended_scene_preserves_disconnected_and_neutral_controllers():
+    import io
+    from receive_telemetry import decode_scene, envelopes
+    base = struct.pack('<BBBBIII', 0, 255, 1, 0, 0x01000000, 1, 0)
+    extra = struct.pack('<4B8II32s', 1, 1, 5, 0x13, 0, 0, 32, 0, 0, 0, 0, 0, 7, b'menu_test')
+    packet = list(envelopes(io.BytesIO(envelope(1) + envelope(5, 1, base + extra))))[-1]
+    scene = decode_scene(packet.payload)
+    assert scene['buttons'] is None and scene['controller_buttons'][:3] == [0, None, 32]
+    assert scene['last_menu_module'] == 'menu_test' and scene['context'] == 'Menu hub'
+    assert scene['observation_status'] == 'phase stale or missing'
+    for offset, invalid in [(16, 2), (17, 8), (18, 7), (19, 255), (56, 255)]:
+        bad = bytearray(packet.payload)
+        bad[offset] = invalid
+        with pytest.raises(ValueError):
+            decode_scene(bad)
+
+
 def test_scene_context_requires_consistent_native_evidence():
     from receive_telemetry import decode_scene
 
@@ -2092,11 +2121,11 @@ def test_scene_context_requires_consistent_native_evidence():
     hub = scene(0x01000000)
     assert hub['context'] == 'Menu hub' and hub['training'] is None
     assert scene(0x02010000)['context'] == 'Smash'
-    for word in (0x07010100, 0x07010101):
+    for word in (0x07010100, 0x07010101, 0x07010102):
         assert scene(word)['context'] == 'Quickplay'
         assert scene(word, initialized=0)['context'] is None
         assert scene(word, 2, 0)['context'] is None
-    assert scene(0x07010102)['context'] is None
+    assert scene(0x07010103)['context'] is None
     assert scene(0x07010200)['context'] == scene(0x07010200, 2, 0)['context'] == 'Battle Arena'
     assert scene(0x07010200, 2, 1)['context'] is None
     assert scene(0x07010200, valid=0)['context'] is None
@@ -2106,6 +2135,14 @@ def test_scene_context_requires_consistent_native_evidence():
     assert scene(0x04040000, initialized=0)['context'] is None
     assert scene(0x04040000, valid=0)['context'] is None
     assert scene(0x04040001)['context'] is None
+    for raw, label in [('00000104', 'Classic Mode'), ('00010204', 'Century Smash'),
+                       ('00020204', 'All-Star Smash'), ('00030204', 'Cruel Smash'),
+                       ('00010304', 'Home-Run Contest (Solo)'), ('00020304', 'Home-Run Contest (Co-op)'),
+                       ('00030304', 'Home-Run Contest (Versus)')]:
+        word = int.from_bytes(bytes.fromhex(raw), 'little')
+        assert scene(word)['context'] == label
+        assert scene(word, 2, 1)['context'] is None
+        assert scene(word, initialized=0)['context'] is None
 
 
 def test_game_logger_partial_events_seek_and_validate(tmp_path):

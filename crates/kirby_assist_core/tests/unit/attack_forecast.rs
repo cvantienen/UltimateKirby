@@ -6,19 +6,6 @@ fn active_remaining(kind: i32, motion: u64, frame: f32, rate: f32) -> Option<f32
         .map(|window| window.remaining)
 }
 
-fn predict_startup(
-    body: Config,
-    position: [f32; 3],
-    velocity: [f32; 2],
-    motion: u64,
-    status: i32,
-    frame: f32,
-) -> Option<Threat> {
-    predicted_attack_with_air(
-        body, [0.; 3], [0.; 2], position, velocity, 5, 7, motion, status, frame, 1., [None; 2],
-    )
-}
-
 fn config() -> Config {
     Config {
         startup: 5.0,
@@ -124,9 +111,6 @@ fn relative_running_and_drift_forecasts_reject_retreat_and_invalid_physics() {
 
 #[test]
 fn overlapping_roots_without_live_geometry_do_not_predict_a_counter() {
-    let motion = crate::shared::timing::motion_hash("attack_air_f");
-    assert!(predict_startup(config(), [0.; 3], [0.; 2], motion,
-        crate::fighters::native_states::status::ATTACK_AIR, 12.).is_none());
     assert!(!attacker_relevant(config(), [0.; 3], [0.; 2], [0.; 3], [0.; 2], false));
 }
 
@@ -148,62 +132,7 @@ fn recovery_attacks_are_melee_but_passive_recovery_is_not() {
         status::PASSIVE_WALL_JUMP,
     ] {
         assert!(!melee_status(state), "nonattack status {state}");
-        assert!(predict_startup(
-            config(),
-            [0.0; 3],
-            [0.0; 2],
-            crate::shared::timing::motion_hash("attack_air_f"),
-            state,
-            12.0,
-        )
-        .is_none());
     }
-}
-
-#[test]
-fn prediction_rejects_unknown_and_missed_attacks() {
-    let motion = crate::shared::timing::motion_hash("attack_air_f");
-    let predict = |position, velocity, motion| {
-        predict_startup(
-            config(),
-            position,
-            velocity,
-            motion,
-            crate::fighters::native_states::status::ATTACK_AIR,
-            12.0,
-        )
-    };
-    assert!(predict([40.0, 0.0, 0.0], [0.0; 2], motion).is_none());
-    assert!(predict([12.0, 0.0, 0.0], [12.0, 0.0], motion).is_none());
-    assert!(predict([12.0, 0.0, 0.0], [0.0; 2], 0).is_none());
-    assert!(predict([40.0, 0.0, 0.0], [-5.0, 0.0], motion).is_none());
-    assert!(predict_startup(
-        config(),
-        [8.0, 0.0, 0.0],
-        [0.0; 2],
-        motion,
-        crate::fighters::native_states::status::ATTACK_AIR,
-        19.0,
-    )
-    .is_none());
-}
-
-#[test]
-fn startup_root_estimate_rejects_missed_ground_attack() {
-    let motion = crate::shared::timing::motion_hash("attack_air_f");
-    let predict = |x, vx| {
-        predict_startup(
-            config(),
-            [x, 0.0, 0.0],
-            [vx, 0.0],
-            motion,
-            crate::fighters::native_states::status::ATTACK_AIR,
-            12.0,
-        )
-    };
-    assert!(predict(12.0, 0.0).is_none());
-    assert!(predict(40.0, -5.0).is_none());
-    assert!(predict(22.0, 0.0).is_none());
 }
 
 #[test]

@@ -60,10 +60,10 @@ impl Contact {
         input_delay: f32,
         observation: Option<(gameplay::GameplayContext, Opponent)>,
     ) -> Self {
-        if !input_delay.is_finite() || !(0.0..=120.0).contains(&input_delay) {
+        let Some(start) = crate::shared::timing::scheduled_start(sequence.start_delay, input_delay) else {
             return Self::default();
-        }
-        let mut setup = f32::from(sequence.start_delay.saturating_sub(input_delay as u16));
+        };
+        let mut setup = f32::from(start);
         let airborne = observation
             .is_some_and(|(c, _)| c.situation == crate::fighters::native_states::situation::AIR);
         for action in sequence.actions() {

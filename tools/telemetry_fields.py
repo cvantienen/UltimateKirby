@@ -8,8 +8,9 @@ TYPES = (None, 'bool', 'i32', 'u64', 'f32')
 
 
 def field_map():
-    from receive_telemetry import MODE_CONTEXTS, PAGES, PHASES
+    from receive_telemetry import MODE_CONTEXTS, PAGES, PHASES, SCENE_STATUS, SCENE_SIZES
     return dict(version=1, phases=PHASES, overlay_pages=PAGES, mode_contexts=MODE_CONTEXTS,
+                scene_sizes=SCENE_SIZES, scene_status=SCENE_STATUS,
                 queries={str(key): dict(name=name, type=TYPES[kind], since=version, arguments=args)
                          for key, (name, kind, version, args) in QUERY_SCHEMA.items()})
 

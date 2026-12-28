@@ -66,7 +66,7 @@ mod publisher {
     static REQUESTED_FIGHTER: AtomicI32 = AtomicI32::new(-1);
     static REQUESTED_REVISION: AtomicU64 = AtomicU64::new(0);
     static RENDER_VIEW: Mutex<Option<Arc<Snapshot>>> = Mutex::new(None);
-    include!("../../../../src/live/settings_menu/menu.rs");
+    include!("../../../kirby_assist/src/live/settings_menu/menu.rs");
     use publication::*;
 
     #[test]

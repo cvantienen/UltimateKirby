@@ -2,7 +2,7 @@
 
 `libgame_reader.nro` can run alone. TCP defaults to **off**. For standalone recording, put `tcp=true` alone in `/ultimate/game_reader/telemetry.conf` on the SD card, then launch the game. This file is read only at startup. Remove it or set `tcp=false` and restart to disable automatic listening. Invalid or oversized files (over 128 bytes) leave TCP off. The game writes no telemetry files.
 
-With the paired plugin installed, use **TCP** → **Actions** with **L + R3**. If the reader is off, use **Toggle Native Reader** first. Select **Toggle TCP telemetry** and confirm with **L + R3**. These session controls do not modify the startup file. Disable TCP when finished.
+With the paired plugin installed, use **TCP** → **Actions** with **L + R3**. The **Toggle Assist sampling** control affects only that client, not TCP or other observers. Select **Toggle TCP telemetry** and confirm with **L + R3**. These session controls do not modify the startup file. Disable TCP when finished.
 
 Use a trusted private LAN only. The Switch listens on TCP port **42420**. The read-only stream includes gameplay and controller data without authentication or encryption. Never forward the port. No battle logs are written to the SD card.
 
@@ -30,6 +30,12 @@ python3 tools/receive_telemetry.py --replay session.kbtm --validate
 
 For lossless streaming compression on the receiving computer, use `--archive session.kbtm.gz` and `--replay session.kbtm.gz --validate`. Gzip preserves repeated polls, envelopes and timestamps. Workbench uses uncompressed `.kbtm`; decompress before importing. The eight-slot queue protects the first frame of each generation and match ends by evicting ordinary packets first. The network worker encodes copied frames and deduplicates identical geometry, not separate input polls. Check drops even on a fast connection.
 
+### Menu artwork in Game Logger
+
+Under the playback canvas open **Menu screenshots & simulated highlights**. Pick a screen, import your own 16:9 PNG, JPEG or WebP (up to 8 MiB and 4096 × 2304), then drag rectangles on the preview. The first rectangle replaces the presets. Undo the last box, reset to presets or remove the image at any time. Images and boxes stay in this browser’s storage for the current Workbench origin; they are not uploaded or included in `.kbtm` files.
+
+Live and replay menus use the matching screenshot or a drawn layout. Pin a screen when multiple pages share a mode. Hover over a choice to enlarge it; recorded D-pad edges simulate focus from the first area in the available playback window. Seeking beyond that window can reset focus. This is an illustration, not recorded video or verified cursor data. Turn off **Simulate focus** for a static view. Battle frames still use the fighter renderer.
+
 ## Wire format
 
 Each envelope is a 60-byte little-endian `struct` (`<4sBBHIQQQQQQ`) followed by exactly `payload_len` bytes. Fields: `KBTM`, version 1, kind, reserved zero (u16), payload length (u32, maximum 524288), then six u64s: session ID, sequence (hello 0, then +1 per sent envelope), match generation, microseconds since connection, cumulative drops and cumulative native read failures. Drops and failures are cumulative across connections. Skipped ticks counts gaps between validated counters within the same match across the connection or loaded replay, not necessarily missed simulation frames. TCP read boundaries have no meaning.
@@ -40,8 +46,12 @@ Each envelope is a 60-byte little-endian `struct` (`<4sBBHIQQQQQQ`) followed by 
 | 2 frame | One independent `KBRYREC` v9 Continued sample per validated counter. No raw fallback when unavailable. |
 | 3 match end | One winner-mask byte or empty if unknown |
 | 4 heartbeat | Empty, generation 0 |
-| 5 scene | `<BBBBIII>` phase (unknown, idle, playing, results), Training, initialized, melee, raw mode, validity mask, selected controller buttons |
+| 5 scene | `<BBBBIII>` phase (unknown, idle, playing, results), Training, initialized, melee, raw mode, validity mask, selected controller buttons. New readers append `<4B8II32s>` (88 bytes total); use an updated receiver. |
 | 6 overlay (legacy replay only) | `<BBHi>` Kirby Assist visible, category (0–6, with 5 TCP, 6 Diagnostics, or 255 unknown), reserved zero, fighter kind (-1 unknown) |
+
+The scene extension contains version 1, selected player (0–7), connected HID mask, packed context/status, eight local button masks, and the sequence and name of the last observed menu-related module load. Missing pads decode as null, not neutral. The low nibble is read status (current, mode unavailable, uninitialized, missing/stale phase, unavailable manager). The high nibble is native context ID (0 unknown; 1 hub, 2 Smash, 3 Classic, 4–6 Century/All-Star/Cruel, 7–9 Home-Run Solo/Co-op/Versus, 10 Training, 11 Quickplay, 12 Arena, 13 Spectate). The decoder still accepts 16-byte scenes. A module load is historical evidence, not a visible page. Controller availability alone does not establish an assignment prompt.
+
+On 13.0.5, Classic fighter select reported `0x04010000`. Century and All-Star stage selection reported `0x04020100` and `0x04020200`; Cruel fighter selection reported `0x04020300`. Home-Run Solo, Co-op and Versus fighter selection reported `0x04030100`, `0x04030200` and `0x04030300`. Games & More, the Mob Smash and Home-Run choosers and tutorial pages shared `0x01000000` with the main menu. These are mode labels, not exact screen or cursor identifiers.
 
 ### Reusable named stream
 
@@ -51,6 +61,10 @@ python3 tools/receive_telemetry.py --replay session.kbtm --jsonl > replay.jsonl
 ```
 
 `--jsonl` writes one JSON object per envelope. The hello includes the query dictionary (IDs, names, result types and arguments), phase, mode and overlay mappings. Events include session, sequence, generation, elapsed microseconds and cumulative loss counters. Frame events contain the decoded frame and quality data; scene and overlay events include raw payload hex. Fields are observations, not a RAM image. A dictionary entry does not imply the query ran. Preserve the binary archive for exact replay. JSON decoding can slow reception; for long captures record binary first and export offline. Python consumers with `tools` on the import path can iterate `telemetry_fields.named_events(receive_telemetry.envelopes(stream))`.
+
+### Online Spectate
+
+Native mode `0x07020000` (scene context 13) was observed across multiple spectated matches. Earlier readers sent this mode with context ID 0. The logger accepts both and labels playback Spectate. Player HUDs stay visible in spectator view. Coverage reports fighters with all 18 effective button selectors and four stick axes against the number of active fighters. Identity-only packets, including eliminated fighters, do not supply neutral inputs. Native entry, roster slot and on-screen order can differ. The local spectator’s HID mask is not an opponent’s controller. Preview misses, global tick gaps, and transport drops measure different things; check the recording indicator separately from connection status.
 
 ### Battle Arena spectating
 
@@ -92,7 +106,7 @@ Use the updated decoder for these extensions. `synchronized_inputs` are carried 
 
 `match_class` reports training, battle, unknown or evidence-based online candidates. Quickplay with a routed human, CPU and no time limit suggests warm-up. An all-human Arena roster with unmapped local polls suggests spectating. Neither is proof. Non-playing scene context can identify menus. Results retry on callback for three seconds after leaving play; a new match closes the previous generation even if ranks never became available. Winner bits denote player entries, including ties.
 
-Scalar query IDs and argument types are defined once in `tools/workbench_app/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
+Scalar query IDs and argument types are defined once in `crates/game_reader_api/schema/recording_queries.tsv`, shared by the Rust writer and Python decoder. IDs 46–50 identify kinetic type, global slow rate, world-move seed, current contact mask, and status contact latch. A latch can retain hit/shield evidence between samples. It carries no target, order, or count. Global values are recorded with the active lease.
 
 Header bytes 15 and 121 carry loss reason and domain masks. Bytes 122/124/126 hold saturated omission totals. Flag bit 6 identifies incomplete loss detail; bit 5 identifies saturated omission totals. Scope bits cover scalar lease, controller callback, and bounded objects. Scalar and geometry entries share the byte limit. Each record supports eight controller slots and up to 64 loss TLVs. Controller flags distinguish detached packets and mapped timestamps.
 
@@ -121,11 +135,11 @@ Use the matching Workbench for new recordings. Older decoders may reject the add
 
 The receiver is `tools/receive_telemetry.py`. Offline decoding and the Workbench library live in `tools/workbench_app/workbench_battle.py`.
 
-Scene messages have generation zero. ABI v6 no longer sends Assist overlay or mapper decision metadata. Older KBTM recordings remain readable. Outside Playing the reader publishes scene samples even when unchanged (at most once per 16 ms worker poll interval). During Playing, validated battle ticks supply frames and scenes publish on change. Failed scene sends count as drops. Mask bits 0 and 1 indicate mode and controller availability. Bit 2 is reserved for legacy overlay recordings. Training and initialized use 255 for unknown. Phase and Training expire after 150 ms, on a mode snapshot mismatch or on reconnect. Fighter command callbacks can refresh the phase even without local mapper input. Idle means not Ready-Go, not proof of a menu. Without a phase the reader withholds the Training predicate: melee stayed at 32 even after returning to the hub.
+Scene messages have generation zero. The reader emits neither Assist overlay nor mapper decision metadata. Query 716 is reserved for archive decoding only. Older KBTM recordings remain readable. Outside Playing the reader publishes scene samples even when unchanged (at most once per 16 ms worker poll interval). During Playing, validated battle ticks supply frames and scenes publish on change. Failed scene sends count as drops. Mask bits 0 and 1 indicate mode and controller availability. Bit 2 is reserved for legacy overlay recordings. Training and initialized use 255 for unknown. Phase and Training expire after 150 ms, on a mode snapshot mismatch or on reconnect. Fighter command callbacks can refresh the phase even without local mapper input. Idle means not Ready-Go, not proof of a menu. Without a phase the reader withholds the Training predicate: melee stayed at 32 even after returning to the hub.
 
 Workbench derives **mode context**, not an exact stock page, from valid initialized words observed on 13.0.5. `0x01000000` was shared by Title, Main, Smash submenu, Vault and Online’s Quickplay/Battle Arenas choices; `0x02010000` appeared on Smash Rulesets; `0x04040000` appeared on both Training character select and active Training.
 
-Quickplay opened at `0x07010100`. Solo changed it to `0x07010101` with no fighter selected. The word stayed the same for Kirby, Mario and the return to Solo/Co-op. Both words indicate Quickplay context only, not an exact page, Elite eligibility, selection or readiness. Neither label is applied during Playing or Results. The legacy overlay fighter ID belongs to Assist, not the stock selection. KBTM v1 does not identify the executable build. Other words remain raw. No heap snapshots or unrelated memory are transmitted.
+Quickplay opened at `0x07010100`. Solo character select reported `0x07010101` and Co-op reported `0x07010102`. The branch word persisted on returning to the chooser. All three identify Quickplay context only, not a current page, Elite eligibility, selection or readiness. Quickplay labels are suppressed during Playing or Results. Battle Arenas’ Create/Join chooser reported `0x07010200`. Online, its Smash submenu, highlighting Background Matchmaking and the Tourney introduction shared `0x01000000`. The legacy overlay fighter ID belongs to Assist, not the stock selection. Other words remain raw. No heap snapshots or unrelated memory are transmitted.
 
 A missing fighter manager outside battle is normal. During capture, a continuous run of unknown phases counts as one interrupted observation, not a failure per callback. A confirmed change of stage or Training mode starts a separate recording generation even if the intervening menu was not observed. An end without winners does not prove a match result. Scene-aware streams clear the ended match’s fighters immediately. Legacy frame-only recordings keep the result on the last frame.
 

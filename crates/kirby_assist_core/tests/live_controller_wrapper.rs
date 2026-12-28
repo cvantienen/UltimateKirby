@@ -6,7 +6,7 @@ use kirby_assist_core::shared::native_input::ButtonTrace;
 
 use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
 
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../kirby_assist/src/live/controller.rs"]
 mod controller;
 
 #[repr(C)]
@@ -17,23 +17,23 @@ struct Wrapper {
 
 #[test]
 fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_unavailable() {
-    let modes = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let modes = include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs");
     let apply = modes.split("fn apply_menu_modes(").nth(1).unwrap();
     for reset in ["state.survival.tech_input = None", "state.survival.tech_output =",
         "state.delivery.policy = None", "state.delivery.mash_stick = None",
         "state.survival.di = None", "state.survival.sdi = None"] {
         assert!(!apply.contains(reset), "held mode erased safety: {reset}");
     }
-    let lifecycle = include_str!("../../../src/live/state.rs");
+    let lifecycle = include_str!("../../kirby_assist/src/live/state.rs");
     let suspend = lifecycle.split("fn suspend_automatic_punishes(").nth(1).unwrap()
         .split("fn cancel_rejected_sequence(").next().unwrap();
     for mode in ["survival.oos", "survival.spot_dodge", "combat.reactions"] {
         assert!(!suspend.contains(mode), "held mode erased {mode}");
     }
-    let admission = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let admission = include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs");
     assert!(admission.contains("menu_button_reservation("));
     assert!(admission.contains("let mut state = STATE.try_lock().ok()?;"));
-    let mapper = include_str!("../../../src/live/mapper.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper.rs");
     let fallback = mapper.split("return Poll::Assist(ticket, prep, slot);").nth(1).unwrap();
     let restore = fallback.find("prep.restore_physical();").unwrap();
     let abandon = fallback.find("delivery::abandon_mapper_overlay(").unwrap();
@@ -48,12 +48,12 @@ fn held_mode_pipeline_preserves_safety_and_reserves_mode_keys_when_overlay_is_un
 
 #[test]
 fn mode_consumers_share_resolved_holds_without_removing_dynamic_fences() {
-    let lifecycle = include_str!("../../../src/live/state.rs");
-    let mapper = include_str!("../../../src/live/mapper/physical_menu.rs");
-    let proposals = include_str!("../../../src/live/mapper/proposals.rs");
-    let snapshot = include_str!("../../../src/live/evaluate/snapshot.rs");
-    let sampling = include_str!("../../../src/live/evaluate/decisions.rs");
-    let collection = include_str!("../../../src/reader_client/acquisition/collection.rs");
+    let lifecycle = include_str!("../../kirby_assist/src/live/state.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs");
+    let proposals = include_str!("../../kirby_assist/src/live/mapper/proposals.rs");
+    let snapshot = include_str!("../../kirby_assist/src/live/evaluate/snapshot.rs");
+    let sampling = include_str!("../../kirby_assist/src/live/evaluate/decisions.rs");
+    let collection = include_str!("../../kirby_assist/src/reader_client/acquisition/collection.rs");
     assert!(lifecycle.contains("fn held_modes(&self)"));
     assert!(mapper.contains("let modes = state.held_modes();"));
     assert!(snapshot.contains("let modes = state.held_modes();"));
@@ -76,10 +76,10 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     let capture = include_str!("../../../crates/game_reader/src/game_reader/controller_capture.rs");
     let lease = capture.split("impl Drop for RecordingLease").nth(1).unwrap();
     let begin = map.find("recording.then(|| game::controller_capture::begin").unwrap();
-    assert!(begin < map.find("SUBSCRIBER.get()").unwrap());
+    assert!(begin < map.find("if let Some(callback) = SUBSCRIBER.get()").unwrap());
     assert!(begin < map.find("game::sample_mapper").unwrap());
     assert!(map.contains("let _capture = recording.then"));
-    let live = include_str!("../../../src/live.rs");
+    let live = include_str!("../../kirby_assist/src/live.rs");
     let active = live.split_once("game::Lease::enter(*base)").unwrap().1.split_once("\n}").unwrap().0;
     let prepare = active.find("mapper::prepare_poll").unwrap();
     assert!(active[..prepare].contains("game::complete() && !passive_execution() && RUNTIME_ENABLED.load"));
@@ -93,10 +93,10 @@ fn leased_mapper_exits_capture_final_output_without_resampling_physical_packets(
     assert_eq!(lease.matches("controller::mapped_inputs").count(), 1);
     assert!(!lease.contains("controller_from_wrapper"));
     assert!(!lease.contains("trace("));
-    let mapper = include_str!("../../../src/live/mapper.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper.rs");
     assert!(mapper.contains("Self::Menu(saved) => saved.restore()"));
-    for source in [mapper, include_str!("../../../src/live/mapper/physical_menu.rs"),
-        include_str!("../../../src/live/mapper/delivery.rs")] {
+    for source in [mapper, include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs"),
+        include_str!("../../kirby_assist/src/live/mapper/delivery.rs")] {
         assert!(!source.contains("queries::controller("));
     }
 }
@@ -116,7 +116,7 @@ fn original_mapper_is_consumed_once_even_if_assist_skips_or_repeats_it() {
         .rsplit_once("} else {").unwrap();
     assert_eq!(assisted.matches("original!()").count(), 1);
     let saved = assisted.find("call: Some(original!())").unwrap();
-    let callback = assisted.find("callback(index, report.cast(), mapped.cast(), &base, invoke, ctx);").unwrap();
+    let callback = assisted.find("callback(index, report.cast(), mapped.cast(), &base, invoke, ctx, pad.cast());").unwrap();
     let fallback = assisted.find("invoke(ctx);").unwrap();
     assert!(saved < callback && callback < fallback);
     assert!(!assisted[callback..fallback].contains("return"));
@@ -155,7 +155,7 @@ fn native_entrypoints_preserve_callback_exclusion() {
 
 #[test]
 fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
-    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let menu = include_str!("../../kirby_assist/src/live/settings_menu/menu.rs");
     let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
         .split("#[path = \"presentation.rs\"]").next().unwrap();
     assert!(draw.find("display_size()").unwrap()
@@ -165,7 +165,7 @@ fn master_toast_waits_for_a_usable_native_display_before_starting_expiry() {
 
 #[test]
 fn scene_worker_reserves_assist_mapper_and_rechecks_freshness_before_mutation() {
-    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let menu = include_str!("../../kirby_assist/src/live/settings_menu/menu.rs");
     let poll = menu.split("unsafe fn poll_scene_menu()").nth(1).unwrap()
         .split("/// Pending master-switch notification").next().unwrap();
     let mapping = poll.find("CallbackGuard::acquire(").unwrap();
@@ -180,7 +180,7 @@ fn scene_worker_reserves_assist_mapper_and_rechecks_freshness_before_mutation() 
     assert!(reserved.contains("TRAINING_MODAL_HANDOFF.load"));
     assert!(reserved.contains("TRAINING_PASSTHROUGH.load"));
     assert!(!poll[mapping..].contains("drop(_mapping)"));
-    let live = include_str!("../../../src/live.rs");
+    let live = include_str!("../../kirby_assist/src/live.rs");
     let contended = live.split_once("CallbackGuard::acquire(&MAPPING_CALLBACK) else {").unwrap().1
         .split_once("};").unwrap().0;
     assert!(contended.find("original(ctx);").unwrap() < contended.find("return;").unwrap());
@@ -189,7 +189,7 @@ fn scene_worker_reserves_assist_mapper_and_rechecks_freshness_before_mutation() 
 
 #[test]
 fn startup_locks_assistance_before_workers_and_resolves_reader_before_registration() {
-    let live = include_str!("../../../src/live.rs");
+    let live = include_str!("../../kirby_assist/src/live.rs");
     let install = live.split_once("pub fn install()").unwrap().1;
     let lock = install.find("MASTER_IN_MATCH.store(true, Ordering::Release)").unwrap();
     assert!(lock < install.find("settings_menu::install()").unwrap());
@@ -200,12 +200,12 @@ fn startup_locks_assistance_before_workers_and_resolves_reader_before_registrati
 
 #[test]
 fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
-    let source = include_str!("../../../src/live/runtime.rs");
+    let source = include_str!("../../kirby_assist/src/live/runtime.rs");
     let worker = source.split("pub(super) mod master_switch {").nth(1).unwrap();
     assert!(!worker.contains("observations::"));
     assert!(!worker.contains("game::module_accessor"));
     assert!(!worker.contains("game::status_kind"));
-    let mapper = include_str!("../../../src/live/mapper.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper.rs");
     assert!(mapper.find("admit_mapper_callback").unwrap()
         < mapper.find("feature_activity_allowed()").unwrap());
     assert!(!mapper.split("admit_mapper_callback").next().unwrap()
@@ -214,7 +214,7 @@ fn hid_worker_does_not_read_native_scene_or_fighter_memory() {
 
 #[test]
 fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
-    let mapper = include_str!("../../../src/live/mapper.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper.rs");
     let poll = mapper.split("unsafe fn prepare_poll(").nth(1).unwrap()
         .split("unsafe fn prepare_mapper_overlay(").next().unwrap();
     assert!(poll.contains("let menu = || prepare_standalone_menu(wrapper, index)"));
@@ -224,7 +224,7 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
         assert!(!branch.contains("prepare_mapper_overlay("));
         assert!(poll.split(fallback).nth(1).unwrap().contains("return menu();"));
     }
-    let admission = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let admission = include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs");
     let fallback = admission.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let training = fallback.find("enter_training_passthrough(controller, config, index)").unwrap();
@@ -240,25 +240,25 @@ fn every_pre_admission_menu_fallback_uses_the_controller_only_training_gate() {
 
 #[test]
 fn native_scene_publication_and_contended_sampling_fail_closed() {
-    let admission = include_str!("../../../src/live/mapper.rs");
+    let admission = include_str!("../../kirby_assist/src/live/mapper.rs");
     let admission = admission.split("unsafe fn admit_mapper_callback(").nth(1).unwrap();
     let publish = admission.find("settings_menu::observe_scene(ready, training_mode)").unwrap();
     let training = admission[..publish].split_whitespace().collect::<String>();
     assert!(training.contains("game::with_current(|sample,_|sample.training!=0)"));
     assert!(publish < admission.find("!RUNTIME_ENABLED.load").unwrap());
-    let standalone_source = include_str!("../../../src/live/mapper/physical_menu.rs");
+    let standalone_source = include_str!("../../kirby_assist/src/live/mapper/physical_menu.rs");
     let standalone = standalone_source.split("unsafe fn prepare_standalone_menu(").nth(1).unwrap()
         .split("pub(in crate::live::mapper) unsafe fn enter_training_passthrough(").next().unwrap();
     let refresh = standalone.find("refresh_master_match_lock(menu_ready_go)").unwrap();
     assert!(refresh < standalone.find("!RUNTIME_ENABLED.load").unwrap());
     assert!(standalone.find("!RUNTIME_ENABLED.load").unwrap()
         < standalone.find("STATE.try_lock()").unwrap());
-    let live = include_str!("../../../src/live.rs");
+    let live = include_str!("../../kirby_assist/src/live.rs");
     let presence = live.split_once("game::Lease::enter(*base)").unwrap().1
         .split_once("mapper::prepare_poll(").unwrap().0;
     assert!(presence.contains("settings_menu::observe_scene(ready, game::is_training_mode())"));
     assert!(presence.contains("ready == Some(true) || base.intro != 0"));
-    let mapper = include_str!("../../../src/live/mapper.rs");
+    let mapper = include_str!("../../kirby_assist/src/live/mapper.rs");
     let prepare = mapper.split("unsafe fn prepare_mapper_overlay(").nth(1).unwrap()
         .split("unsafe fn compose_overlay(").next().unwrap();
     assert!(prepare.find("!output.cast::<MappedInputs>().is_aligned()").unwrap()
@@ -565,7 +565,7 @@ fn report_writes_stay_in_bounds_and_invalid_sticks_preserve_all_bytes() {
 
 #[test]
 fn idle_render_returns_before_clock_locks_or_imgui() {
-    let menu = include_str!("../../../src/live/settings_menu/menu.rs");
+    let menu = include_str!("../../kirby_assist/src/live/settings_menu/menu.rs");
     let draw = menu.split("unsafe extern \"C\" fn draw()").nth(1).unwrap()
         .split("#[path = \"presentation.rs\"]").next().unwrap();
     let idle = draw.find("if !toast_requested && hud.is_none() && !menu_visible").unwrap();

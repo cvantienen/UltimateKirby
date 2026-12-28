@@ -175,7 +175,8 @@ class BuildTests(unittest.TestCase):
 def test_main_replaces_only_generated_output(tmp_path, mode):
     root = tmp_path / "project"
     root.mkdir()
-    (root / "Cargo.toml").write_text('[package]\ndescription="fixture"\n')
+    (root / "crates/kirby_assist").mkdir(parents=True)
+    (root / "crates/kirby_assist/Cargo.toml").write_text('[package]\ndescription="fixture"\n')
     deployment = root / "deployment"
     source = deployment / "ultimate/kirby_assist/fighters/kirby.toml"
     source.parent.mkdir(parents=True)
@@ -214,7 +215,7 @@ def test_main_replaces_only_generated_output(tmp_path, mode):
 @pytest.mark.parametrize("custom", [False, True])
 def test_standard_compiles_and_verifies_both_crates(tmp_path, custom):
     names = ("libkirby_assist.nro", "libgame_reader.nro")
-    crates = [tmp_path, tmp_path / "crates/game_reader"]
+    crates = [tmp_path / "crates/kirby_assist", tmp_path / "crates/game_reader"]
     calls = []
     def cargo(command, *, cwd, env, check):
         assert check and command == ["cargo", "skyline", "build", "--release"]
@@ -253,8 +254,8 @@ def test_missing_reader_cannot_publish_stale_pair(tmp_path):
     reader.parent.mkdir(parents=True)
     reader.write_bytes(nro_fixture(b"stale"))
     def cargo(command, *, cwd, env, check):
-        if cwd == tmp_path:
-            artifact = tmp_path / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
+        if cwd == tmp_path / "crates/kirby_assist":
+            artifact = cwd / "target/aarch64-skyline-switch/release/libkirby_assist.nro"
             artifact.parent.mkdir(parents=True, exist_ok=True)
             artifact.write_bytes(nro_fixture())
     with patch.object(builder, "ROOT", tmp_path), \

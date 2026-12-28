@@ -1,16 +1,18 @@
 # Build and release
 
-Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static shim. The build links the shim from `lib/libimgui_smash.a`.
+Install Rust, cargo-skyline, its Switch toolchain, and the matching ImGui static shim. The build links the shim from `crates/kirby_assist/lib/libimgui_smash.a`.
 
 | Task | Local command |
 | --- | --- |
 | Host policy and adapter tests | `cargo test --manifest-path crates/kirby_assist_core/Cargo.toml` |
-| Switch-target compile checks | `cargo skyline check` and `(cd crates/game_reader && cargo skyline check)` |
+| Switch-target compile checks | `(cd crates/kirby_assist && cargo skyline check)` and `(cd crates/game_reader && cargo skyline check)` |
 | Build and package both plugins | `python3 tools/release/build.py` |
 
-Standard is the only release. The packager builds `libkirby_assist.nro` from the project root (policy, menu and controller overlays) and `libgame_reader.nro` from `crates/game_reader` (native battle hooks and TCP). Running `cargo skyline build --release` at the root alone builds only the assist plugin.
+Standard is the only release. The packager builds `libkirby_assist.nro` from `crates/kirby_assist` (policy, menu and controller overlays) and `libgame_reader.nro` from `crates/game_reader` (native battle hooks and TCP). There is no root plugin manifest. Build either plugin with `cargo skyline build --release` inside its directory. Each has its own lockfile and `target/aarch64-skyline-switch/release/` directory.
 
-Each build creates a fresh `deployment/Standard/` with these paths relative to the SD root:
+For an isolated source build, keep the sibling directories `game_reader_api` (including `schema/`) and `switch_socket` beside either plugin. Assist additionally needs `kirby_assist_core` (including `resources/`) and its own `lib/`. Neither build reads the other plugin’s implementation. The complete checkout is required for paired integration tests and release packaging. Only the runtime NROs go on the console, not the SDK or the socket crate.
+
+The combined build creates a fresh `deployment/Standard/` with these paths relative to the SD root:
 
 - `atmosphere/contents/01006A800016E000/romfs/skyline/plugins/` — both matching NROs.
 - `ultimate/kirby_assist/` — configuration copied from `deployment/ultimate/kirby_assist/`. The build leaves the source files untouched.
@@ -21,7 +23,7 @@ The build writes `kirby_assist-<version>-source.zip` in the checkout’s parent 
 
 The pair uses compiled gameplay defaults. Only `fighters/*.toml` and optional `templates.toml` are deployed as configuration. The reader starts on; [TCP telemetry](TELEMETRY.md) is off by default. A standalone reader build needs only `libgame_reader.nro` at runtime, plus the optional manually managed `/ultimate/game_reader/telemetry.conf` for TCP startup. Packaging does not overwrite it.
 
-Build the reader alone with `(cd crates/game_reader && cargo skyline build --release)`. The process-local ABI is version 6: Assist looks up `game_reader_subscribe_v6` when `common` loads. Use matched builds; a missing or incompatible reader leaves Assist input disabled. KBTM v1 recordings remain compatible. The neutral `crates/game_reader_api` crate owns the callback layout, snapshot identity and recording schema. Game Reader has no Cargo dependency on Assist and does not request a fighter-data provider. TCP capture works without a subscriber.
+Build the reader alone with `(cd crates/game_reader && cargo skyline build --release)`. The process-local ABI is version 7: Assist looks up `game_reader_subscribe_v7` when `common` loads. Use matched builds; a missing or incompatible reader leaves Assist input disabled. KBTM v1 recordings remain compatible. The neutral `crates/game_reader_api` crate owns the callback layout, snapshot identity and recording schema. Game Reader has no Cargo dependency on Assist and does not request a fighter-data provider. TCP capture works without a subscriber.
 
 ## Install or transfer
 

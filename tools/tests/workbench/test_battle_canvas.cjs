@@ -148,6 +148,58 @@ function battleHarness() {
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../../workbench_ui/battle.js"),"utf8"),sandbox);
   return {ctx, sandbox, element, storage, run:(code) => vm.runInContext(code,sandbox)};
 }
+test('spectator inputs stay with their object and update, including ID zero and missing axes', () => {
+  const h = battleHarness();
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../../workbench_ui/battle_dashboard.js'),'utf8'), h.sandbox);
+  const fighters = [0,65536,131072,196608].map(id=>({id,situation:0}));
+  const queries = [];
+  for (const {id} of fighters) {
+    const q = {source:'native',provenance:'game_consumed_input',object:id,update:'2'};
+    for (let i=0;i<18;i++) queries.push({...q,name:'effective_button_on',button_name:String(i),value:id===0 && i===0});
+    for (const name of ['effective_stick_x','effective_stick_y','sub_stick_x','sub_stick_y'])
+      queries.push({...q,name,value:0,update:id===196608 && name==='sub_stick_y'?'1':'2'});
+  }
+  h.sandbox.row = {fighters,queries,update:'2',scene:{buttons:999}};
+  assert.equal(h.run('inputCoverage(row)'), '3/4 active');
+  assert.equal(h.run(`gameInputs(row,0).buttons.get('0')`),true);
+  assert.equal(h.run(`gameInputs(row,65536).buttons.get('0')`),false);
+  assert.equal(h.run('gameInputs(row,196608).sticks[3]'),undefined);
+});
+test('menu focus follows D-pad edges, not held samples, and resets on a new scene', () => {
+  const h = battleHarness();
+  h.element('screen-pin').checked = false;
+  h.run(`records = [0,2,2,0,4].map((buttons,index)=>({index, time_us:index*16000, noFrame:true,
+    scene:{context:'Quickplay',buttons}}));`);
+  const focus = i => {
+    h.ctx.calls.length = 0;
+    h.run(`renderArena(records[${i}])`);
+    return h.ctx.calls.filter(([op]) => op === 'translate').at(-1).slice(1);
+  };
+  assert.deepEqual(focus(2), [560,203]);
+  assert.deepEqual(focus(4), [400,340]);
+  assert.deepEqual(focus(0), [240,203]);
+  h.run(`records.push({index:5,time_us:80000,noFrame:true,scene:{context:'Battle Arena',buttons:0}})`);
+  assert.deepEqual(focus(5), [462.5,160.5]);
+});
+test('local menu import scales a selected screenshot crop, supports custom boxes and removal', async () => {
+  const h = battleHarness(), arena = h.element('arena'), preview = h.element('screen-preview');
+  let closed = false;
+  h.sandbox.createImageBitmap = async () => ({width:1600,height:900,close(){closed=true;}});
+  await h.element('screen-file').onchange({target:{files:[{type:'image/png',size:120}]}});
+  preview.setPointerCapture = () => {};
+  preview.getBoundingClientRect = arena.getBoundingClientRect = () => ({left:0,top:0,width:400,height:225});
+  preview.onpointerdown({clientX:120,clientY:90});
+  preview.onpointerup({clientX:20,clientY:30});
+  const crop = () => h.ctx.calls.filter(([op,...args])=>op==='drawImage' && args.length===9).at(-1);
+  assert.deepEqual(crop().slice(2,6),[80,120,400,240]);
+  h.element('screen-reset').onclick();
+  arena.onpointermove({clientX:300,clientY:160});
+  assert.deepEqual(crop().slice(2,6),[794,554,726,206]);
+  h.ctx.calls.length = 0;
+  h.element('screen-remove').onclick();
+  assert.ok(closed && !crop());
+  assert.ok(h.ctx.calls.some(([op,text])=>op==='fillText' && text==='Smash'));
+});
 test('record toggle ignores late polls and stops the same live clip', async () => {
   const h = battleHarness(), calls = [];
   h.sandbox.setTimeout = () => {};

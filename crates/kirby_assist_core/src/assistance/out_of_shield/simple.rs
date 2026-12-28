@@ -211,7 +211,9 @@ impl Grab {
             return;
         }
         self.clock.advance_pause(context, follow, 120);
-        if self.delivery_polls.exhausted() || self.clock.expired || self.clock.elapsed() >= 24. {
+        if self.delivery_polls.exhausted() || self.clock.expired
+            || self.clock.elapsed() >= crate::assistance::move_input::ACCEPTANCE_TIMEOUT
+        {
             self.cancel();
         }
     }

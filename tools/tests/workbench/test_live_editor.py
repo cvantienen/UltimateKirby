@@ -94,7 +94,7 @@ def test_python_client_and_rust_editor_protocol_over_loopback(tmp_path):
     import subprocess
     from pathlib import Path
     root = Path(__file__).resolve().parents[3]
-    source = (root / 'src/live/live_editor.rs').read_text()
+    source = (root / 'crates/kirby_assist/src/live/live_editor.rs').read_text()
     peer = source[source.index('struct Peer {'):source.index('fn listen(')]
     (tmp_path / 'Cargo.toml').write_text('''[package]
 name = "editor_loopback"

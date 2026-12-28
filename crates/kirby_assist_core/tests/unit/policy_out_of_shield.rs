@@ -604,6 +604,32 @@ fn configured_grab_admission_and_live_wait_use_authored_contact_not_placeholder(
 }
 
 #[test]
+fn configured_grab_checks_the_authored_timeout_before_replacing_a_missed_target() {
+    use crate::fighters::native_states::{situation, status};
+    let mut sequence = configured_recipe("wait:3,input:r:0:0:4", 0);
+    sequence.timeout = 2;
+    let shield = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        grounded: true, status: status::GUARD, shield_ready: true, can_grab: true,
+        can_jump: true, can_up_special: true, threatened: false, motion: 1, frame: 0.,
+        rate: 1., stopped: false, position: [0.; 2], facing: 1. };
+    let enemy = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.), position: [5., 0.],
+        status: status::ATTACK, actionable_in: Some(20.), ..Default::default() };
+    let mut oos = OutOfShield::new();
+    let mut sample = |frame, target| {
+        let context = GameplayContext { gameplay: true, can_act: true, status: shield.status,
+            motion_kind: 1, motion_rate: 1., motion_frame: frame, facing: 1.,
+            situation: situation::GROUND, ..Default::default() };
+        oos.sample_automatic_configured(true, shield, context, [None; 8], Some(target), true,
+            10., Some(7.), AssistSettings::default(), AutomaticConfig { shield_grab: Some(&sequence), backup: None })
+    };
+    for frame in [0., 1., 1., 2.] {
+        assert_ne!(sample(frame, enemy).owned, 0);
+    }
+    assert_eq!(sample(3., Opponent { actionable_in: Some(7.), ..enemy }).owned, 0);
+    assert!(!oos.configured_committed());
+}
+
+#[test]
 fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
     let sequence = configured_recipe("wait:3,up_special:4", 0);
     let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,

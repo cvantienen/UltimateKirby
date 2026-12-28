@@ -9,7 +9,7 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
 
-#[path = "../../../src/live/settings_menu.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu.rs"]
 mod live_menu;
 
 struct Counted;

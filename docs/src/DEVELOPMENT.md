@@ -15,17 +15,17 @@ The reader starts on independently of TCP. The network worker handles copied dat
 | Responsibility | Source |
 | --- | --- |
 | Native battle hooks, observation capture and TCP (`libgame_reader.nro`) | `crates/game_reader/` |
-| Policy integration, menu and controller overlays (`libkirby_assist.nro`) | Root crate, `src/live/` |
-| Proposal selection, physical overlay, and delivery receipts | `src/live/mapper/{proposals,overlay,delivery}.rs` |
+| Policy integration, menu and controller overlays (`libkirby_assist.nro`) | `crates/kirby_assist/src/live/` |
+| Proposal selection, physical overlay, and delivery receipts | `crates/kirby_assist/src/live/mapper/{proposals,overlay,delivery}.rs` |
 | Trip and first-hit forward-air follow-ups | Core `fighters/kirby.rs` → `Runtime` |
 | Shield timing, manual handback and guard input | Core `assistance/autopilot_guard.rs` → `Runtime::sample_guard` |
 | Ledge-trump movement, cancellation and current proposal | Core `assistance/ledge_trump.rs` → `LedgeTrump` |
-| Admission, shared state, reset, and Training handoff | `src/live/{config,runtime,state,training}.rs` |
+| Admission, shared state, reset, and Training handoff | `crates/kirby_assist/src/live/{config,runtime,state,training}.rs` |
 | Policy, shared input, and fighter-specific logic | `crates/kirby_assist_core/src/{assistance,shared,fighters}/` |
 | TOML, recipes, and editor state | `crates/kirby_assist_core/src/sequence_config.rs` and `settings_menu/` |
-| Menu input routing, resolved settings, and worker results | `src/live/settings_menu.rs` and `src/live/settings_menu/persistence.rs` |
-| Menu layout/style and cached presentation | `src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
-| Fighter file saves | `src/live/settings_menu/save.rs` |
+| Menu input routing, resolved settings, and worker results | `crates/kirby_assist/src/live/settings_menu.rs` and `crates/kirby_assist/src/live/settings_menu/persistence.rs` |
+| Menu layout/style and cached presentation | `crates/kirby_assist/src/live/settings_menu/{style,presentation,presentation_cache,view}.rs` |
+| Fighter file saves | `crates/kirby_assist/src/live/settings_menu/save.rs` |
 | Fighter IDs, section boundaries and independent TOML validation | `tools/sequences/sequence_sources.py` |
 | Draft editing, transfer previews and confirmed writes | `tools/sequences/{fighter_editor,sequence_transfer}.py` |
 | Workbench and maintenance tools | `tools/workbench.py`, `tools/workbench_app/`, `tools/workbench_ui/` and `tools/maintenance/` |
@@ -34,11 +34,11 @@ Controller-route lookup is owned by `shared/input/native_input.rs` in the core. 
 
 ## Ownership and delivery
 
-The mapper lifecycle is admission → collect copied tool proposals → select one owner → cancel incompatible work → compose and validate a physical report → run the original mapper → restore physical state → acknowledge copied mapped feedback. Fighter admission and rollback are colocated in `src/live/mapper.rs`; `src/live/mapper/physical_menu.rs` owns controller-only fallback and cannot authorize fighter assistance. A pending delivery slot is reserved before applying a report, and contended feedback is retried before the next poll advances policies. One owner-proposal resolver supplies the selected output, analog metadata, target, and receipt requirements. Post-map feedback carries those requirements with one submission tick; action-specific acknowledgement still distinguishes grab, dodge and up-special delivery.
+The mapper lifecycle is admission → collect copied tool proposals → select one owner → cancel incompatible work → compose and validate a physical report → run the original mapper → restore physical state → acknowledge copied mapped feedback. Fighter admission and rollback are colocated in `crates/kirby_assist/src/live/mapper.rs`; `crates/kirby_assist/src/live/mapper/physical_menu.rs` owns controller-only fallback and cannot authorize fighter assistance. A pending delivery slot is reserved before applying a report, and contended feedback is retried before the next poll advances policies. One owner-proposal resolver supplies the selected output, analog metadata, target, and receipt requirements. Post-map feedback carries those requirements with one submission tick; action-specific acknowledgement still distinguishes grab, dodge and up-special delivery.
 
 Match replacement and explicit runtime resets share the allocation-preserving reaction reset in `State::reset_reusing_reactions`. Their callers still choose which session, route, and menu fields to retain; reset and temporary preemption are not interchangeable.
 
-Keep native status ownership in `data/fighter_states.tsv` and read-only ground masks, transition terms and work IDs in `data/native_ids.tsv`. The core build script validates these tables and emits typed constants; combat never opens a TSV. Check changes against the pinned skyline-smash revision. These IDs describe observations, not actions.
+Keep native status ownership in `crates/game_reader_api/schema/fighter_states.tsv` and read-only ground masks, transition terms and work IDs in `crates/game_reader_api/schema/native_ids.tsv`. The SDK build script validates these tables and emits typed constants; combat never opens a TSV. Check changes against the pinned skyline-smash revision. These IDs describe observations, not actions.
 
 `recipe_buttons!` in `shared/input/native_input.rs` defines the gameplay button order, HID conversion, saved chord tokens and editor labels together. Keep menu-only controls outside that list. In `settings_menu.rs`, `menu_rows!` lists assists in display order; preserve their explicit IDs when reordering.
 
@@ -83,11 +83,11 @@ python3 tools/sequences/sequence_validation.py deployment/ultimate/kirby_assist
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib shipped_fighter_reactions
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --lib settings_menu
 cargo test --offline --manifest-path crates/kirby_assist_core/Cargo.toml --test live_menu
-cargo skyline check
+(cd crates/kirby_assist && cargo skyline check)
 (cd crates/game_reader && cargo skyline check)
 ```
 
-Sequence syntax lives in `sequence_config/parser/actions.rs`; host migration uses `parser/legacy.rs`, while live saves use `toml_format/persist.rs`. Recording writers are generated from `tools/workbench_app/recording_sections.tsv`. Construct the corresponding named row and call `.write()`; the schema determines byte order, not the order of fields in the initializer.
+Sequence syntax lives in `sequence_config/parser/actions.rs`; host migration uses `parser/legacy.rs`, while live saves use `toml_format/persist.rs`. Recording writers are generated from `crates/game_reader_api/schema/recording_sections.tsv`. Construct the corresponding named row and call `.write()`; the schema determines byte order, not the order of fields in the initializer.
 
 The `live_menu` and `per_fighter_auto_cache` host tests share `crates/kirby_assist_core/tests/support/menu_host.rs` but run in separate binaries. Host tests and replays check deterministic policy behavior. Switch compilation checks integration. Use offline device testing for actual ABI, timing, and move acceptance. Verify `include_str!` source-contract assertions after moving files.
 
@@ -114,8 +114,8 @@ The fighter generator needs Python 3.11+ and reads the registered TOML files and
 
 ## Reader boundary
 
-`crates/game_reader/src/` owns native hooks, scene sampling, controller snapshots and TCP. `crates/game_reader_api/` owns the v6 callback layout and recording schema. Assist subscribes at `common` load; the reader never looks up an Assist symbol. A valid local mapper sample pushes a bounded roster, stage and local timing. Check actor presence and pose validity independently. A zero object ID can be valid.
+`crates/game_reader/src/` owns native hooks, scene sampling, controller snapshots and TCP. `crates/game_reader_api/` owns the v7 callback layout and recording schema. Assist subscribes at `common` load; the reader never looks up an Assist symbol. A valid local mapper sample pushes a bounded roster, stage and local timing. Check actor presence and pose validity independently. A zero object ID can be valid.
 
-`src/reader_client.rs` owns the callback lease and `snapshot()` is the single supplemental battle acquisition path. `src/live/evaluate/` derives automatic gates and follow-ups from copied observations; `src/live/controller.rs` edits only a temporary input report. `src/reader_client/` owns targeting, geometry forecasts, clock interpretation and readiness. `crates/kirby_assist_core/src/bridge/` holds Assist-local planning types; no policy settings or recipes are sent to Game Reader. Only Assist embeds and queries the fighter database. `game_reader_api::facts::Probe` contains the frame identity, object ID and one typed observation. Probes are process-local only, never accepted over TCP. A rejected probe invalidates the current proposal. The reader remains the single mapper trampoline and applies only the subscriber’s temporary controller report; it does not choose inputs. Never mix ABI versions.
+`crates/kirby_assist/src/reader_client.rs` owns the callback lease and `snapshot()` is the single supplemental battle acquisition path. `crates/kirby_assist/src/live/evaluate/` derives automatic gates and follow-ups from copied observations; `crates/kirby_assist/src/live/controller.rs` applies and restores temporary controller overlays. `crates/kirby_assist/src/reader_client/` owns targeting, geometry forecasts, clock interpretation and readiness. `crates/kirby_assist_core/src/bridge/` holds Assist-local planning types; no policy settings or recipes are sent to Game Reader. Only Assist embeds and queries the fighter database. `game_reader_api::facts::Probe` contains the frame identity, object ID and one typed observation. Probes are process-local only, never accepted over TCP. A rejected probe invalidates the current proposal. The reader owns the mapper trampoline, not the controller writes. Other mods can use `game_reader_observe_v7` without taking the exclusive mapper slot. Never mix ABI versions.
 
-Run `cargo test --offline --manifest-path crates/game_reader_api/Cargo.toml` for the reader-owned capture, transport, configuration and Workbench wire tests without linking Skyline or Assist. Run the core suite separately for policies and paired integration.
+Run `cargo test --offline --manifest-path crates/game_reader_api/Cargo.toml` for SDK tests, and `cargo test --offline --manifest-path crates/game_reader/Cargo.toml --features workbench-tests` for reader capture, transport, configuration and Workbench wire tests. Omit `--features workbench-tests` outside this checkout to run without Python or Workbench. Run the core suite separately for policies and paired integration.

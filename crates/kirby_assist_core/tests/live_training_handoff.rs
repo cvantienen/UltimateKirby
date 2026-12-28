@@ -3,7 +3,7 @@
 use std::{ffi::c_void, sync::OnceLock};
 use kirby_assist_core::live_input::LiveConfig as Config;
 use kirby_assist_core::runtime::session::SessionTicket;
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../kirby_assist/src/live/controller.rs"]
 mod controller;
 use controller::{selected_controller, trace, ControllerRestore};
 static CONFIG: OnceLock<Box<Config>> = OnceLock::new();
@@ -32,7 +32,7 @@ mod runtime {
 fn refresh_master_match_lock(_: Option<bool>) {}
 fn live_match_ticket() -> Option<SessionTicket> { None }
 static TRAINING_MODE: AtomicBool = AtomicBool::new(true);
-#[path = "../../../src/live"]
+#[path = "../../kirby_assist/src/live"]
 mod live {
     use super::*;
     #[path = "mapper"]
@@ -177,7 +177,7 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State::new());
 
-#[path = "../../../src/live/training.rs"]
+#[path = "../../kirby_assist/src/live/training.rs"]
 mod training;
 
 fn reset() {

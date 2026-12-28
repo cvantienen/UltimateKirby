@@ -24,6 +24,7 @@ static MAPPING_OFFSET: AtomicUsize = AtomicUsize::new(0);
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
 pub(crate) static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+// This flag belongs to the exclusive mapper, never to TCP or passive consumers.
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static INTRO: AtomicBool = AtomicBool::new(false);
 static SUBSCRIBER: OnceLock<api::Mapper> = OnceLock::new();
@@ -92,12 +93,11 @@ unsafe extern "C" fn exchange(
                 api::READER => {
                     ENABLED.store(on, Ordering::Release);
                     if !on {
-                        game::transport::set_enabled(false);
                         attack_sources::clear();
                         INTRO.store(false, Ordering::Release);
                     }
                 }
-                api::TCP => game::transport::set_enabled(on && ENABLED.load(Ordering::Acquire)),
+                api::TCP => game::transport::set_enabled(on),
                 _ => {
                     if on && subscriber_active() {
                         attack_sources::tracking(true)
@@ -138,7 +138,7 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>, consume_in
         changing: -1,
         ..Default::default()
     };
-    if !ENABLED.load(Ordering::Acquire) {
+    if consume_intro && !ENABLED.load(Ordering::Acquire) {
         return b;
     }
     unsafe {
@@ -284,15 +284,16 @@ unsafe fn map_controls(
         return;
     }
     let enabled = ENABLED.load(Ordering::Acquire);
-    let recording = enabled && game::recording_enabled();
-    let mut reader = enabled.then(game::Reader::new);
+    let recording = game::recording_enabled();
+    let observing = OBSERVERS[0].get().is_some();
+    let mut reader = (recording || observing || enabled && SUBSCRIBER.get().is_some()).then(game::Reader::new);
     if recording {
         if let Some(r) = reader.as_mut() {
             game::recording_pulse(true, r);
         }
     }
     let _capture = recording.then(|| game::controller_capture::begin(wrapper, index, output));
-    if OBSERVERS[0].get().is_some() {
+    if observing {
         if let Some(reader) = reader.as_mut() {
             notify_observers(reader, wrapper, index);
         }
@@ -300,6 +301,7 @@ unsafe fn map_controls(
     if let Some(callback) = SUBSCRIBER.get() {
         let sample = reader
             .as_mut()
+            .filter(|_| enabled)
             .and_then(|r| game::sample_mapper(wrapper, index, r));
         let base = baseline(index, sample.as_ref(), true);
         let _lease = game::SampleLease::install(sample);
@@ -347,8 +349,8 @@ unsafe fn map_controls(
 unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
     let flags = original!()(object, category);
-    if !ENABLED.load(Ordering::Acquire)
-        || callback_guard.is_none()
+    if callback_guard.is_none()
+        || (!game::recording_enabled() && !subscriber_active())
         || MAPPING_CALLBACK.load(Ordering::Acquire)
         || category != 0
         || !game::object_pointer_aligned(object)
@@ -365,7 +367,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if game::recording_enabled() {
         game::recording_pulse(false, &mut game::Reader::new());
     }
-    if game::scene_status(object) == api::fighters::native_states::status::ENTRY {
+    if subscriber_active() && game::scene_status(object) == api::fighters::native_states::status::ENTRY {
         INTRO.store(true, Ordering::Release);
     }
     flags
@@ -429,6 +431,7 @@ pub fn install() {
 }
 fn common(info: &skyline::nro::NroInfo<'_>) {
     static ONCE: AtomicBool = AtomicBool::new(false);
+    game::scene::module_loaded(&info.name);
     if info.name != "common" || ONCE.swap(true, Ordering::AcqRel) {
         return;
     }

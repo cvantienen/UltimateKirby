@@ -103,6 +103,24 @@
             </div>
             <canvas id="arena" width="800" height="450" role="img"
               aria-label="Telemetry replay. Fighter observations appear below."></canvas>
+            <details id="screen-art">
+              <summary>Menu screenshots &amp; simulated highlights</summary>
+              <div class="controls">
+                <label>Screen <select id="screen-key"></select></label>
+                <label><input type="checkbox" id="screen-pin"> Pin for ambiguous menus</label>
+                <label><input type="checkbox" id="screen-focus" checked> Simulate focus</label>
+              </div>
+              <p>Import a 16:9 PNG, JPEG or WebP. Stored only in this browser, not in the recording. Drag boxes over menu choices in the preview, in navigation order.</p>
+              <input type="file" id="screen-file" aria-label="Import menu screenshot" accept="image/png,image/jpeg,image/webp">
+              <canvas id="screen-preview" width="800" height="450" aria-label="Menu preview. Drag to add highlight areas."></canvas>
+              <div class="controls">
+                <button type="button" id="screen-undo">Undo box</button>
+                <button type="button" id="screen-reset">Use preset boxes</button>
+                <button type="button" id="screen-remove">Remove screenshot</button>
+                <output id="screen-message" aria-live="polite"></output>
+              </div>
+              <p>Hover the replay to preview focus. Recorded D-pad presses simulate movement, not verified cursor positions. Pin only affects menu scenes, never fighter frames.</p>
+            </details>
             <div id="time-scale" hidden>
               <div class="controls">
                 <label>Zoom <select id="zoom"><option value="1">Full</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="50">50×</option></select></label>
@@ -147,8 +165,8 @@
           </div>
           <div class="observation-stack">
           <section id="player-hud">
-            <div class="panel-heading"><h2>Player HUDs</h2><span>Game inputs · not physical buttons</span></div>
-            <div id="players">Waiting for fighter observations</div>
+            <div class="panel-heading"><h2>Player HUDs</h2><span id="input-summary">Game inputs · not physical buttons</span></div>
+            <div id="players">Fighter HUDs appear during battle.</div>
           </section>
           <section id="trends">
             <div class="panel-heading"><h2>Recent samples</h2>
@@ -161,7 +179,7 @@
             <p id="trend-caption">No samples</p>
           </section>
           <details id="fighter-details" open><summary>Fighters &amp; objects · game inputs, not physical buttons</summary><div id="fighters"></div><div id="objects"></div></details>
-          <details id="native-reads" open><summary>Native reads and geometry</summary><p>Geometry and platform passthrough remain unknown unless explicitly observed.</p><div id="queries">No sample</div></details>
+          <details id="native-reads"><summary>Native reads and geometry</summary><p>Geometry and platform passthrough remain unknown unless explicitly observed.</p><div id="queries">No sample</div></details>
           <section id="timeline">
             <div class="panel-heading"><h2>Event timeline</h2><output id="event-page">0 events</output></div>
             <select id="event-type" aria-label="Filter events" data-buttons>

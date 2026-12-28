@@ -29,18 +29,18 @@ NAMES = {
 
 @lru_cache(maxsize=1)
 def fighter_data_snapshot():
-    snapshot = json.loads((ROOT / "data/Ultimate_stats.json").read_text())
+    snapshot = json.loads((ROOT / "crates/kirby_assist_core/resources/Ultimate_stats.json").read_text())
     return {f["kind"]: f for f in snapshot["fighters"]}
 
 
-def parse_profile_catalog(source):
+def parse_profile_catalog(source, native_ids):
     profiles = {}
     kinds = set()
     for row in csv.DictReader(source, delimiter="\t"):
         module, name = row["profile_module"], row["save_key"]
-        if module == name == "-":
-            continue
-        kind = int(row["id"], 16)
+        kind = native_ids.get(row['kind'])
+        if kind is None:
+            raise ValueError(f"Unknown fighter: {row['kind']}")
         if not module.isidentifier() or not name.isidentifier() or module in profiles or kind in kinds:
             raise ValueError(f"Invalid or duplicate fighter profile: {row}")
         profiles[module] = (name, kind)
@@ -52,8 +52,10 @@ def parse_profile_catalog(source):
 
 @lru_cache(maxsize=1)
 def profile_catalog():
-    with (ROOT / "data/fighter_kinds.tsv").open(encoding="utf-8", newline="") as source:
-        return parse_profile_catalog(source)
+    with (ROOT / "crates/game_reader_api/schema/fighter_kinds.tsv").open(encoding="utf-8", newline="") as source:
+        native_ids = {row['kind']: int(row['id'], 16) for row in csv.DictReader(source, delimiter='\t')}
+    with (ROOT / 'crates/kirby_assist_core/resources/fighter_profiles.tsv').open(encoding='utf-8', newline='') as source:
+        return parse_profile_catalog(source, native_ids)
 
 
 def title(module):

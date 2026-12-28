@@ -7,7 +7,7 @@ mod memory;
 mod hurtboxes;
 #[path = "../../../crates/game_reader/src/game_reader/grabs.rs"]
 mod grabs;
-#[path = "../../../src/reader_client/grab_forecast.rs"]
+#[path = "../../kirby_assist/src/reader_client/grab_forecast.rs"]
 mod grab_forecast;
 use grab_forecast::Forecast;
 

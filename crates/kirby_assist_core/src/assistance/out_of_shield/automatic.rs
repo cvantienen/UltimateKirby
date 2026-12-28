@@ -50,7 +50,7 @@ fn backup_timing(sequence: &Sequence) -> Option<simple::Timing> {
     let [action] = sequence.actions() else { return None };
     let (buttons, stick, right, frames) = action.held_input()?;
     if sequence.start_delay != 0
-        || sequence.timeout < 24
+        || f32::from(sequence.timeout) < crate::assistance::move_input::ACCEPTANCE_TIMEOUT
         || frames == 0
         || buttons != MAPPER_B
         || stick != [0., 1.]
@@ -298,11 +298,12 @@ impl OutOfShield {
     fn continue_response(&mut self, facts: &ShieldSample) -> ControllerOutput {
         let enemy = facts.locked(self.response.target());
         if let Some(contact) = self.configured_contact {
-            self.configured_clock.advance_pause(facts.context, enemy, 3600);
-            if !facts.allowed || facts.shield.threatened || self.configured_clock.expired {
+            if !facts.allowed || facts.shield.threatened {
                 return self.cancel_output();
             }
-            let elapsed = self.configured_clock.elapsed();
+            let Some(elapsed) = self.response.projected_elapsed(facts.context, enemy) else {
+                return self.cancel_output();
+            };
             if !enemy.is_some_and(|enemy| facts.reachable(contact, enemy, self.configured_backup, elapsed, false)) {
                 let replace_grab = self.waiting_for_configured_grab();
                 self.cancel_pending();
@@ -401,8 +402,6 @@ impl OutOfShield {
             self.shield_up_b.cancel();
         }
         self.configured_contact = Some(contact);
-        self.configured_clock = crate::shared::timing::NativeAttempt::new();
-        self.configured_clock.advance_pause(context, Some(enemy), sequence.timeout);
         self.configured_response = true;
         self.configured_backup = backup;
         self.configured_shielded = facts.shielded;

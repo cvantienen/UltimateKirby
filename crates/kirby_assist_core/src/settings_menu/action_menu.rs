@@ -66,8 +66,8 @@ impl MenuSelection {
             if self.connected_players != 0 { actions.push("Controller"); }
             actions.push("Toggle Live Editor");
             if !self.reader_unavailable {
-                actions.push("Toggle Native Reader");
-                if !self.reader_disabled { actions.push("Toggle TCP telemetry"); }
+                actions.push("Toggle Assist sampling");
+                actions.push("Toggle TCP telemetry");
             }
             actions.push("Save settings");
             return actions;
@@ -316,8 +316,8 @@ impl MenuSelection {
                 self.telemetry_scroll = 0;
                 return;
             }
-            if matches!(action, "Toggle Native Reader" | "Toggle TCP telemetry") && !self.menu_hidden {
-                self.reader_toggle_requested = action == "Toggle Native Reader";
+            if matches!(action, "Toggle Assist sampling" | "Toggle TCP telemetry") && !self.menu_hidden {
+                self.reader_toggle_requested = action == "Toggle Assist sampling";
                 self.telemetry_toggle_requested = action == "Toggle TCP telemetry";
                 self.telemetry_scroll = 0;
                 return;

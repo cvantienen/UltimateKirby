@@ -10,16 +10,17 @@ import update_fighter_docs as docs
 class FighterDocsTests(unittest.TestCase):
     def test_roster_reads_hex_ids_and_skips_non_playable_kinds(self):
         profiles = docs.parse_profile_catalog(io.StringIO(
-            'profile_module\tsave_key\tid\nsonic\tsonic\t0x29\n-\t-\t0x77\ncaptain\tcaptain_falcon\t0x0b\n'))
+            'kind\tprofile_module\tsave_key\nSONIC\tsonic\tsonic\nCAPTAIN\tcaptain\tcaptain_falcon\n'),
+            {'SONIC': 41, 'CAPTAIN': 11, 'UNREGISTERED': 119})
         self.assertEqual(profiles, {"sonic": ("sonic", 41), "captain": ("captain_falcon", 11)})
 
     def test_profile_catalog_rejects_invalid_or_duplicate_declarations(self):
-        header = "profile_module\tsave_key\tid\n"
+        header = "profile_module\tsave_key\tkind\n"
         valid = "kirby\tkirby\t0x06\n"
         for invalid in ["", valid * 2, valid + "sonic\tsonic\t0x06\n", "kirby\t-\t0x06\n",
                         "kirby\tkirby\tunknown\n"]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                docs.parse_profile_catalog(io.StringIO(header + invalid))
+                docs.parse_profile_catalog(io.StringIO(header + invalid), {'0x06': 6})
 
     def test_fact_rows_preserve_active_gaps_and_unknown_values(self):
         facts = {"stats": [{"key": "weight.weight", "value": "100"}], "moves": [{

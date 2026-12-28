@@ -164,9 +164,7 @@ fn track_grabs(
         }
         let Some(contact) = contact_with_lookahead(context, target, lookahead)
         else { continue };
-        if threat.is_none_or(|(id, earliest)| (contact, target.id) < (earliest, id)) {
-            threat = Some((target.id, contact));
-        }
+        threat = timing::earlier_contact(threat, target.id, contact);
     }
 
     retain_missing(

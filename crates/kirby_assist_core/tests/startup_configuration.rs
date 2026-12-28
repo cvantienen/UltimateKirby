@@ -35,7 +35,7 @@ mod settings_menu {
     }
 }
 macro_rules! skyline_log { ($($arg:tt)*) => { println!($($arg)*) }; }
-#[path = "../../../src/live/config.rs"]
+#[path = "../../kirby_assist/src/live/config.rs"]
 mod config;
 
 #[test]

@@ -736,8 +736,6 @@ impl Publication {
 }
 
 use crate::live::controller;
-#[cfg(test)]
-use crate::live::CONFIG;
 
 thread_local! {
     static SAMPLER: RefCell<Publication> = const { RefCell::new(Publication::new()) };
@@ -747,11 +745,7 @@ thread_local! {
 pub(crate) unsafe fn sample_mapper(
     wrapper: *mut std::ffi::c_void, index: i32, reader: &mut Reader,
 ) -> Option<MatchSample> {
-    #[cfg(test)]
-    let player = CONFIG.get()?.player_index;
-    #[cfg(not(test))]
     let player = crate::live::PLAYER.load(std::sync::atomic::Ordering::Acquire);
-    #[cfg(not(test))]
     {
         thread_local! { static LAST_PLAYER: Cell<u32> = const { Cell::new(0) }; }
         if LAST_PLAYER.replace(player) != player { invalidate(); }

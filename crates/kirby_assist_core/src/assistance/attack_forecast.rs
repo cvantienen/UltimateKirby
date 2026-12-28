@@ -1,6 +1,6 @@
-//! Shared attack forecasting and legacy bridge types.
+//! Shared contact forecasting from measured geometry and active windows.
 use crate::fighters::fighter_data;
-use crate::shared::timing::AnimationSample;
+use crate::shared::observations::{gameplay::AirPhysics, projectile_geometry};
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Config {
@@ -27,20 +27,6 @@ impl Config {
     }
 }
 
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub struct Context {
-    pub kind: i32,
-    pub situation: i32,
-    /// Verified native airborne damage countdown eligibility, independent of stop.
-    pub recovery_input: bool,
-    /// Permission for a fresh press; false during native stop.
-    pub can_special: bool,
-    pub stopped: bool,
-    pub animation: AnimationSample,
-}
-
-use crate::shared::observations::{gameplay::AirPhysics, projectile_geometry};
-
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Threat {
     pub id: u32,
@@ -48,25 +34,6 @@ pub struct Threat {
     pub status: i32,
     pub frame: f32,
     pub in_frames: f32,
-}
-
-/// Legacy callers cannot establish attack geometry from animation clocks and roots.
-#[expect(clippy::too_many_arguments, reason = "contact prediction uses the sampled motion and both trajectories")]
-pub fn predicted_attack_with_air(
-    _config: Config,
-    _origin: [f32; 3],
-    _own_velocity: [f32; 2],
-    _enemy_position: [f32; 3],
-    _enemy_velocity: [f32; 2],
-    _kind: i32,
-    _id: u32,
-    _motion: u64,
-    _status: i32,
-    _frame: f32,
-    _rate: f32,
-    _air: [Option<AirPhysics>; 2],
-) -> Option<Threat> {
-    None
 }
 
 /// Select the earliest usable contact without letting unknown animation

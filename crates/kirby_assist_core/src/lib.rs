@@ -1,7 +1,7 @@
 //! Platform-independent assistance policy for Kirby Assist.
 //!
 //! The types in this crate are deliberately *logical*, not reverse-engineered
-//! Switch controller structs. The implemented Switch adapter in `src/live.rs`
+//! Switch controller structs. The sibling adapter in `kirby_assist/src/live.rs`
 //! converts requests using `native_input`; the host validator checks configuration.
 //!
 //! Assistance tools use focused state machines driven by copied observations.

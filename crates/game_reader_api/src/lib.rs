@@ -1,4 +1,20 @@
 //! Portable frame contract and recording schema. No native hooks or policy dependencies.
+//!
+//! Passive consumers resolve [`OBSERVER_SYMBOL`] at common-module load, then call
+//! the resulting [`Observe`] function with [`VERSION`] and a permanent callback.
+//! Do not retain callback pointers. A repeated tick is not a new simulation step.
+//!
+//! ```
+//! use game_reader_api::{Baseline, Observe, Report, VERSION};
+//! unsafe extern "C" fn observe(tick: u32, frame: *const Baseline, input: *const Report) {
+//!     let (frame, input) = unsafe { (&*frame, &*input) };
+//!     let current = (tick, frame.local, input.current_buttons);
+//!     // Copy only what the consumer needs; never block the game thread.
+//! }
+//! # unsafe fn register(subscribe: Observe) -> bool {
+//! unsafe { subscribe(VERSION, observe) }
+//! # }
+//! ```
 use std::ffi::c_void;
 
 /// Wire identifiers shared with the offline recording decoder.
@@ -68,18 +84,22 @@ impl SnapshotStamp {
     }
 }
 
+pub const OBSERVER_SYMBOL: &std::ffi::CStr = c"game_reader_observe_v7";
+pub const MAPPER_SYMBOL: &std::ffi::CStr = c"game_reader_subscribe_v7";
 pub const VERSION: u32 = 7;
 
 /// Synchronous, copied observations only. Neither pointer may be retained.
 pub type Observer = unsafe extern "C" fn(u32, *const Baseline, *const Report);
 pub type Observe = unsafe extern "C" fn(u32, Observer) -> bool;
 pub type Exchange = unsafe extern "C" fn(u32, *const u8, usize, *mut u8, usize) -> usize;
+/// Exclusive input integration. Read-only clients should use [`Observe`] instead.
 pub type Subscribe = unsafe extern "C" fn(u32, Mapper) -> Option<Exchange>;
 pub type Original = unsafe extern "C" fn(*mut c_void);
 pub type Mapper =
     unsafe extern "C" fn(i32, *mut c_void, *mut c_void, *const Baseline, Original, *mut c_void, *mut c_void);
 pub const FACT: u32 = 1;
 pub const STATUS: u32 = 2;
+/// Enable or suspend sampling for the exclusive mapper only, not observers or TCP.
 pub const READER: u32 = 3;
 pub const TCP: u32 = 4;
 pub const TRACK: u32 = 5;

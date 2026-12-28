@@ -185,7 +185,7 @@ mod frame {
         }
     }
 }
-#[path = "../../../src/reader_client/adapters/hitboxes.rs"]
+#[path = "../../kirby_assist/src/reader_client/adapters/hitboxes.rs"]
 mod hitboxes;
 
 use kirby_assist_core::fighters::native_states::{situation, status};

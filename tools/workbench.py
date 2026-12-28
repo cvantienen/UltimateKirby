@@ -38,7 +38,7 @@ HELPERS = tuple(tool_paths.HELPER_FOLDERS)
 
 def version():
     # Re-read so editing the manifest while the launcher stays open is supported.
-    return str(tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"])
+    return str(tomllib.loads((ROOT / "crates/kirby_assist/Cargo.toml").read_text())["package"]["version"])
 
 
 def helper(name, *args):
@@ -228,9 +228,9 @@ def main():
     try:
         project = args.project.expanduser().resolve() if args.project else tool_paths.project_root()
         state_dir = state_directory(project, args.state_dir)
-        manifest = project / "Cargo.toml"
+        manifest = project / "crates/kirby_assist/Cargo.toml"
         if not manifest.is_file() or not (project / "deployment/ultimate/kirby_assist/fighters").is_dir():
-            raise RuntimeError("Select the root of a valid UltimateKirby project checkout (Cargo.toml and the deployment sequence source are required)")
+            raise RuntimeError("Select the root of a valid UltimateKirby project checkout (crates/kirby_assist/Cargo.toml and the deployment sequence source are required)")
         if not tool_paths.helper_path(project / "tools", "build.py").is_file() and not tool_paths.helper_path(TOOLS_DIR, "build.py").is_file():
             raise RuntimeError("No build helper is available for the selected project")
         if state_dir.is_relative_to(project):

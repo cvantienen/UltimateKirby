@@ -3,7 +3,7 @@
 #![allow(dead_code, unexpected_cfgs, unused_imports)]
 include!("support/native_observation_fixture.rs");
 use kirby_assist_core::bridge::tech_types;
-#[path = "../../../src/reader_client/adapters/tech.rs"]
+#[path = "../../kirby_assist/src/reader_client/adapters/tech.rs"]
 mod tech;
 use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
@@ -366,7 +366,7 @@ fn typed_guard_cache_preserves_evidence_for_boolean_consumers_without_rescanning
     let reads = frame::FrameReads::default();
     let evidence = IncomingAssessment::ObservedGeometry { source: Some(2), time: Some(3.), hit: true };
     assert_eq!(reads.guard_assessment(1, [0.; 2], [0.; 2], Envelope::default(), || evidence), evidence);
-    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), || panic!("cached boolean must not rescan")));
+    assert!(reads.guard_assessment(1, [0.; 2], [0.; 2], Envelope::default(), || panic!("cached boolean must not rescan")).requires_guard());
     assert_eq!(reads.guard_assessment(1, [0.; 2], [0.; 2], Envelope::default(), || panic!("cached evidence must not rescan")), evidence);
 }
 
@@ -375,16 +375,21 @@ fn repeated_guard_consumers_share_one_scan_but_changed_inputs_refresh_it() {
     let _fixture = observation_test();
     let reads = frame::FrameReads::default();
     let calls = std::cell::Cell::new(0);
-    let scan = || { calls.set(calls.get() + 1); true };
-    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
-    assert!(reads.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
+    let scan = || {
+        calls.set(calls.get() + 1);
+        IncomingAssessment::ObservedGeometry { source: Some(2), time: Some(2.), hit: true }
+    };
+    let incoming = |reads: &frame::FrameReads, x, envelope| {
+        reads.guard_assessment(1, [x, 0.], [0.; 2], envelope, scan)
+    };
+    assert!(incoming(&reads, 0., Envelope::default()).imminent(0.));
+    assert!(!incoming(&reads, 0., Envelope::default()).contact_within(0., 1.));
     assert_eq!(calls.get(), 1);
-    assert!(reads.guard_threat(1, [1., 0.], [0.; 2], Envelope::default(), scan));
-    assert!(reads.guard_threat(1, [1., 0.], [0.; 2],
-        Envelope { forecast: 2. }, scan));
+    assert!(incoming(&reads, 1., Envelope::default()).requires_guard());
+    assert!(incoming(&reads, 1., Envelope { forecast: 2. }).requires_guard());
     assert_eq!(calls.get(), 3);
     let next = frame::FrameReads::default();
-    assert!(next.guard_threat(1, [0.; 2], [0.; 2], Envelope::default(), scan));
+    assert_eq!(incoming(&next, 0., Envelope::default()).source(), Some(2));
     assert_eq!(calls.get(), 4);
 }
 

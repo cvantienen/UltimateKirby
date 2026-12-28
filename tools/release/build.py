@@ -30,7 +30,7 @@ ROOT = tool_paths.project_root()
 
 def read_release_version() -> str:
     """Read the literal version without parsing the full Cargo manifest."""
-    manifest = (ROOT / "Cargo.toml").read_text()
+    manifest = (ROOT / "crates/kirby_assist/Cargo.toml").read_text()
     package = re.search(r"(?ms)^\[package\][ \t]*\n(.*?)(?=^\[|\Z)", manifest)
     version = re.search(r'^version\s*=\s*"([^"]+)"', package[1], re.MULTILINE) if package else None
     if version:
@@ -87,7 +87,7 @@ def source_archive_excluded(path: Path) -> bool:
     )
 def read_release_summary() -> bytes:
     """Use the Cargo package description verbatim, including multiline strings."""
-    with (ROOT / "Cargo.toml").open("rb") as manifest:
+    with (ROOT / "crates/kirby_assist/Cargo.toml").open("rb") as manifest:
         description = tomllib.load(manifest).get("package", {}).get("description")
     if not isinstance(description, str) or not description.strip():
         raise RuntimeError("Cargo.toml [package].description must be a nonempty string")
@@ -181,7 +181,7 @@ def build_standard(env: dict[str, str], *, destination: Path | None = None,
     """Build both crates before publishing any part of the Standard release."""
     cargo, env = cargo_command(env)
     summary = standard_release_summary()
-    crates = (ROOT, ROOT / "crates/game_reader")
+    crates = (ROOT / "crates/kirby_assist", ROOT / "crates/game_reader")
     plugins = {name: compile_plugin(cargo, env, crate, name)
                for name, crate in zip(tool_paths.PLUGIN_NAMES, crates, strict=True)}
     install = f"""Kirby Assist {RELEASE_VERSION} - Standard BUILD

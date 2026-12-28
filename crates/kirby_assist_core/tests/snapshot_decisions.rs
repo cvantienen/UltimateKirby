@@ -44,9 +44,9 @@ macro_rules! owned_menu_tests {
     };
     ($scope:ident; $($items:item)*) => {};
 }
-#[path = "../../../src/live/settings_menu.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu.rs"]
 mod settings_menu;
-#[path = "../../../src/live/state.rs"]
+#[path = "../../kirby_assist/src/live/state.rs"]
 mod state;
 use state::State;
 use kirby_assist_core::fighters::kirby as kirby_followups;
@@ -58,7 +58,7 @@ mod damage {
     );
 }
 use kirby_assist_core::bridge::tech_types as tech;
-#[path = "../../../src/live/evaluate/snapshot.rs"]
+#[path = "../../kirby_assist/src/live/evaluate/snapshot.rs"]
 mod captured_policy;
 use captured_policy::*;
 use kirby_assist_core::bridge::api;
@@ -66,7 +66,7 @@ use kirby_assist_core::shared::observations::observation::SnapshotId;
 
 const BASELINE: SnapshotId = SnapshotId { generation: 1, update: 1, local: 7 };
 
-#[path = "../../../src/live/evaluate/decisions.rs"]
+#[path = "../../kirby_assist/src/live/evaluate/decisions.rs"]
 mod decisions;
 
 fn snapshot(config: &Config) -> decisions::BattleSnapshot<'_> {
@@ -188,7 +188,6 @@ fn ready_state() -> (State, ObservationPublication) {
             session_ticket: ticket,
             index: 0,
             tick: 5,
-            setup_sequence: 11,
         },
     )
 }
@@ -382,7 +381,8 @@ fn provenance_rejects_aged_future_or_mismatched_capture_before_policy_work() {
             4 => captured.provenance.id.update += 1,
             _ => captured.provenance.id.generation += 1,
         }
-        decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now());
+        assert_eq!(decisions::evaluate(&mut state, &captured, &publication, 11, Instant::now()),
+            Some(kirby_assist_core::shared::reliability::Rejection::Stale));
         assert!(state.delivery.evaluated_tick.is_none());
         assert!(state.delivery.request_seen.is_none());
     }
@@ -509,6 +509,23 @@ fn incoming_grab_request_preempts_ordinary_work_but_respects_tech_and_retains_hi
 }
 
 #[test]
+fn observation_setup_reserves_only_a_current_human_poll() {
+    use kirby_assist_core::shared::reliability::Rejection;
+    let (mut state, _) = ready_state();
+    let setup = |state: &mut State| resolve_observation_setup(state, 0, BASELINE, 6, 0, Config::default());
+    assert!(matches!(setup(&mut state), Err(Rejection::SessionChanged)));
+    assert_eq!(state.session_route.observation_sequence, 11);
+    state.session_route.human_routes[0] = Some((7, Instant::now()));
+    let (_, publication, _, _) = setup(&mut state).unwrap();
+    assert!(publication.accepts_at(&state, 12));
+    assert!(!publication.accepts_at(&state, 11));
+    state.delivery.evaluated_tick = Some(5);
+    state.session_route.observed_object = Some(7);
+    assert!(matches!(setup(&mut state), Err(Rejection::DuplicateObservation)));
+    assert_eq!(state.session_route.observation_sequence, 12);
+}
+
+#[test]
 fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     let config = Config::default();
     let snapshot = snapshot(&config);
@@ -525,7 +542,8 @@ fn copied_snapshot_publishes_once_and_replays_identically_in_another_state() {
     assert_eq!(state.combat.manual_context.unwrap().frame, 4.);
     let seen = state.delivery.request_seen.unwrap();
     state.combat.posture_target = Some(99.);
-    decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now());
+    assert_eq!(decisions::evaluate(&mut state, &snapshot, &publication, 11, Instant::now()),
+        Some(kirby_assist_core::shared::reliability::Rejection::DuplicateObservation));
     assert_eq!(
         state.combat.posture_target,
         Some(99.),
@@ -985,6 +1003,35 @@ fn repeated_polls_do_not_advance_motion_or_revive_an_old_capture() {
 }
 
 #[test]
+fn guard_admission_uses_this_polls_threat_without_displacing_delivered_input() {
+    use kirby_assist_core::assistance::controller::action_owner::Intent;
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    use kirby_assist_core::fighters::native_states::{situation::GROUND, status::WAIT};
+    let config = Config::default();
+    let context = GameplayContext {
+        status: WAIT, situation: GROUND, motion_kind: 1, motion_rate: 1., ..Default::default()
+    };
+    for delivered in [false, true] {
+        let (mut state, _) = guard_state(&config);
+        state.combat.ledge_active = false;
+        let owner = &mut state.delivery.action_owner;
+        assert_eq!(owner.select(true, &[Intent::input_sequence(Owner::AutoReact, MAPPER_A)]), Some(Owner::AutoReact));
+        if delivered { owner.acknowledge_action(Owner::AutoReact); }
+        let mut step = snapshot(&config);
+        step.policy.analysis_settings.0[kirby_assist_core::config::fighter::SHIELD_HOLD] = Some(4.);
+        step.facts.ledge.guard_ready = true;
+        step.facts.ledge.guard_threat = true;
+        decisions::sample_defensive_guard(&mut state, &step, &context);
+        assert_eq!(state.survival.guard.guarding(), !delivered);
+        assert_eq!(state.delivery.action_owner.rules().guard_threat, !delivered);
+        step.facts.ledge.guard_threat = false;
+        decisions::sample_defensive_guard(&mut state, &step, &context);
+        assert!(!state.survival.guard.guarding());
+        assert!(!state.delivery.action_owner.rules().guard_threat);
+    }
+}
+
+#[test]
 fn replay_auto_shield_holds_through_imminent_contact() {
     use kirby_assist_core::shared::native_input::MAPPER_ZR;
     use kirby_assist_core::fighters::native_states::{situation::GROUND, GUARD};
@@ -1130,7 +1177,7 @@ fn ledge_trump_pauses_during_stop_but_never_resumes_after_preemption() {
     assert_eq!(state.combat.trump.output().owned, 0);
 }
 
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../kirby_assist/src/live/controller.rs"]
 mod controller;
 use controller::ControllerRestore;
 
@@ -1185,7 +1232,7 @@ mod mapper_replay {
             publication.is_some_and(|published| published.is_current(state, index, ticket))
         }
     }
-    #[path = "../../../src/live/mapper/delivery.rs"]
+    #[path = "../../kirby_assist/src/live/mapper/delivery.rs"]
     mod delivery;
     mod physical_menu {
         use super::*;
@@ -1200,11 +1247,11 @@ mod mapper_replay {
             pub physical_triggers: [f32; 2],
         }
     }
-    #[path = "../../../src/live/mapper/manual_tools.rs"]
+    #[path = "../../kirby_assist/src/live/mapper/manual_tools.rs"]
     mod manual_tools;
-    #[path = "../../../src/live/mapper/proposals.rs"]
+    #[path = "../../kirby_assist/src/live/mapper/proposals.rs"]
     mod proposals;
-    #[path = "../../../src/live/mapper/overlay.rs"]
+    #[path = "../../kirby_assist/src/live/mapper/overlay.rs"]
     mod overlay;
 
     #[test]
@@ -1237,7 +1284,8 @@ mod mapper_replay {
         step.fighter_kind = LUCINA;
         step.own.sequence_input_delay = 2.;
         step.facts.ledge.guard_context = Some(GameplayContext { can_down_special: true, ..Default::default() });
-        for (id, time, expected) in [(8, 7., false), (0x10000001, 8., false), (0, 8., true)] {
+        for (id, time, expected) in [(8, 7., false), (0x10000001, 8., false), (0, 8., true),
+            (0, 9., true), (0, 9.01, false), (0, f32::NAN, false)] {
             step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry { source:Some(id), time:Some(time), hit:true };
             decisions::sample_counter(&mut state, &step);
             assert_eq!(state.survival.counter_press, expected);
@@ -1274,6 +1322,17 @@ mod mapper_replay {
             posture: Default::default(), damage: DamageStickSample { di_stick: None, sdi_stick: None, damage_stick: None } };
         let selected = proposals::arbitrate_owner(&mut state, &gate, &tools);
         assert_eq!(selected.winner, Some(Owner::Counter));
+        assert_eq!(selected.target, Some(8));
+        state.survival.counter_delivered = true;
+        for (id, expected) in [(8, None), (9, Some(Owner::Counter))] {
+            step.facts.ledge.guard_assessment = IncomingAssessment::ObservedGeometry {
+                source: Some(id), time: Some(8.), hit: true,
+            };
+            decisions::sample_counter(&mut state, &step);
+            let next = proposals::arbitrate_owner(&mut state, &gate, &tools);
+            assert_eq!(next.winner, expected);
+            assert_eq!(next.target, expected.map(|_| id));
+        }
         assert_eq!(selected.selected.requested, MAPPER_B);
         assert_eq!(selected.selected.stick, Some([0., -1.]));
         input(&mut state, MAPPER_L);

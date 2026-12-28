@@ -47,7 +47,7 @@ assert!(CLEARED.load(std::sync::atomic::Ordering::Relaxed));}
         run_harness(harness)
 
     def test_shared_spatial_context_preserves_raw_facts_without_geometry_queries(self):
-        body = section('src/reader_client/acquisition/mod.rs',
+        body = section('crates/kirby_assist/src/reader_client/acquisition/mod.rs',
                        "impl CaptureContext<'_> {", 'pub(super) unsafe fn collect(')
         harness = r'''
 use std::cell::Cell;
@@ -99,7 +99,7 @@ BODY
         run_harness(harness)
 
     def test_zero_shieldstun_readiness_does_not_wait_for_status_transition(self):
-        reader = 'src/reader_client/acquisition/collection.rs'
+        reader = 'crates/kirby_assist/src/reader_client/acquisition/collection.rs'
         policy = 'crates/kirby_assist_core/src/assistance/out_of_shield.rs'
         harness = r'''
 mod fighters { pub mod native_states {
@@ -155,7 +155,7 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
         run_harness(harness)
 
     def test_battle_fallback_reserves_builtin_mode_buttons(self):
-        body = section('src/live/mapper/physical_menu.rs',
+        body = section('crates/kirby_assist/src/live/mapper/physical_menu.rs',
                        '            if menu.assistance_off() {',
                        '        };\n        controller::consume_menu_input')
         reservation = section('crates/kirby_assist_core/src/shared/input/native_input.rs',
@@ -217,6 +217,8 @@ mod recording{pub const NO_LOCAL_FIGHTER:u32=u32::MAX;}
 struct Key{id:u32,query:Query,args:[u64;5]}
 fn observe_query(key:Key,value:u64,update:u64){assert_eq!(key.id,u32::MAX);assert_eq!(key.args,[0;5]);assert_eq!(update,7);QUERIES.with(|q|q.borrow_mut().push((key.query,value)));}
 fn unavailable_observation(){MISSING.with(|v|v.set(v.get()+1));}
+fn missing_query(_:u32,_:Query,_:u32){unavailable_observation();}
+mod details { use super::*;
 HP
 CONTEXT
 #[test]fn hp_validation_and_identity_revocation(){unsafe{
@@ -238,6 +240,7 @@ CONTEXT
  assert!(!capture_battle_context(&MatchSample{update:7,context:Context{slow_rate:1.,training:true,entries:[Entry{reason:8};4]}}));
  assert!(QUERIES.with(|q|q.borrow().is_empty()));assert_eq!(MISSING.with(Cell::get),0);
 }}
+}
 '''.replace('HP', hp).replace('CONTEXT', context)
         run_harness(harness)
 
@@ -278,7 +281,7 @@ fn sample(changing:bool, next:i32, previous:i32) -> NativeReadiness {
 '''.replace('FACTS', facts).replace('READS', reads).replace('FIELDS', fields))
 
     def test_neutral_ledge_completion_and_spacing_reaction_admission(self):
-        body = section('src/live/evaluate/decisions.rs',
+        body = section('crates/kirby_assist/src/live/evaluate/decisions.rs',
                        'pub(super) fn admit_automatic(', '\nimpl BattleSnapshot')
         harness = r'''
 #[derive(Default)] struct Policy { automatic_suspended: bool }
@@ -329,13 +332,13 @@ BODY
 }
 '''.replace('BODY', body.replace('pub(super) fn', 'fn'))
         run_harness(harness)
-        publication = section('src/live/evaluate/decisions.rs',
+        publication = section('crates/kirby_assist/src/live/evaluate/decisions.rs',
                               '    release_completed_owners(state);', '    sample_spacing(state,')
         self.assertLess(publication.index('sample_ledge('), publication.index('admit_automatic('))
         self.assertLess(publication.index('admit_automatic('), publication.index('sample_reactions('))
 
     def test_collection_requires_matching_sample_and_revalidated_route(self):
-        source = 'src/reader_client/acquisition/mod.rs'
+        source = 'crates/kirby_assist/src/reader_client/acquisition/mod.rs'
         admission = section(source, '    let (baseline, local_status, fighter_kind)', '    let reads = frame::FrameReads')
         validation = section(source, '    if current != baseline', '    let response = Response')
         harness = r'''
@@ -380,9 +383,9 @@ fn collect(generation:u64,update:u64,object_id:u32,index:i32,current:u64,route:u
         run_harness(harness)
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
-        block = section('src/live/evaluate.rs', '    let Some((response, counter)) = result.filter(',
+        block = section('crates/kirby_assist/src/live/evaluate.rs', '    let Some((response, counter)) = result.filter(',
                         '    policy.floor_history = response.floor_history;')
-        capture = section('src/reader_client/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
+        capture = section('crates/kirby_assist/src/reader_client/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
                           '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
 use std::sync::Mutex;
@@ -401,7 +404,8 @@ struct Collected { ledge: () }
 fn collect_observations(_: &()) -> Collected { Collected { ledge: () } }
 fn counter_frame(_: &(), _: &()) {}
 fn collect()->Option<()> { let capture=(); CAPTURE Some(collected.ledge) }
-fn observe(sequence:u64, result:Option<((),())>) { let publication=Publication; BLOCK }
+#[derive(Debug,PartialEq)] enum Rejection { CaptureFailed }
+fn observe(sequence:u64, result:Option<((),())>) -> Result<(),Rejection> { let publication=Publication; BLOCK Ok(()) }
 #[test] fn stale_failure_preserves_newer_work(){
  game::invalidate();
  assert_eq!(collect(),None);
@@ -410,7 +414,7 @@ fn observe(sequence:u64, result:Option<((),())>) { let publication=Publication; 
  ] {
     STATE.lock().unwrap().cancelled=false;
     game::VALID.set(fresh);
-    observe(sequence,available.then_some(((),())));
+    assert_eq!(observe(sequence,available.then_some(((),()))), (available && fresh).then_some(()).ok_or(Rejection::CaptureFailed));
     assert_eq!(game::complete(),available && fresh);
     assert_eq!(STATE.lock().unwrap().cancelled,cancelled);
  }
@@ -442,13 +446,17 @@ SAVED.with(|r|assert_eq!(r.get(),u32::from(record)));}}}
         run_harness(harness)
 
     def test_incomplete_capture_preserves_physical_mapping_before_overlay(self):
-        block = section('src/live/mapper.rs', '        if state.session_route.session.accepts(session_ticket)',
+        block = section('crates/kirby_assist/src/live/mapper.rs', '        if state.session_route.session.accepts(session_ticket)',
                         '\n    } else {')
         harness = r'''
 struct Session;
 impl Session { fn accepts(&self, ticket: u32) -> bool { ticket == 7 } }
 struct Route { session: Session, mapping_index: Option<i32> }
-struct State { session_route: Route, interrupted: bool }
+#[derive(Debug,PartialEq)] enum Rejection { Stale, SessionChanged }
+struct Trace(Option<Rejection>);
+impl Trace { fn skip(&mut self, reason: Rejection) { self.0=Some(reason); } }
+struct Delivery { trace: Trace }
+struct State { session_route: Route, interrupted: bool, delivery: Delivery }
 impl State {
  fn miss_snapshot(&mut self) { self.interrupted = true; }
  fn interrupt_report(&mut self) { panic!("valid route must not be interrupted"); }
@@ -460,15 +468,17 @@ mod game {
  pub fn complete() -> bool { COMPLETE.get() }
 }
 struct Prep { physical: u32, menu_consumed: u32 }
-fn compose_overlay(_: &mut State, frame: &u32, prep: &mut Prep) { prep.physical = *frame; }
+fn compose_overlay(_: &mut State, frame: &u32, prep: &mut Prep, _: Option<Rejection>) { prep.physical = *frame; }
 #[test] fn invalid_capture_never_writes_an_overlay() {
  for complete in [false, true] {
   game::COMPLETE.set(complete);
   let (session_ticket, index, controller) = (7, 0, ());
-  let mut state = State { session_route: Route { session: Session, mapping_index: Some(index) }, interrupted: false };
+  let mut state = State { session_route: Route { session: Session, mapping_index: Some(index) }, interrupted: false, delivery: Delivery {trace:Trace(None)} };
+  let rejection = None;
   let frame = 2; let mut prep = Prep { physical: 1, menu_consumed: 1 };
   BLOCK
   assert_eq!(state.interrupted, !complete);
+  assert_eq!(state.delivery.trace.0, (!complete).then_some(Rejection::Stale));
   assert_eq!(prep.menu_consumed, u32::from(complete));
   assert_eq!(prep.physical, if complete { 2 } else { 1 });
  }
@@ -522,7 +532,7 @@ TRAVERSAL
 
     def test_native_reads_do_not_stop_at_per_callback_quotas(self):
         for name in ('queries.rs', 'queries/geometry.rs', 'adapters/hitboxes.rs'):
-            source = (ROOT / ('src/reader_client' if name.startswith('adapters/') else 'crates/game_reader/src/game_reader') / name).read_text()
+            source = (ROOT / ('crates/kirby_assist/src/reader_client' if name.startswith('adapters/') else 'crates/game_reader/src/game_reader') / name).read_text()
             for retired in ('CaptureBudget', 'OptionalProbeLease', 'geometry_budget', 'acquire_read('):
                 self.assertNotIn(retired, source)
 
@@ -551,7 +561,7 @@ PERMIT
         run_harness(harness)
 
     def test_late_menu_registration_recovers_optional_host_context(self):
-        body = section('src/live/settings_menu/menu.rs', 'unsafe fn refresh_context()', 'pub(super) fn set_battle_active')
+        body = section('crates/kirby_assist/src/live/settings_menu/menu.rs', 'unsafe fn refresh_context()', 'pub(super) fn set_battle_active')
         harness = r'''
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 static CONTEXT: AtomicPtr<u64> = AtomicPtr::new(std::ptr::null_mut());
@@ -580,11 +590,11 @@ BODY
         hooks = [
             reader_mapper(),
             section('crates/game_reader/src/live.rs', 'unsafe fn observe_commands(', 'use game::game_command_flags;'),
-            section('src/live.rs', 'unsafe extern "C" fn map_controls(', 'fn assist_report('),
-            (ROOT / 'src/live/evaluate.rs').read_text(),
-            section('src/reader_client/acquisition/mod.rs', 'pub(super) unsafe fn collect(', 'unsafe fn observe_native_basics('),
+            section('crates/kirby_assist/src/live.rs', 'unsafe extern "C" fn map_controls(', 'fn assist_report('),
+            (ROOT / 'crates/kirby_assist/src/live/evaluate.rs').read_text(),
+            section('crates/kirby_assist/src/reader_client/acquisition/mod.rs', 'pub(super) unsafe fn collect(', 'unsafe fn observe_native_basics('),
             section('crates/game_reader/src/game_reader/reader.rs', 'pub(crate) unsafe fn sample_mapper(', '/// Re-establishes'),
-            section('src/live/settings_menu/menu.rs', 'unsafe extern "C" fn draw()', '#[path = "presentation.rs"]'),
+            section('crates/kirby_assist/src/live/settings_menu/menu.rs', 'unsafe extern "C" fn draw()', '#[path = "presentation.rs"]'),
         ]
         for hook in hooks:
             for forbidden in ('println!(', 'skyline_log!(', 'logging::log(', 'std::fs::', '.lock()'):
@@ -592,14 +602,17 @@ BODY
 
     def test_reader_startup_and_paired_mapper(self):
         reader = 'crates/game_reader/src/live.rs'
-        live = 'src/live.rs'
+        live = 'crates/kirby_assist/src/live.rs'
         # Each scenario gets fresh process-local OnceLocks and common's one-shot guard.
         harness = r"""
 #![allow(dead_code, unused_imports)]
 extern crate self as kirby_assist_core;
 use std::{cell::Cell, ffi::c_void, sync::{Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}},
           time::{Duration, Instant}};
-pub mod api { use super::*; pub const SNAPSHOT_LIFETIME:Duration=Duration::from_secs(1); ABI_TYPES }
+pub mod api { pub use crate::input; use super::*;
+ pub mod objects { pub const OBJECT_CATEGORY_FIGHTER:u32=0; }
+ pub mod fighters {pub mod native_states {pub mod status {pub const ENTRY:i32=1;}}}
+ pub const SNAPSHOT_LIFETIME:Duration=Duration::from_secs(1); ABI_TYPES }
 mod bridge { pub use crate::api; }
 mod shared {
  pub mod observations { pub mod observation {
@@ -622,10 +635,12 @@ mod shared {
     pub fn report_trigger_axes(axes:[f32;2],_:u32,_:u32)->[f32;2]{axes}
  }
 }
-#[path="../src/live/controller.rs"] mod assist_controller;
+#[path="../crates/kirby_assist/src/live/controller.rs"] mod assist_controller;
 #[path="../crates/game_reader/src/game_reader/controller.rs"] mod controller;
 mod observations {
- pub enum BattlePhase {Playing, Idle, Results}
+ pub fn battle_menu_ready_go()->Option<bool>{Some(true)}
+ pub fn valid_local_route(local:u32,index:i32)->bool{(local,index)==(42,3)}
+ #[derive(PartialEq)] pub enum BattlePhase {Playing, Idle, Results}
  pub fn battle_phase()->Option<BattlePhase>{Some(BattlePhase::Playing)}
 }
 fn case()->String { std::env::args().nth(1).unwrap() }
@@ -633,7 +648,16 @@ static EVENTS:Mutex<Vec<&str>>=Mutex::new(Vec::new());
 fn event(name:&'static str){EVENTS.lock().unwrap().push(name);}
 fn events()->Vec<&'static str>{std::mem::take(&mut *EVENTS.lock().unwrap())}
 extern crate self as game_reader_api;
-pub mod input { pub use crate::shared::native_input::*; }
+pub mod input { pub use crate::shared::native_input::*; ASSISTED_TYPES }
+mod reader_client {
+ use super::input::*;
+ pub fn call(code:u32,input:&AssistedInput)->Option<()> {
+    assert_eq!((code,input.index),(REPORT_ASSISTED,3));
+    let buttons=input.state.unwrap().buttons;
+    assert_eq!((buttons,input.flags),if buttons==1 {(1,Some(5))} else {(3,Some(0))});
+    Some(())
+ }
+}
 pub use api::Report;
 mod skyline {
  pub mod nro {
@@ -647,11 +671,11 @@ mod skyline {
  }
  pub mod nn {pub mod ro {
     pub unsafe fn LookupSymbol(ptr:&mut usize,name:*const i8)->i32 {
-        assert_eq!(std::ffi::CStr::from_ptr(name),c"game_reader_subscribe_v6");
+        assert_eq!(std::ffi::CStr::from_ptr(name),c"game_reader_subscribe_v7");
         crate::event("lookup");
         *ptr=match crate::case().as_str(){
-            "missing"|"twice"|"omitted"=>0, "misaligned"=>1,
-            _=>crate::game_reader_subscribe_v6 as *const () as usize,
+            "missing"|"twice"|"omitted"|"observer_only"=>0, "misaligned"=>1,
+            _=>crate::game_reader_subscribe_v7 as *const () as usize,
         };
         i32::from(crate::case()=="lookup_error")
     }
@@ -694,24 +718,24 @@ mod assist {
  }
  mod mapper {
     use super::*;
-    pub struct Poll(Option<controller::ControllerRestore>);
+    pub enum Poll { Pass, Menu(controller::ControllerRestore), Assist(()) }
     pub unsafe fn prepare_poll(wrapper:*mut c_void,index:i32,output:*mut c_void,sampled:bool)->Poll {
         let report=wrapper.cast::<api::Report>();
         assert_eq!(((*report).current_buttons,(*report).just_down,(*report).npad),(3,2,3));
         assert_eq!((*output.cast::<api::MappedInputs>()).buttons,0);
-        assert!(crate::game::SAMPLE.with_borrow(Option::is_some) || case()=="unsampled");
-        if !sampled {event("pass");return Poll(None)}
+        assert_eq!(crate::game::SAMPLE.with_borrow(Option::is_some), ENABLED.load(Ordering::Acquire) && case()!="unsampled");
+        if !sampled {event("pass");return Poll::Pass}
         assert_eq!(game::with_current(|b,_|(b.local,b.index)),Some((42,index)));
         event("overlay");
-        Poll(controller::consume_menu_input(wrapper.cast(),2))
+        Poll::Menu(controller::consume_menu_input(wrapper.cast(),2).unwrap())
     }
     impl Poll {
         pub unsafe fn finish(self,output:*mut c_void,_:i32){
             let mapped=&mut *output.cast::<api::MappedInputs>();
-            assert_eq!(mapped.buttons,if self.0.is_some(){1}else{3});
+            assert_eq!(mapped.buttons,if matches!(self,Self::Menu(_)){1}else{3});
             assert_eq!((mapped.left_x,mapped.left_y,mapped.right_x,mapped.right_y),(-1,2,-3,4));
             mapped.buttons=99;
-            if let Some(saved)=self.0 {saved.restore();} event("finish");
+            if let Self::Menu(saved)=self {saved.restore();} event("finish");
         }
     }
  }
@@ -729,19 +753,33 @@ mod game {
     pub fn status()->Status {Status{enabled:crate::config::tcp_enabled()}}
     pub fn set_enabled(on:bool){crate::event(if on{"tcp"}else{"off"});}
  }
- pub mod scene {pub fn init(){crate::event("scene");}}
+ pub mod scene {pub fn module_loaded(_:&str){} pub fn init(){crate::event("scene");}}
  pub fn init_collision_readers(){event("collision");}
- pub struct Reader;
- impl Reader {pub fn new()->Self{Self}}
- pub fn recording_enabled()->bool{true}
+ pub type Object=u32;
+ pub fn object_pointer_aligned(p:*mut Object)->bool{p.is_aligned()}
+ pub fn battle_object_id(_:*mut Object)->u32{42}
+ pub fn is_active(id:u32)->bool{id==42}
+ pub fn module_accessor(_:u32)->*mut Object{std::ptr::NonNull::dangling().as_ptr()}
+ pub fn scene_status(_:*mut Object)->i32{api::fighters::native_states::status::ENTRY}
+ pub fn verified_tick(tick:u32)->bool{tick==17}
+ pub mod sampling {pub use super::MatchSample;}
+ pub struct Reader {pub tick:Option<u32>}
+ impl Reader {
+    pub fn new()->Self{Self{tick:Some(17)}}
+    pub fn read(&mut self,index:Option<i32>)->Option<MatchSample>{
+        assert_eq!(index,Some(3)); Some(MatchSample::default())
+    }
+ }
+ pub fn recording_enabled()->bool{case()!="observer_only"}
  pub fn recording_pulse(_:bool,_:&mut Reader){event("pulse");}
  pub mod controller_capture {
     pub struct Capture;
     pub fn begin(_: *mut super::c_void,_:i32,_:*mut super::c_void)->Capture{crate::event("capture");Capture}
  }
- #[derive(Clone,Copy)] pub struct MatchSample{pub local:u32}
+ #[derive(Clone,Copy,Default)] pub struct Context{pub training:bool}
+ #[derive(Clone,Copy,Default)] pub struct MatchSample{pub context:Context}
  pub fn sample_mapper(_:*mut c_void,_:i32,_:&mut Reader)->Option<MatchSample>{
-    event("sample"); (case()!="unsampled").then_some(MatchSample{local:42})
+    event("sample"); (case()!="unsampled").then_some(MatchSample::default())
  }
  thread_local! {pub static SAMPLE:std::cell::RefCell<Option<MatchSample>>=std::cell::RefCell::new(None);
                 static MISSING:Cell<bool>=Cell::new(false);}
@@ -752,15 +790,32 @@ unsafe fn resolve_battle_startup()->Result<(),&'static str>{
  event("resolve"); if case()=="resolution" {Err("resolution")} else {Ok(())}
 }
 unsafe extern "C" fn exchange(_:u32,_:*const u8,_:usize,_:*mut u8,_:usize)->usize{0}
-fn baseline(index:i32,s:Option<&game::MatchSample>)->api::Baseline{
- api::Baseline{index,sampled:u8::from(s.is_some()),local:s.map_or(0,|s|s.local),
-               age_us:if case()=="expired"{2_000_000}else{0},..Default::default()}
+BASELINE_GATE
+ if sample.is_some() {
+    b.sampled=1; b.local=42;
+    if case()=="expired" {b.age_us=2_000_000;}
+ }
+ b
+}
+unsafe extern "C" fn observe(tick:u32,base:*const api::Baseline,report:*const api::Report){
+ let b=&*base; let r=&*report;
+ assert_eq!((tick,b.update,b.generation,b.index,b.local),(17,17,1,3,42));
+ assert_eq!(b.intro,u8::from(case()=="observer_paired"));
+ assert_eq!((r.current_buttons,r.just_down,r.npad),(3,2,3));
+ assert_eq!(INTRO.load(Ordering::Acquire),b.intro!=0);
+ event("observe");
+}
+mod commands {
+ use super::*;
+ fn flags(_:*mut game::Object,_:i32)->i32{123}
+ macro_rules! original {()=>{flags}}
+ pub COMMAND_CODE
 }
 unsafe extern "C" fn native(m:*mut c_void,i:i32,out:*mut c_void,w:*mut c_void,arg:bool){
  assert_eq!((m,i,arg),(w,3,true));
  let pad=&*controller::controller_from_wrapper(w);
  assert_eq!(pad.just_down,if pad.current_buttons==1 {0}else{2});
- if case()=="twice" && SUBSCRIBER.get().is_some() {assert_eq!(pad.left_stick_x,0.5);}
+ assert_eq!(pad.left_stick_x,0.0);
  *out.cast::<controller::MappedInputs>()=controller::MappedInputs{
     buttons:pad.current_buttons,left_x:-1,left_y:2,right_x:-3,right_y:4};
  event("native");
@@ -782,9 +837,10 @@ fn poll(expected:&[&str],mapped:u32){unsafe{
  assert!(!assist::game::complete());
 }}
 unsafe extern "C" fn faulty(_:i32,report:*mut c_void,output:*mut c_void,_:*const api::Baseline,
-                            original:api::Original,ctx:*mut c_void){
+                            original:api::Original,ctx:*mut c_void,pad:*mut c_void){
  event("faulty");
- let pad=(*ctx.cast::<Mapping>()).pad;
+ let pad=pad.cast::<controller::Controller>();
+ assert_eq!(pad,controller::controller_from_wrapper((*ctx.cast::<Mapping>()).wrapper));
  assert_ne!(report,pad.cast());
  assert_ne!(output,(*ctx.cast::<Mapping>()).output);
  if case()=="twice" {
@@ -801,8 +857,9 @@ unsafe extern "C" fn faulty(_:i32,report:*mut c_void,output:*mut c_void,_:*const
 }
 fn main(){
  let scenario=case(); let mode=scenario.as_str();
- let rejected=|v| unsafe{game_reader_subscribe_v6(v,faulty)}.is_none();
+ let rejected=|v| unsafe{game_reader_subscribe_v7(v,faulty)}.is_none();
  assert!(rejected(api::VERSION));
+ assert!(!unsafe{game_reader_observe_v7(api::VERSION,observe)});
  if mode!="missing" {assist::install();}
  if mode=="registration" {assert_eq!(events(),["config","register"]);}
  else if mode=="config" {assert_eq!(events(),["config"])}
@@ -816,7 +873,7 @@ fn main(){
  for cb in &callbacks {cb(&skyline::nro::NroInfo{name:"item"});} assert!(events().is_empty());
  for cb in &callbacks {cb(&skyline::nro::NroInfo{name:"common"});}
  if matches!(mode,"resolution"|"registration") {assert!(SUBSCRIBER.get().is_none());assert!(assist::game::SERVICE.get().is_none());return;}
- let paired=!matches!(mode,"config"|"missing"|"misaligned"|"lookup_error"|"twice"|"omitted");
+ let paired=!matches!(mode,"config"|"missing"|"misaligned"|"lookup_error"|"twice"|"omitted"|"observer_only");
  let trace=events();
  assert_eq!(trace.iter().filter(|&&v|v=="hooks").count(),1);
  assert!(trace.contains(&if mode=="missing"{"tcp"}else{"off"}));
@@ -828,8 +885,21 @@ fn main(){
     let _guard=controller::CallbackGuard::acquire(guard).unwrap();poll(&["native"],3);
  }
  match mode {
+    "observer_only"|"observer_recording"|"observer_paired"|"recording_only"=>unsafe{
+        ENABLED.store(mode=="observer_paired", Ordering::Release);
+        assert!(!game_reader_observe_v7(api::VERSION+1,observe));
+        if mode!="recording_only" {assert!(game_reader_observe_v7(api::VERSION,observe));}
+        assert_eq!(commands::observe_commands(game::module_accessor(42),0),123);
+        assert_eq!(events(),if mode=="observer_only" {vec![]} else {vec!["pulse"]});
+        match mode {
+            "observer_only"=>poll(&["observe","native"],3),
+            "recording_only"=>poll(&["pulse","capture","pass","native","finish"],3),
+            "observer_recording"=>poll(&["pulse","capture","observe","pass","native","finish"],3),
+            _=>poll(&["pulse","capture","observe","sample","overlay","native","finish"],1),
+        }
+    }
     "twice"|"omitted"=>{
-        SUBSCRIBER.set(faulty).unwrap();poll(&["pulse","capture","sample","faulty","native"],3);
+        assert!(unsafe{game_reader_subscribe_v7(api::VERSION,faulty)}.is_some());poll(&["pulse","capture","sample","faulty","native"],3);
     }
     _ if !paired=>poll(&["pulse","capture","native"],3),
     "passive"|"unsampled"|"expired"=>poll(&["pulse","capture","sample","pass","native","finish"],3),
@@ -838,12 +908,16 @@ fn main(){
 }
 """
         api = 'crates/game_reader_api/src/lib.rs'
-        types = section(api, 'pub const VERSION:', '/// Only the physical controls')
+        types = section(api, 'pub const OBSERVER_SYMBOL:', '/// Only the physical controls')
         types += section(api, '/// Only the physical controls', 'impl Baseline')
         harness = harness.replace('ABI_TYPES', types)
+        assisted = section('crates/game_reader_api/src/input.rs', 'pub const REPORT_ASSISTED:', 'impl AssistedInput')
+        harness = harness.replace('ASSISTED_TYPES', assisted.replace(', serde::Serialize, serde::Deserialize', ''))
+        harness = harness.replace('BASELINE_GATE', section(reader, 'fn baseline(', '    if let Some(s) = sample'))
+        harness = harness.replace('COMMAND_CODE', section(reader, 'unsafe fn observe_commands(', 'use game::game_command_flags;'))
         harness = harness.replace('TRACE_TYPE', section('crates/game_reader_api/src/input.rs',
                                   'pub struct ButtonTrace', 'pub mod controller_route') )
-        harness = harness.replace('CLIENT_LEASE', section('src/reader_client.rs',
+        harness = harness.replace('CLIENT_LEASE', section('crates/kirby_assist/src/reader_client.rs',
                                   'pub(crate) fn is_training_mode()'))
         harness = harness.replace('READER_LEASE', section('crates/game_reader/src/game_reader/reader.rs',
                                   'pub struct SampleLease', '// A baseline field'))
@@ -851,8 +925,8 @@ fn main(){
         assist += section(live, 'static LIVE_EXECUTION:', 'fn assist_report(')
         assist += section(live, 'fn connect_reader(')
         harness = harness.replace('ASSIST_CODE', assist)
-        runtime = section(reader, 'static MAPPING_CALLBACK:', 'fn subscriber_active()')
-        runtime += section(reader, 'struct Mapping {', '#[skyline::hook') + reader_mapper()
+        runtime = section(reader, 'static MAPPING_CALLBACK:', 'unsafe extern "C" fn exchange(')
+        runtime += section(reader, 'unsafe fn notify_observers(', '#[skyline::hook') + reader_mapper()
         runtime += section(reader, 'static REGISTERED:')
         harness = harness.replace('READER_CODE', runtime)
         with tempfile.TemporaryDirectory(dir=ROOT, prefix='kirby-paired-') as directory:
@@ -861,14 +935,15 @@ fn main(){
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', source, '-o', binary], check=True)
             for scenario in ('resolution', 'registration', 'config', 'missing', 'misaligned',
-                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired', 'reverse'):
+                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired', 'reverse',
+                             'observer_only', 'observer_recording', 'observer_paired', 'recording_only'):
                 with self.subTest(scenario=scenario):
                     subprocess.run([binary, scenario], check=True)
 
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
-        threat = section('src/reader_client/acquisition/collection.rs',
+        threat = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                          'shield_threat: !airborne', ',\n').split(': ', 1)[1]
-        selection = section('src/live/evaluate/decisions.rs',
+        selection = section('crates/kirby_assist/src/live/evaluate/decisions.rs',
                             '    let threat = state.survival.guard.sample_guard(', '\n}')
         runtime = section('crates/kirby_assist_core/src/assistance/autopilot_guard.rs',
                           'pub struct GuardSample', 'impl GuardHold {')
@@ -941,9 +1016,9 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool, defense_
         run_harness(harness)
 
     def test_spacing_keeps_threat_scan_without_enabling_guard_readiness(self):
-        armed = section('src/reader_client/acquisition/collection.rs',
+        armed = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                         '        let guard_armed =', '        if guard_armed || counter_ready {')
-        ready = section('src/reader_client/acquisition/collection.rs',
+        ready = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                         '            guard_ready =', '            let mut envelope = capture.defense_envelope();')
         for original, local in [('needs.', ''), ('capture.tech_obs.clatter', 'clatter'),
                                 ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
@@ -989,10 +1064,10 @@ fn collect(observe_spacing: bool, observe_guard: bool, shield_available: bool, c
         run_harness(harness)
 
     def test_retired_defense_never_scans_and_inactive_di_skips_geometry_reads(self):
-        collection = (ROOT / 'src/reader_client/acquisition/collection.rs').read_text()
+        collection = (ROOT / 'crates/kirby_assist/src/reader_client/acquisition/collection.rs').read_text()
         self.assertNotIn('collect_counter', collection)
         self.assertNotIn('collect_reflect', collection)
-        damage = section('src/reader_client/acquisition/collection.rs',
+        damage = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                          '    let sdi_enabled =', '    DamageFacts {')
         eligible = section('crates/kirby_assist_core/src/assistance/survival.rs',
                            '        pub fn eligible(', '        /// Missing geometry')
@@ -1040,7 +1115,7 @@ fn collect(di: bool, sdi: bool, percent: f32) {
         run_harness(harness)
 
     def test_sdi_mapper_uses_safety_without_di_trajectory(self):
-        body = section('src/live/mapper/manual_tools.rs',
+        body = section('crates/kirby_assist/src/live/mapper/manual_tools.rs',
                        'pub(super) fn sample_damage_sticks(',
                        '/// Samples the Turbo t-bag')
         harness = r'''
@@ -1086,27 +1161,28 @@ BODY
         for path in ['reader.rs', 'objects.rs']:
             source = (ROOT / 'crates/game_reader/src/game_reader' / path).read_text()
             self.assertIn('0..super::sampling::ATTACK_CAPACITY', source)
-        hitboxes = (ROOT / 'src/reader_client/adapters/hitboxes.rs').read_text()
+        hitboxes = (ROOT / 'crates/kirby_assist/src/reader_client/adapters/hitboxes.rs').read_text()
         self.assertIn('while self.slot < 8', hitboxes)
         self.assertIn('game::copied_attack_geometry(', hitboxes)
         capture = section('crates/game_reader/src/game_reader/controller_capture.rs', 'pub(crate) unsafe fn begin(', 'pub(crate) fn mapped_state(')
         mapper = reader_mapper()
         self.assertLess(mapper.index('recording_pulse(true'), mapper.index('controller_capture::begin('))
         self.assertLess(capture.index('recording_packet_fence()'), capture.index('local_controller('))
-        self.assertLess(capture.index('connected('), capture.index('trace(controller)'))
+        self.assertLess(capture.index('connected('), capture.index('(*pad).current_buttons'))
 
     def test_observation_hooks_do_not_block_or_rescan_shared_roster(self):
         import re
-        reader = ROOT / 'src/reader_client'
-        snapshot = ROOT / 'src/live/evaluate/snapshot.rs'
+        reader = ROOT / 'crates/kirby_assist/src/reader_client'
+        snapshot = ROOT / 'crates/kirby_assist/src/live/evaluate/snapshot.rs'
         for path in (reader / 'acquisition/mod.rs', snapshot, reader / 'acquisition/collection.rs',
                      reader / 'reads/opponents.rs'):
             self.assertIsNone(re.search(r'STATE\s*\.lock\(\)', path.read_text()), path)
         admission = snapshot.read_text()
         self.assertNotIn('read_roster()', admission)
         self.assertNotIn('ledge_roster', admission)
-        self.assertIn('if !self.accepts_at(&state, self.setup_sequence)', admission)
-        frame = (ROOT / 'src/reader_client/reads/frame.rs').read_text()
+        decisions = (snapshot.parent / 'decisions.rs').read_text()
+        self.assertIn('if !publication.accepts_at(state, observation_sequence)', decisions)
+        frame = (ROOT / 'crates/kirby_assist/src/reader_client/reads/frame.rs').read_text()
         self.assertIn('sample.combat_roster(now)', frame)
         details = (ROOT / 'crates/game_reader/src/game_reader/queries/battle_details.rs').read_text()
         self.assertNotIn('observations::read_roster()', details)
@@ -1162,8 +1238,11 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertLess(capture.index('counter() != Some(tick)'), capture.index('capture.accepted = Some(tick)'))
         self.assertLess(capture.index('capture.accepted = Some(tick)'), capture.index('recorder::publish('))
         publish = section('crates/game_reader/src/game_reader/recorder.rs', 'pub(super) fn publish(', 'pub(super) fn ended(')
-        self.assertLess(publish.index('drain(Some((sample.generation, session))'), publish.index('recording::encode('))
-        self.assertLess(publish.index('recording::encode('), publish.index('transport::publish('))
+        self.assertLess(publish.index('drain('), publish.index('Some((sample.generation, session))'))
+        self.assertLess(publish.index('Some((sample.generation, session))'), publish.index('transport::defer('))
+        self.assertIn('controllers.clone_into(&mut frame.controllers)', publish)
+        encoder = section('crates/game_reader/src/game_reader/recorder.rs', 'impl transport::Frame for Pending', 'pub(super) fn publish(')
+        self.assertLess(encoder.index('controllers: &self.controllers'), encoder.index('recording::encode_at('))
 
     def test_ko_stock_reads_are_recorder_only_and_mapper_skips_extra_capture(self):
         mapper = (ROOT / 'crates/game_reader/src/game_reader/controller_capture.rs').read_text().split('impl Drop for RecordingLease', 1)[1]
@@ -1516,7 +1595,7 @@ PHASE
 
     def test_native_mode_reader_is_unavailable_until_guarded_and_preserves_raw_words(self):
         scene = (ROOT / 'crates/game_reader/src/game_reader/scene.rs').read_text()
-        harness = scene.replace('//!', '//') + r'''
+        harness = 'mod scene {\n' + scene + r'''
 #[test]fn unavailable_then_reads_native_fields(){
  assert_eq!(current(),None);
  let mut bytes=vec![0u8;INITIALIZED+8];let base=bytes.as_mut_ptr() as usize;
@@ -1527,6 +1606,7 @@ PHASE
  bytes[MODE..MODE+4].copy_from_slice(&18u32.to_le_bytes());
  assert_eq!(current().unwrap().mode,18);
  BASE.store(0,Ordering::Release);assert_eq!(current(),None);
+}
 }
 '''
         run_harness(harness, '--test-threads=1')

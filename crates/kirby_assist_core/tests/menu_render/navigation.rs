@@ -144,7 +144,7 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
         assert_eq!(trace.begins, trace.ends);
         assert!(trace.text.iter().any(|text| text.ends_with(" / TCP")));
         assert!(trace.text.iter().any(|text| text == "TCP 42420 / Off"));
-        for label in ["Native Reader", "On", "L+L3  All assists: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
+        for label in ["Assist sampling", "On", "L+L3  All assists: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
             assert!(trace.text.iter().any(|text| text == label), "{label}");
         }
         assert_eq!(
@@ -167,7 +167,8 @@ fn assistance_status_and_conflicts_share_one_read_only_page() {
         render_default(&snapshot, w, h);
         TRACE.with(|trace| {
             let t = trace.borrow();
-            for s in ["Assistance status", "Active assist", "Last conflict", "Last skip", "Stale"] {
+            for s in ["Assistance status", "Active assist", "Last conflict", "Last skip", "Stale",
+                      "Skipped polls", "Mapper avg / max", "450 / 800 us"] {
                 assert!(t.text.iter().any(|v| v == s), "{s}");
             }
             assert_eq!(t.begins, t.ends);

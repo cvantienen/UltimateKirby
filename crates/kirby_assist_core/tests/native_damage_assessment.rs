@@ -87,7 +87,7 @@ mod live {
             }
         }
     }
-    #[path = "../../../src/reader_client/adapters/damage.rs"]
+    #[path = "../../kirby_assist/src/reader_client/adapters/damage.rs"]
     mod damage;
     use crate::game_reader::{Object, QUERIES};
     use kirby_assist_core::assistance::survival::combat_assist::SdiContext;

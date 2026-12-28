@@ -619,7 +619,7 @@ fn priority_responses_take_over_only_lower_ranked_inputs_in_either_order() {
 #[test]
 fn lifecycle_plan_preserves_defensive_handoffs_without_retaining_unrelated_modes() {
     use kirby_assist_core::assistance::controller::mode_rules::LifecycleModes;
-    let modes = LifecycleModes { spacing_held: true, grab_dodge_enabled: true, ..Default::default() };
+    let modes = LifecycleModes { spacing_held: true, grab_dodge_enabled: true };
     let dodge = modes.preemption(Some(Owner::GrabDodge));
     assert!(!dodge.keep_spacing && dodge.keep_dodge_defense);
     assert!(!dodge.keep_ledge_defense && !dodge.keep_out_of_shield && !dodge.keep_dodge_response);
@@ -631,6 +631,9 @@ fn lifecycle_plan_preserves_defensive_handoffs_without_retaining_unrelated_modes
     assert!(!response.keep_spacing && !response.keep_dodge_defense);
     for winner in [None, Some(Owner::Safety), Some(Owner::AutoReact)] {
         let plan = modes.preemption(winner);
+        assert_eq!(plan.keep_guard_history, winner.is_none());
+        assert_eq!(plan.keep_reaction, winner == Some(Owner::AutoReact));
+        assert_eq!(plan.keep_turbo && plan.keep_posture, winner.is_none());
         assert!(!plan.keep_spacing && !plan.keep_ledge_defense
             && !plan.keep_out_of_shield && !plan.keep_dodge_response && !plan.keep_dodge_defense);
     }

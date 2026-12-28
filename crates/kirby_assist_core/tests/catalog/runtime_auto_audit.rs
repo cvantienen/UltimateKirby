@@ -11,13 +11,13 @@ use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_B, MAPPER_ZL
 use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 #[test]
 fn native_survival_production_paths_remain_available_during_automatic_reactions() {
-    let sampling = include_str!("../../../../src/live/evaluate/decisions.rs");
+    let sampling = include_str!("../../../kirby_assist/src/live/evaluate/decisions.rs");
     assert!(!sampling.contains("counter_held()"));
     assert!(sampling.contains("sample_with_native_delivery("));
     assert!(sampling.contains("if policy_tick.is_none()"));
     assert!(sampling.contains("policy.pause_inputs()"));
 
-    let tools = include_str!("../../../../src/live/mapper/manual_tools.rs");
+    let tools = include_str!("../../../kirby_assist/src/live/mapper/manual_tools.rs");
     let damage = tools
         .split("pub(super) fn sample_damage_sticks(")
         .nth(1)
@@ -29,7 +29,7 @@ fn native_survival_production_paths_remain_available_during_automatic_reactions(
     assert!(damage.contains("di_enabled && manual_scope && fresh"));
     assert!(damage.contains("sdi_enabled && manual_scope && fresh"));
 
-    let proposals = include_str!("../../../../src/live/mapper/proposals.rs");
+    let proposals = include_str!("../../../kirby_assist/src/live/mapper/proposals.rs");
     let poll = proposals
         .split("pub(super) fn poll_gate(")
         .nth(1)

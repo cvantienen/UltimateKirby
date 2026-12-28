@@ -450,6 +450,12 @@ fn attack_contact(
     let player = Motion::timed_player(&context)?;
     let target = Motion::timed_target(&enemy)?;
     let wall_out = open_neutral(enemy);
+    let eligible_contact = |time: f32| {
+        let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
+        (time >= vulnerable_from && (wall_out || contact.within_known_opening(
+            enemy.vulnerable_in, enemy.actionable_in,
+        ))).then_some(contact)
+    };
     let airborne = context.situation == situation::AIR;
     let name = if airborne {
         Contact::aerial_move(direction, context.facing)
@@ -473,10 +479,7 @@ fn attack_contact(
                     || !data.active.iter().any(|s| (s.first..=s.last).contains(&strike.frame))
                 { return None; }
                 let time = f32::from(strike.frame) + context.input_delay;
-                let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
-                if time < vulnerable_from || !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
-                    return None;
-                }
+                eligible_contact(time)?;
                 let [x,y] = player.offset_to(target, time)?;
                 use crate::shared::observations::projectile_geometry::{body_contact, Hitbox};
                 let hit = Hitbox { start: strike.start, end: strike.end, radius: strike.radius, velocity: [0.; 2] };
@@ -495,10 +498,7 @@ fn attack_contact(
             let frame = 4 + i as u16;
             if !data.active.iter().any(|s| (s.first..=s.last).contains(&frame)) { continue; }
             let time = f32::from(frame) + context.input_delay;
-            let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
-            if time < vulnerable_from || !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
-                continue;
-            }
+            if eligible_contact(time).is_none() { continue; }
             let [x, y] = player.offset_to(target, time)?;
             if spheres.iter().any(|&[forward, up, z]| {
                 use crate::shared::observations::projectile_geometry::{body_contact, Hitbox};
@@ -516,10 +516,7 @@ fn attack_contact(
         return None;
     }
     let eligible = |time: f32| {
-        let contact = ContactEstimate::new(time, ContactConfidence::Estimated)?;
-        if !wall_out && !contact.within_known_opening(enemy.vulnerable_in, enemy.actionable_in) {
-            return None;
-        }
+        let contact = eligible_contact(time)?;
         let offset = player.offset_to(target, contact.in_frames)?;
         inside_bounds(offset, bounds).then_some(contact)
     };

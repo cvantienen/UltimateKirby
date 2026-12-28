@@ -48,8 +48,8 @@ class BattleAssetTests(unittest.TestCase):
             portrait = assets / 'portraits/full/kirby.png'
             portrait.write_bytes(b'png')
             (assets / 'stages/BattlefieldIconSSBU.png').write_bytes(b'png')
-            constants = root / 'data/fighter_kinds.tsv'
-            constants.parent.mkdir()
+            constants = root / 'crates/game_reader_api/schema/fighter_kinds.tsv'
+            constants.parent.mkdir(parents=True)
             constants.write_text('kind\tid\nKIRBY\t0x06\nMARIO\t0x00\n')
             catalog = gui.battle_asset_catalog(root, root)
             self.assertEqual(catalog['fighters'][0]['kind'], 6)
@@ -289,7 +289,8 @@ class GuiTests(unittest.TestCase):
 
 
     def test_mismatched_build_version_cannot_rewrite_project(self):
-        manifest = self.root / 'Cargo.toml'
+        manifest = self.root / 'crates/kirby_assist/Cargo.toml'
+        manifest.parent.mkdir(parents=True, exist_ok=True)
         original = b'[package]\nversion = "2.2.4"\n'
         manifest.write_bytes(original)
         with patch.object(workbench, 'ROOT', self.root), patch.object(self.app, 'build_release') as build:

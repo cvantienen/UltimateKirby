@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_FILE = ROOT / "data/Ultimate_stats.json"
+DATA_FILE = ROOT / "crates/kirby_assist_core/resources/Ultimate_stats.json"
 EXPECTED_KINDS = set(range(77)) | set(range(81, 94))
 
 

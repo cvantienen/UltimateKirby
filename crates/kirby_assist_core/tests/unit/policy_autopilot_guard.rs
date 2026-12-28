@@ -38,6 +38,15 @@ fn delayed_scan_reaches_measured_contact_without_advancing_the_trigger() {
 }
 
 #[test]
+fn simultaneous_measured_contacts_choose_the_same_source_in_either_order() {
+    let hit = |source| IncomingAssessment::ObservedGeometry { source, time: Some(3.), hit: true };
+    for other in [Some(8), None] {
+        assert_eq!(hit(other).merge(hit(Some(0))), hit(Some(0)));
+        assert_eq!(hit(Some(0)).merge(hit(other)), hit(Some(0)));
+    }
+}
+
+#[test]
 fn legacy_estimates_never_override_a_real_contact() {
     use IncomingAssessment::*;
     let measured = ObservedGeometry { source: Some(3), time: Some(5.), hit: true };

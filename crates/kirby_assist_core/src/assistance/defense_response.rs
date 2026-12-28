@@ -167,6 +167,10 @@ impl Response {
         true
     }
 
+    pub(super) fn projected_elapsed(&self, context: GameplayContext, enemy: Option<Opponent>) -> Option<f32> {
+        self.plan.as_ref()?.projected_elapsed(context, enemy)
+    }
+
     pub fn sample(
         &mut self,
         allowed: bool,

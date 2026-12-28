@@ -1,14 +1,33 @@
 "use strict";
 
+const nativeInputCache = new WeakMap();
 function gameInputs(row, id) {
-  const values = new Map(), buttons = new Map();
-  for (const q of row.queries ?? []) {
-    if (q.object !== id || q.source !== "native" || q.provenance !== "game_consumed_input") continue;
-    if (q.name === "effective_button_on") buttons.set(q.button_name ?? q.args?.[0] ?? "?", q.value);
-    else values.set(q.name, q.value);
+  let byObject = nativeInputCache.get(row);
+  if (!byObject) {
+    byObject = new Map();
+    for (const q of row.queries ?? []) {
+      if (q.source !== 'native' || q.update !== row.update ||
+          (q.provenance !== 'game_consumed_input' && q.name !== 'fighter_entry_id')) continue;
+      if (!byObject.has(q.object)) byObject.set(q.object, {buttons:new Map(), values:new Map()});
+      const {buttons, values} = byObject.get(q.object);
+      if (q.name === 'effective_button_on') buttons.set(q.button_name ?? q.args?.[0] ?? '?', q.value);
+      else values.set(q.name, q.value);
+    }
+    nativeInputCache.set(row, byObject);
   }
-  const sticks = ["effective_stick", "sub_stick"].flatMap(key => [values.get(key + "_x"), values.get(key + "_y")]);
-  return {sticks, buttons};
+  const {buttons, values} = byObject.get(id) ?? {buttons:new Map(), values:new Map()};
+  const sticks = ['effective_stick', 'sub_stick'].flatMap(key => [values.get(key+'_x'), values.get(key+'_y')]);
+  const complete = buttons.size === 18 && [...buttons.values()].every(v=>typeof v === 'boolean') && sticks.every(finite);
+  return {sticks, buttons, complete, entry:values.get('fighter_entry_id'),
+    held:values.get('input_buttons'), pressed:values.get('input_triggers'), released:values.get('input_releases')};
+}
+function inputCoverage(row) {
+  const active = row.fighters.filter(combat);
+  return `${active.filter(f => gameInputs(row, f.id).complete).length}/${active.length} active`;
+}
+function nativeInputLabel(input) {
+  const hex = n => Number.isInteger(n) ? `0x${(n >>> 0).toString(16)}` : '—';
+  return `Held ${hex(input.held)} · Press ${hex(input.pressed)} · Release ${hex(input.released)}`;
 }
 
 function drawPad(parent, sticks, buttons, scale = 1) {
@@ -52,26 +71,31 @@ function channelPad(parent, channel, input) {
 
 function playerHud(row) {
   const cards = document.createDocumentFragment();
+  $('input-summary').textContent = row.noFrame ? 'No battle frame' :
+    `${row.match_class === 'spectating' ? 'Spectating · ' : ''}${inputCoverage(row)} with buttons + both sticks · game inputs only${row.is_frame === false ? ' · last frame' : ''}`;
   for (const {slot, fighter, id} of fighterSlots(row)) {
     const card = node("div", "", cards);
     card.className = "hud";
     card.style.setProperty("--player", colors[slot % colors.length]);
     const f = combat(fighter) ? fighter : null;
     node("span", finite(f?.damage) ? `${f.damage.toFixed(1)}%` : "—", card).className = "damage";
-    node("strong", `Slot ${slot} · ${fighter?.name ?? "—"} #${id ?? "—"}`, card);
+    const input = gameInputs(row, id);
+    const entry = fighter?.battle?.entry ?? input.entry;
+    node('strong', `${fighter?.name ?? '—'} #${id ?? '—'}`, card);
+    node('p', `Entry ${entry ?? '—'} · Slot ${slot} · Stocks ${fighter?.stocks ?? '—'}`, card);
     if (!f) {
-      node("p", fighter ? "Lifecycle only" : "Not observed", card);
+      node('p', fighter ? `${fighter.status_name ?? fighter.status} · Lifecycle only · Inputs unavailable` : 'Not observed', card);
       continue;
     }
-    node("p", `${f.status_name ?? f.status ?? "—"} · Stocks ${f.stocks ?? "—"} · Shield ${f.shield?.map(n => scalarText(n, 1)).join(" / ") ?? "—"}`, card);
+    node('p', `${f.status_name ?? f.status ?? '—'} · Shield ${f.shield?.map(n => scalarText(n, 1)).join(' / ') ?? '—'}`, card);
     node("p", `Velocity ${scalarText(f.vx, 2)}, ${scalarText(f.vy, 2)}`, card);
     if (f.recovery) {
       const term = value => value == null ? "—" : value ? "on" : "off";
       node("p", `Jumps left ${f.recovery.jumps_remaining ?? "—"} · Up special term ${term(f.recovery.up_special_term)} · Air dodge term ${term(f.recovery.air_dodge_term)}`, card);
     }
-    const {sticks, buttons} = gameInputs(row, id);
-    drawPad(card, sticks, buttons);
-    const poll = row.synchronized_inputs?.findLast(p => p.object === id);
+    node('p', nativeInputLabel(input), card);
+    drawPad(card, input.sticks, input.buttons);
+    const poll = row.match_class !== 'spectating' && row.synchronized_inputs?.findLast(p => p.object === id);
     if (poll) {
       const inputs = node("details", "", card);
       node("summary", `Entry ${poll.entry} · Controller ${poll.index} · Input tick ${poll.global_counter}`, inputs);
@@ -188,7 +212,7 @@ function createBattleDashboard() {
   }
   $("trend-metric").onchange = () => { clearTimeout(timer); plot(); };
   function update(row, interval) {
-    if (!spectating) playerHud(row);
+    playerHud(row);
     updatePins(row);
     scale(row.time_us);
     const previous = history.at(-1);

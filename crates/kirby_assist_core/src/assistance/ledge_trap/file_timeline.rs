@@ -202,6 +202,13 @@ impl Timeline {
     pub fn finished(&self) -> bool {
         self.done
     }
+
+    /// Revalidate a pending contact without consuming progress before playback.
+    pub(crate) fn projected_elapsed(&self, ctx: GameplayContext, enemy: Option<Opponent>) -> Option<f32> {
+        let mut clock = self.clock.clone();
+        clock.advance_pause(ctx, enemy.filter(|e| e.id == self.enemy.id), self.sequence.timeout);
+        (!clock.expired).then(|| clock.elapsed())
+    }
     pub fn walking(&self) -> bool {
         !self.done
             && matches!(self.current(), Some(Action::Walk { .. } | Action::Approach { airborne: false, .. }))
@@ -324,14 +331,11 @@ impl Timeline {
             return self.release("opponent_target_unavailable");
         }
         if !self.timing_initialized {
-            if !ctx.sequence_input_delay.is_finite() || !(0.0..=120.0).contains(&ctx.sequence_input_delay) {
+            let Some(start) = crate::shared::timing::scheduled_start(self.sequence.start_delay, ctx.sequence_input_delay) else {
                 return self.finish("invalid_input_delay");
-            }
-            // Shift acquisition only. Every emitted hold/release keeps its full
-            // duration, including when the queue exceeds the configured delay.
-            self.sequence.start_delay =
-                self.sequence.start_delay.saturating_sub(ctx.sequence_input_delay as u16);
-            self.step_start = f32::from(self.sequence.start_delay);
+            };
+            self.sequence.start_delay = start;
+            self.step_start = f32::from(start);
             self.timing_initialized = true;
         }
         if !self.facing_captured {

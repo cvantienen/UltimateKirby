@@ -8,9 +8,16 @@ titleid = "01006A800016E000"
 
 [lib]
 crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[features]
+workbench-tests = []
 
 [dependencies]
 game_reader_api = { path = "../game_reader_api" }
+
+[target.'cfg(target_os = "switch")'.dependencies]
 switch_socket = { path = "../switch_socket" }
 skyline = "0.6.0"
 nnsdk = "0.6.2"

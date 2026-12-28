@@ -7,9 +7,9 @@ pub mod recording;
 pub mod sampling;
 
 use recording::{Details, encode};
-use sampling::{
-    AdditionalFighterFacts, FighterSample, JumpCounts, MatchSample, ShieldHealth, CAPACITY,
-};
+use sampling::{AdditionalFighterFacts, FighterSample, MatchSample, CAPACITY};
+#[cfg(feature = "workbench-tests")]
+use sampling::{JumpCounts, ShieldHealth};
 use std::time::{Duration, Instant};
 
 fn sample(now: Instant) -> MatchSample {
@@ -51,6 +51,7 @@ fn sample(now: Instant) -> MatchSample {
     }
 }
 
+#[cfg(feature = "workbench-tests")]
 #[test]
 fn workbench_decodes_native_recording_fields_without_loss() {
     use std::io::Write;
@@ -212,6 +213,7 @@ assert row['capture_coverage'] == {'scope': 7, 'query_dropped': 2, 'controller_d
     );
 }
 
+#[cfg(feature = "workbench-tests")]
 #[test]
 fn all_four_collision_slots_survive_recording_and_workbench_decode() {
     use recording::{GeometryObservation, Query, QueryObservation};
@@ -280,6 +282,7 @@ assert len(result['records'][0]['geometry']) == 11
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
+#[cfg(feature = "workbench-tests")]
 #[test]
 fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
     use std::io::Write;
@@ -290,11 +293,9 @@ fn every_query_schema_entry_round_trips_through_the_portable_decoder() {
     let weapon = sampling::ObjectSample { id: 0x10000001, kind: 1, ..Default::default() };
     let bomb = sampling::ObjectSample { id: 0x10000002, kind: 128, status: 1, ..Default::default() };
     use recording::Query;
-    let queries: Vec<_> = (1..=u16::MAX).map_while(|query| {
+    let queries: Vec<_> = (1..=u16::MAX).filter_map(|query| {
         let value_type = recording::query_value_type(query)?;
-        let (object, args) = if query == Query::MapperDecision as u16 {
-            (u32::MAX, [0, 0, 1, u64::from(u32::MAX), 0])
-        } else if query == Query::TransitionMask as u16 {
+        let (object, args) = if query == Query::TransitionMask as u16 {
             (first.local, [sampling::FIRST_TERM as u64, 64, 0, 0, 0])
         } else if (Query::DefenseAttackMultiplier as u16..=Query::DefenseLifeMultiplier as u16).contains(&query) {
             (first.local, [1, 0, 0, 0, 0])
@@ -326,9 +327,7 @@ sys.path.insert(0, str(Path(sys.argv[1]) / 'tools/workbench_app'))
 from workbench_battle import QUERY_SCHEMA, decode
 queries = decode(sys.stdin.buffer.read())['records'][0]['queries']
 assert [q['query'] for q in queries] == list(QUERY_SCHEMA)
-decision, = [q for q in queries if q['name'] == 'mapper_decision']
-assert decision['source'] == 'assistance' and not decision['flags']['sampled']
-assert decision['owner'] is None and decision['arguments']['npad'] == 1
+assert all(q['source'] == 'native' for q in queries)
 assert [q['field_names'] for q in queries if 'weapon' in q] == [['speed'], ['bound_count'], ['touch'], ['speed_y'], ['move_frame'], ['reflect']]
 assert queries[1]['arguments'] == {'motion_hash': '0', 'alternate': False}
 assert queries[17]['arguments'] == {'origin_x': 0., 'origin_y': 0., 'displacement_x': 0., 'displacement_y': 0., 'passable': False}

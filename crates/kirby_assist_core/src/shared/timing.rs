@@ -204,6 +204,20 @@ impl AnimationClock {
     }
 }
 
+/// Compensate the initial wait once, never the duration of a press or release.
+pub(crate) fn scheduled_start(authored: u16, delay: f32) -> Option<u16> {
+    (0.0..=120.0).contains(&delay).then(|| authored.saturating_sub(delay as u16))
+}
+
+/// Candidates have already passed their action-specific geometry and horizon checks.
+pub(crate) fn earlier_contact(best: Option<(u32, f32)>, source: u32, time: f32) -> Option<(u32, f32)> {
+    if time.is_finite() && time >= 0. && best.is_none_or(|(id, old)| (time, source) < (old, id)) {
+        Some((source, time))
+    } else {
+        best
+    }
+}
+
 /// Static native poses may use the locked opponent's advancing motion clock.
 pub fn needs_opponent_clock(status: i32, motion_rate: f32) -> bool {
     motion_rate == 0.0
@@ -221,7 +235,7 @@ mod attempt {
     use super::{clock_known, needs_opponent_clock, MotionStamp};
 
     /// Tracks one action using only consecutive observations of the same actor.
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(crate) struct NativeAttempt {
         previous: Option<MotionStamp>,
         previous_enemy: Option<(u32, MotionStamp)>,

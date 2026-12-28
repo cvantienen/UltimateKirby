@@ -50,10 +50,10 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => {};
 }
 
-#[path = "../../../src/live/settings_menu/view.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu/view.rs"]
 mod view;
 use view::Snapshot;
-#[path = "../../../src/live/settings_menu/style.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu/style.rs"]
 mod style;
 unsafe fn draw_card(snapshot: &Snapshot, display: bindings::ImVec2_c, _: f32) {
     full::render(snapshot, display.x, display.y);
@@ -139,7 +139,7 @@ fn color(x: f32, y: f32, z: f32, w: f32) -> bindings::ImVec4_c {
 }
 include!("menu_render/bindings.rs");
 mod full {
-    mod diagnostics { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/live/settings_menu/diagnostics.rs")); }
+    mod diagnostics { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../kirby_assist/src/live/settings_menu/diagnostics.rs")); }
     use diagnostics::{draw_telemetry_report, telemetry_report, TelemetryReport};
     use super::*;
     use bindings::*;
@@ -161,11 +161,11 @@ mod full {
         igTextUnformatted(value.as_ptr(), std::ptr::null());
         igPopTextWrapPos();
     }
-    include!("../../../src/live/settings_menu/presentation.rs");
+    include!("../../kirby_assist/src/live/settings_menu/presentation.rs");
     #[test]
     fn telemetry_draw_only_borrows_reports_and_worker_retries_contention() {
         let _serial = REPORT_TEST.lock().unwrap();
-        let source = include_str!("../../../src/live/settings_menu/diagnostics.rs");
+        let source = include_str!("../../kirby_assist/src/live/settings_menu/diagnostics.rs");
         let draw = source.split("fn telemetry_report(").nth(1).unwrap()
             .split("pub(super) fn refresh_telemetry_report").next().unwrap();
         assert!(!draw.contains("build_report("));

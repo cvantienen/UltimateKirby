@@ -35,6 +35,7 @@ let visualTime = null, visualNext = null;
 function repaintArena() {
   if (tcp?.live && tcp.clock != null) { tcp.painted = null; drawLive(performance.now()); }
   else if (currentRow) renderArena(currentRow, visualTime ?? currentRow.time_us, visualNext);
+  else menuPlayback.refresh();
 }
 const portraitAssets = new Map();
 const brokenAssets = new Set();
@@ -542,44 +543,279 @@ function observedScene(scene, row, ended) {
   }
   if (result.mode !== current?.mode || !result.initialized || result.training !== current?.training)
     result.context = null;
+  if (result.mode === 0x07020000 && result.initialized && !result.training) result.context = 'Spectate';
   return result;
 }
 const situations = ["Ground", "Cliff", "Air", "Water", "Restraint", "Outfield", "Ladder", "Odd"];
+function createMenuPlayback() {
+  const layouts = new Map([
+    ['Menu hub', ['Smash', 'Games & More', 'Spirits', 'Vault', 'Online']],
+    ['Smash', ['Smash', 'Squad Strike', 'Tourney', 'Special Smash', 'Rules']],
+    ['Games & More', ['Classic Mode', 'Training', 'Mob Smash', 'Home-Run Contest', 'Stage Builder']],
+    ['Online', ['Smash', 'Online Tourney', 'Spectate', 'Shared Content']],
+    ['Online Smash', ['Quickplay', 'Battle Arenas', 'Background Matchmaking']],
+    ['Quickplay', ['Solo', 'Co-op', 'Preferred Rules']],
+    ['Battle Arena', ['Create Arena', 'Join Arena']],
+    ['Spectate', ['Spectate', 'Replay']],
+    ['Training', ['Stage select', 'Fighter select', 'Practice']],
+    ['Mob Smash', ['Century Smash', 'All-Star Smash', 'Cruel Smash']],
+    ['Home-Run Contest', ['Solo', 'Co-op', 'Versus']],
+    ['Controller assignment', ['P1', 'P2', 'P3', 'P4']],
+    ['Pause', ['Resume', 'Settings', 'Exit']],
+    ['Stage select', []], ['Fighter select', []], ['Battle intro', []], ['Results', []], ['Intermission', []],
+  ]);
+  for (const name of ['Classic Mode', ...layouts.get('Mob Smash'), ...layouts.get('Home-Run Contest').map(n => `Home-Run Contest (${n})`)])
+    layouts.set(name, []);
+  const select = $('screen-key'), preview = $('screen-preview'), arena = $('arena');
+  for (const key of layouts.keys()) node('option', key, select).value = key;
+  select.value = 'Menu hub';
+  const assets = new Map();
+  let history = new WeakMap(), db, start, hover, lastKey;
+  const message = text => { $('screen-message').textContent = text; };
+  function keyFor(row) {
+    const scene = row.scene;
+    if (scene?.phase === 'Results' || (row.end_generation != null && (!scene || scene.phase === 'Playing'))) return 'Results';
+    if (scene?.phase === 'Playing') return 'Battle intro';
+    if ($('screen-pin').checked) return select.value;
+    return layouts.has(scene?.context) ? scene.context : 'Intermission';
+  }
+  function presets(key) {
+    if (key === 'Menu hub') return [[40,83,340,167],[397,83,363,78],[40,264,340,116],[397,175,363,88],[397,277,363,103]];
+    if (key === 'Quickplay') return [[90,119,300,168],[410,119,300,168],[180,305,440,70]];
+    if (key === 'Battle Arena') return [[200,98,525,125],[200,244,525,125]];
+    if (key === 'Controller assignment') return Array.from({length:4}, (_, i) => [32+i*187,110,175,235]);
+    if (key === 'Stage select' || key === 'Fighter select') return Array.from({length:24}, (_, i) => [43+i%6*120,83+Math.floor(i/6)*76,112,68]);
+    const count = layouts.get(key).length;
+    const step = 300 / count;
+    return Array.from({length:count}, (_, i) => [78+i*9,86+i*step,623,step-12]);
+  }
+  function regions(key) {
+    const asset = assets.get(key);
+    return asset?.image && asset.boxes.length ? asset.boxes : presets(key);
+  }
+  function move(boxes, index, direction) {
+    const center = ([x,y,w,h]) => [x+w/2,y+h/2];
+    const [x,y] = center(boxes[index]);
+    let best = Infinity, next = index;
+    boxes.forEach((box,i) => {
+      const [cx,cy] = center(box), dx = cx-x, dy = cy-y;
+      const distance = [-dy,dx,dy,-dx][direction];
+      const score = distance + Math.abs(direction % 2 ? dy : dx)*2;
+      if (distance > 1 && score < best) { best = score; next = i; }
+    });
+    return next;
+  }
+  function focus(row, key, boxes) {
+    if (!boxes.length || !$('screen-focus').checked) return -1;
+    // Reconstruct edges from the loaded playback window, including samples skipped by the display clock.
+    const at = records.indexOf(row);
+    if (at < 0) return hover ?? 0;
+    const cached = history.get(row);
+    if (cached?.key === key) return hover ?? cached.index;
+    let first = at;
+    while (first > 0 && records[first-1].noFrame && keyFor(records[first-1]) === key &&
+           records[first-1].index + 1 === records[first].index && !history.has(records[first-1])) first--;
+    let previous = first > 0 ? records[first-1] : null;
+    let state = history.get(previous);
+    if (state?.key !== key || state.count !== boxes.length || previous.index + 1 !== records[first].index) state = null;
+    for (let i = first; i <= at; i++) {
+      const sample = records[i];
+      const buttons = sample.scene?.buttons ?? null;
+      const edges = buttons == null ? 0 : buttons & ~(state?.buttons ?? 0) & 15;
+      let index = state?.index ?? 0;
+      if (edges && !(edges & (edges-1))) index = move(boxes, index, Math.log2(edges));
+      state = {key, count:boxes.length, index, buttons};
+      history.set(sample, state);
+    }
+    return hover ?? state.index;
+  }
+  function artwork(ctx, key, row, active) {
+    const image = assets.get(key)?.image, boxes = regions(key);
+    const label = (text,x,y,size,width,color='#fff') => {
+      ctx.fillStyle = color; ctx.font = `italic 900 ${size}px system-ui`; ctx.fillText(text,x,y,width);
+    };
+    ctx.save(); ctx.textAlign = 'center';
+    if (image) ctx.drawImage(image,0,0,800,450);
+    else {
+      const sky = ctx.createLinearGradient(0,0,800,450);
+      sky.addColorStop(0,'#142757'); sky.addColorStop(1,'#080c1c');
+      ctx.fillStyle = sky; ctx.fillRect(0,0,800,450);
+      ctx.fillStyle = '#ffffff0d';
+      for (let x=-200; x<1000; x+=36) {
+        ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x+12,0); ctx.lineTo(x-170,450); ctx.lineTo(x-182,450); ctx.fill();
+      }
+      ctx.textAlign = 'left'; label(key.toUpperCase(),40,53,30,710);
+      ctx.textAlign = 'center';
+      if (!boxes.length) {
+        const result = key === 'Results';
+        const winners = Array.from({length:8},(_,i)=>i).filter(i=>row?.winner & (1<<i));
+        ctx.save(); ctx.translate(400,218); ctx.rotate(-0.07);
+        for (let i=0; i<4; i++) {
+          ctx.strokeStyle = result ? '#ffc550' : '#44e3d9'; ctx.lineWidth = 9-i*2;
+          ctx.beginPath(); ctx.arc(0,0,110+i*17,i*1.5,i*1.5+4); ctx.stroke();
+        }
+        ctx.fillStyle = result ? '#e49426' : '#424bd5'; ctx.fillRect(-420,-56,840,112);
+        label(result ? (winners.length ? `TOP ENTRY  ${winners.join(' + ')}` : 'MATCH COMPLETE') :
+          key === 'Battle intro' ? 'READY' : key === 'Intermission' ? 'GAME LOGGER' : key.toUpperCase(),0,15,48,710);
+        ctx.restore();
+      }
+    }
+    function tile(i, highlighted) {
+      const [x,y,w,h] = boxes[i];
+      ctx.save(); ctx.translate(x+w/2,y+h/2);
+      if (highlighted) {
+        const scale = Math.min(1.065,1+2*Math.min(x,y,800-x-w,450-y-h)/Math.max(w,h));
+        ctx.scale(scale,scale); ctx.shadowBlur = 18; ctx.shadowColor = '#ffd55c';
+      }
+      if (image) {
+        ctx.drawImage(image,x*image.width/800,y*image.height/450,w*image.width/800,h*image.height/450,-w/2,-h/2,w,h);
+        ctx.fillStyle = '#ffdc481f'; ctx.fillRect(-w/2,-h/2,w,h);
+      } else {
+        const paint = ctx.createLinearGradient(-w/2,0,w/2,h/2);
+        paint.addColorStop(0,['#d22e50','#1767cb','#794ac4','#008575','#b95b09'][i%5]); paint.addColorStop(1,'#172653');
+        ctx.fillStyle = paint; ctx.fillRect(-w/2,-h/2,w,h);
+        ctx.shadowBlur = 0; ctx.fillStyle = '#ffffff1c';
+        ctx.beginPath(); ctx.moveTo(-w/2,-h/2); ctx.lineTo(-w/2+w*.35,-h/2); ctx.lineTo(-w/2+w*.2,h/2); ctx.lineTo(-w/2,h/2); ctx.fill();
+        label(layouts.get(key)[i] ?? `#${i+1}`,0,8,Math.min(29,h*.44),w-20);
+      }
+      if (highlighted) {
+        ctx.strokeStyle = '#ffdf58'; ctx.lineWidth = 5; ctx.strokeRect(-w/2,-h/2,w,h);
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(4-w/2,4-h/2,w-8,h-8);
+      }
+      ctx.restore();
+    }
+    if (!image) boxes.forEach((_,i)=>tile(i,false));
+    if (active >= 0) tile(active,true);
+    if (row) {
+      ctx.fillStyle = '#070c20df'; ctx.fillRect(0,418,800,32);
+      ctx.textAlign = 'left'; label(`${image ? 'Local screenshot' : 'Illustration'}  /  ${key}${active >= 0 ? '  ·  Simulated focus' : ''}`,16,440,13,560);
+      const mask = row.scene?.buttons;
+      const keys = ['↑','→','↓','←','X','A','B','Y','L','R','ZL','ZR',null,null,null,null,'L3','R3','+','−'];
+      const input = mask == null ? '' : keys.filter((key,i)=>key && mask & (1 << i)).join(' ') || 'Neutral';
+      ctx.textAlign = 'right'; label(`${input}  ${seconds(row.time_us ?? 0)}`,780,440,14,190,'#82eee4');
+    }
+    ctx.restore();
+  }
+  function draw(ctx,row) {
+    const key = keyFor(row);
+    if (key !== lastKey) hover = null;
+    lastKey = key;
+    artwork(ctx,key,row,focus(row,key,regions(key)));
+  }
+  function point(canvas,e) {
+    const r = canvas.getBoundingClientRect();
+    return [Math.max(0,Math.min(800,(e.clientX-r.left)*800/r.width)),Math.max(0,Math.min(450,(e.clientY-r.top)*450/r.height))];
+  }
+  function refresh() {
+    if (!currentRow) draw(clearArena(),{noFrame:true,scene:{context:select.value}});
+    else if (currentRow.noFrame) repaintArena();
+  }
+  arena.onpointermove = e => {
+    if (currentRow && !currentRow.noFrame || !lastKey) return;
+    const [x,y] = point(arena,e);
+    const i = regions(lastKey).findIndex(([l,t,w,h])=>x>=l && x<=l+w && y>=t && y<=t+h);
+    const next = i < 0 ? null : i;
+    if (hover !== next) { hover = next; refresh(); }
+  };
+  arena.onpointerleave = () => { if (hover != null) { hover = null; refresh(); } };
+  function editor(end) {
+    const ctx = preview.getContext('2d'), key = select.value;
+    artwork(ctx,key,null,-1);
+    if (!assets.get(key)?.image) return;
+    ctx.lineWidth = 3; ctx.strokeStyle = '#ffdf58'; ctx.font = 'bold 17px system-ui';
+    regions(key).forEach(([x,y,w,h],i)=>{
+      ctx.strokeRect(x,y,w,h); ctx.fillStyle = '#081222'; ctx.fillRect(x,y,30,24);
+      ctx.fillStyle = '#fff'; ctx.fillText(i+1,x+5,y+18);
+    });
+    if (start && end) ctx.strokeRect(...start,end[0]-start[0],end[1]-start[1]);
+  }
+  function update() {
+    history = new WeakMap();
+    start = hover = null;
+    const asset = assets.get(select.value);
+    $('screen-remove').disabled = !asset;
+    $('screen-reset').disabled = $('screen-undo').disabled = !asset?.boxes.length;
+    const count = regions(select.value).length;
+    message(asset ? `${count} ${asset.boxes.length ? 'custom' : 'preset'} area${count === 1 ? '' : 's'}` : 'Drawn layout');
+    editor(); refresh();
+  }
+  function save(key) {
+    const asset = assets.get(key);
+    update();
+    if (!db) return message('Session only — browser storage unavailable');
+    try {
+      const tx = db.transaction('screens','readwrite'), store = tx.objectStore('screens');
+      if (asset) store.put({blob:asset.blob,boxes:asset.boxes},key); else store.delete(key);
+      tx.onabort = () => message('Not saved — browser storage full or unavailable');
+    } catch { message('Session only — storage unavailable'); }
+  }
+  async function decode(blob) {
+    if (!['image/png','image/jpeg','image/webp'].includes(blob.type) || blob.size > 8388608) throw Error('Choose a PNG, JPEG or WebP up to 8 MiB');
+    const image = await createImageBitmap(blob);
+    if (image.width > 4096 || image.height > 2304 || Math.abs(image.width/image.height-16/9) > .03) {
+      image.close(); throw Error('Use a 16:9 screenshot up to 4096 × 2304');
+    }
+    if (image.width <= 1600) return image;
+    try {
+      return await createImageBitmap(image,{resizeWidth:1600,resizeHeight:900,resizeQuality:'high'});
+    } finally { image.close(); }
+  }
+  $('screen-file').onchange = async e => {
+    const key = select.value, blob = e.target.files[0]; e.target.value = '';
+    if (!blob) return;
+    try {
+      const image = await decode(blob);
+      assets.get(key)?.image.close(); assets.set(key,{blob,image,boxes:[]}); save(key);
+    } catch (error) { message(error.message); }
+  };
+  preview.onpointerdown = e => {
+    if (!assets.has(select.value)) return;
+    preview.setPointerCapture(e.pointerId); start = point(preview,e);
+  };
+  preview.onpointermove = e => { if (start) editor(point(preview,e)); };
+  preview.onpointercancel = () => { start = null; editor(); };
+  preview.onpointerup = e => {
+    if (!start) return;
+    const [x,y] = point(preview,e), [l,t] = start, boxes = assets.get(select.value).boxes;
+    start = null;
+    if (Math.abs(x-l) >= 12 && Math.abs(y-t) >= 12 && boxes.length < 64) {
+      boxes.push([Math.min(x,l), Math.min(y,t), Math.abs(x-l), Math.abs(y-t)]); save(select.value);
+    } else editor();
+  };
+  $('screen-undo').onclick = () => { assets.get(select.value).boxes.pop(); save(select.value); };
+  $('screen-reset').onclick = () => { assets.get(select.value).boxes = []; save(select.value); };
+  $('screen-remove').onclick = () => { assets.get(select.value).image.close(); assets.delete(select.value); save(select.value); };
+  select.onchange = $('screen-focus').onchange = $('screen-pin').onchange = update;
+  update();
+  try {
+    const request = window.indexedDB?.open('battle-menu-art',1);
+    if (!request) return {draw,refresh};
+    request.onerror = () => message('Session only — browser storage unavailable');
+    request.onupgradeneeded = () => request.result.createObjectStore('screens');
+    request.onsuccess = () => {
+      db = request.result;
+      const cursor = db.transaction('screens').objectStore('screens').openCursor();
+      cursor.onsuccess = () => {
+        const item = cursor.result;
+        if (!item) return;
+        const {key,value} = item; item.continue();
+        if (!layouts.has(key)) return;
+        decode(value.blob).then(image => {
+          if (assets.has(key)) return image.close();
+          assets.set(key,{...value,image});
+          if (key === select.value) update();
+          else if (lastKey === key) { history = new WeakMap(); hover = null; refresh(); }
+        }).catch(()=>message('Saved image unavailable'));
+      };
+    };
+  } catch { message('Session only — browser storage unavailable'); }
+  return {draw,refresh};
+}
 function drawScene(ctx, row) {
-  const {scene, menu} = row;
+  const {menu} = row;
   ctx.save();
   ctx.textAlign = "center";
-  if (row.noFrame) {
-    const {phase, context} = observedScene(scene, row, row.end_generation);
-    const results = phase === "Results" || phase === "Match ended" || (!scene && row.end_generation != null);
-    const accent = results ? "#ffd78a" : "#79e2da";
-    const sky = ctx.createLinearGradient(0, 0, 800, 450);
-    sky.addColorStop(0, "#0a1426"); sky.addColorStop(0.6, results ? "#403147" : "#183c51"); sky.addColorStop(1, "#101728");
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, 800, 450);
-    ctx.fillStyle = "#091324cf"; ctx.fillRect(64, 52, 672, 344);
-    ctx.fillStyle = accent; ctx.fillRect(64, 52, 672, 3);
-    ctx.font = "bold 13px system-ui";
-    ctx.fillText(context?.toUpperCase() || "OBSERVED SCENE", 400, 94);
-    ctx.fillStyle = "#eff6ff"; ctx.font = "bold 31px system-ui";
-    const heading = results && phase !== "Results" ? "Match ended" : phase === "Playing" ? "Waiting for battle frame" : phase === "Unknown" ? "Waiting for scene data" : phase;
-    ctx.fillText(heading, 400, 137, 630);
-    const entries = Array.from({length:8}, (_, i) => i).filter(i => row.winner & (1 << i));
-    ctx.fillStyle = accent; ctx.font = "bold 17px system-ui";
-    ctx.fillText(results ? (entries.length ? `Top-ranked entries (0-based) · ${entries.join(", ")}` : "No ranking reported") :
-      `Training: ${displayValue(scene?.training)}   ·   Initialized: ${displayValue(scene?.initialized)}`, 400, 176);
-    ctx.fillStyle = "#b9cbe1"; ctx.font = "15px system-ui";
-    ctx.fillText(`Mode code: ${scene?.mode ?? "—"}   ·   Melee: ${scene?.melee ?? "—"}`, 400, 207);
-    if (scene?.buttons != null) {
-      // SCENE carries menu_mapper_buttons, not the raw HID bit order.
-      const keys = ["↑","→","↓","←","X","A","B","Y","L","R","ZL","ZR",null,null,null,null,"L3","R3","+","−"];
-      const pressed = keys.filter((key, i) => key && (scene.buttons & (1 << i)));
-      const extra = (scene.buttons & ~0xf0fff) >>> 0;
-      if (extra) pressed.push(`0x${extra.toString(16)}`);
-      ctx.fillText(`Selected controller · ${pressed.join("  ") || "Neutral"}`, 400, 244, 620);
-    }
-    ctx.fillStyle = "#8aa2bf"; ctx.font = "13px system-ui";
-    ctx.fillText(`Session time ${seconds(row.time_us)} · No current fighter positions`, 400, 370);
-  }
+  if (row.noFrame) menuPlayback.draw(ctx, row);
   if (layerEnabled("show-overlay") && menu?.visible) {
     const top = row.noFrame ? 276 : 8;
     if (!row.noFrame) {
@@ -855,8 +1091,17 @@ function renderControllers(row) {
     node("p", `Controller ${row.input.controller} · local fighter ID ${row.local ?? "unknown"}`, parent);
     renderControllerChannel(parent, "Physical", row.input.physical);
     renderControllerChannel(parent, "Mapped", row.input.mapped);
-  } else if (!(row.controllers || []).length && row.scene?.buttons == null)
-    node("p", "Controller inputs not recorded in this sample.", parent);
+  }
+  if (row.fighters.length) {
+    node('strong', `Game-consumed inputs · ${inputCoverage(row)}`, parent);
+    for (const fighter of row.fighters) {
+      const input = gameInputs(row, fighter.id);
+      node('p', `${fighter.name} #${fighter.id} · ${combat(fighter) ? nativeInputLabel(input) : 'Lifecycle only'}`, parent);
+    }
+    if (row.match_class === 'spectating') node('p', 'Remote physical controller reports are not transmitted.', parent);
+  } else if (!row.input && !row.controllers?.length && row.scene?.buttons == null) {
+    node('p', 'No local controller observation in this sample.', parent);
+  }
 }
 function renderQueries(row) {
   const parent = document.createDocumentFragment();
@@ -929,7 +1174,11 @@ function renderCaptureCoverage(row) {
     return;
   }
   const coverage = row.capture_coverage;
-  node("p", `Available queries: ${(row.queries || []).length} · controller observations: ${(row.controllers || []).length}`, parent);
+  const meta = row.recorder_metadata;
+  if (meta) node('p', `Game ${meta.game_version} · Reader ${meta.recorder_version} · ABI ${meta.reader_abi}`, parent);
+  node('p', `Available queries: ${row.queries?.length ?? 0} · Game inputs: ${inputCoverage(row)} · Local polls: ${row.controllers?.length ?? 0}`, parent);
+  for (const issue of row.observation_issues ?? [])
+    node('p', `${issue.object === 0xffffffff ? 'Game' : '#'+issue.object} · ${issue.name}: ${issue.reason} × ${issue.count}`, parent);
   if (!coverage) {
     node("p", "Capture scope and available-read drop/unavailable counts were not recorded in this sample.", parent);
     return;
@@ -1020,6 +1269,9 @@ function renderSceneStatus(row) {
   $("scene-status").textContent = [
     `Mode: ${scene.context ?? "—"}`, `Phase: ${scene.phase}`, `Training: ${displayValue(scene.training)}`,
     `Initialized: ${displayValue(scene.initialized)}`, `Mode code: ${scene.mode ?? "—"}`, `Melee: ${scene.melee ?? "—"}`,
+    ...(scene.observation_status ? [`Read: ${scene.observation_status}`, `Selected: P${scene.selected_player + 1}`,
+      `Local pads: ${scene.controller_buttons.flatMap((mask, i) => mask == null ? [] : [`P${i + 1} 0x${mask.toString(16)}`]).join(", ") || "none observed"}`] : []),
+    ...(scene.last_menu_module ? [`Last menu module loaded: ${scene.last_menu_module} (#${scene.module_sequence})`] : []),
     ...(menu ? [menu.visible ? `Kirby Assist overlay: visible · ${menu.page ?? "—"} · Assist profile ID ${menu.fighter_kind ?? "—"}` : "Kirby Assist overlay hidden"] : []),
   ].join(" · ");
 }
@@ -1032,7 +1284,6 @@ $("spectator-view").onclick = () => {
   $("spectator-view").setAttribute("aria-pressed", String(spectating));
   $("spectator-view").textContent = spectating ? "Show dashboard" : "Spectator view";
   if (!spectating && currentRow) {
-    playerHud(currentRow);
     renderInspector(currentRow);
     if (tcp?.pendingEvents) {
       renderEvents(tcp.pendingEvents);
@@ -1046,7 +1297,7 @@ function renderInspector(row) {
   if (!heldRow) renderRaw();
   renderControllers(row);
   if (row.scene?.buttons != null)
-    node("p", `Selected controller · mapped buttons: 0x${row.scene.buttons.toString(16).padStart(8, "0")}`, $("controller"));
+    node('p', `Local HID only · 0x${row.scene.buttons.toString(16).padStart(8, '0')} · not a fighter input`, $('controller'));
   if ($("native-reads").open) renderQueries(row);
   renderCaptureCoverage(row);
   renderLosses(row);
@@ -1056,7 +1307,7 @@ function renderSample(row, deferCanvas = playing) {
   currentRow = row || null;
   if (!row) {
     $("sample-stats").textContent = "No sample";
-    clearArena();
+    menuPlayback.refresh();
     renderFighterDetails({fighters:[]});
     $("raw").textContent = "No observations in this recording";
     $("controller").textContent = "No observations in this recording";
@@ -1086,7 +1337,8 @@ function renderSample(row, deferCanvas = playing) {
     ["Time", seconds(row.time_us)], ["Sample", `${row.index + 1}/${summary.count}`],
     ["Stage", row.stage == null ? "unavailable" : BattleCanvas.stageInfo(row.stage).name + ` · ID ${row.stage}`],
     ["Fighters", row.fighters.length], ["Queries", (row.queries || []).length],
-    ["Input reports", (row.controllers || []).length + (row.input ? 1 : 0) + (row.scene?.buttons != null ? 1 : 0)],
+    ["Game inputs", row.noFrame ? '—' : inputCoverage(row)],
+    ["Local reports", (row.controllers || []).length + (row.input ? 1 : 0)],
     ["Loss ranges", (row.losses || []).length], ["Update gaps", gap ?? "—"],
     ["Geometry", row.geometry?.length ?? 0], ["Objects", row.objects?.length ?? 0],
     ["Unavailable", row.capture_coverage?.unavailable_queries], ["Match", row.generation],
@@ -1100,13 +1352,14 @@ function renderSample(row, deferCanvas = playing) {
     const cell = stats.children[index].lastElementChild, text = displayValue(value);
     if (cell.textContent !== text) cell.textContent = cell.title = text;
   });
-  if (tcp) renderSceneStatus(row);
+  renderSceneStatus(row);
   if (!tcp?.live) $("view-title").textContent = "Replay";
   $("view-title").toggleAttribute("data-live", Boolean(tcp?.live && !tcp.closed));
   dashboard.update(row, interval);
   $("clock").textContent =
-    `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · Interval ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.update ?? "—"}`;
+    `${seconds(row.time_us)}${tcp?.live ? "" : " / " + seconds(summary.duration_us)} · Interval ${interval == null ? "—" : (interval / 1000).toFixed(2) + " ms"} · Tick ${row.global_counter ?? "—"} · Update ${row.update ?? "—"}`;
   if (!spectating) renderInspector(row);
+  else if (row.noFrame) $('players').textContent = 'No active fighter observations';
   for (const item of row.roster ?? []) knownSlots.add(item.slot);
   for (const f of row.fighters) knownSlots.add(f.slot);
   for (const f of row.fighters) {
@@ -1569,7 +1822,7 @@ async function openLog(id) {
   $("match-result").classList.remove("confirmed");
   $("match-result").textContent = "Load a recording to view the match outcome.";
   $("warning-count").textContent = "0";
-  clearArena();
+  menuPlayback.refresh();
   $("summary").textContent = "No recording loaded";
   $("events").replaceChildren();
   resetSlots();
@@ -2056,6 +2309,7 @@ $("export-json").onclick = () =>
     status("Complete analysis JSON exported.");
   });
 const dashboard = createBattleDashboard();
+const menuPlayback = createMenuPlayback();
 renderFighterDetails({fighters:[]});
 loadAssets();
 library().catch((error) => status(error.message, true));

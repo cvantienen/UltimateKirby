@@ -18,9 +18,10 @@ mod takeover_tests {
             assert!(ownership.allows(Owner::Safety));
             assert!(ownership.allows(Owner::GrabDodge));
             assert_eq!(ownership.select(true, &[ledge]), Some(Owner::Ledge));
-            let lifecycle = LifecycleModes { counter_held: modes.counter_watch, ..Default::default() };
-            assert!(!lifecycle.preemption(Some(Owner::GrabDodge)).keep_counter);
-            assert!(lifecycle.retain_suspended_counter(true));
+            let lifecycle = LifecycleModes::default();
+            let takeover = lifecycle.preemption(Some(Owner::GrabDodge));
+            assert!(takeover.keep_dodge_defense);
+            assert!(!takeover.keep_guard_history && !takeover.keep_reaction);
         }
         assert_eq!(ownership.select(true, &[]), None);
         let modes = HeldModes::resolve_controller(false, true, false, true, false, false, false);

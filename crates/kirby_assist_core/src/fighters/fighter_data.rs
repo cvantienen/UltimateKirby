@@ -4,7 +4,7 @@ use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
 /// Embedded roster statistics and frame-data JSON.
-const DATA_FILE: &str = include_str!("../../../../data/Ultimate_stats.json");
+const DATA_FILE: &str = include_str!("../../resources/Ultimate_stats.json");
 /// Schema version required from the embedded fighter-data catalog.
 const DATA_SCHEMA_VERSION: u32 = 1;
 /// Roster entry count required for the embedded catalog.

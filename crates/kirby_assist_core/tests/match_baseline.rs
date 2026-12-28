@@ -502,10 +502,7 @@ use game_reader::sampling;
 #[path = "../src/shared/opponent_clock.rs"]
 mod opponent_clock;
 mod live {
-    pub struct Config {
-        pub player_index: u32,
-    }
-    pub static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
+    pub static PLAYER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     pub mod controller {
         pub struct Controller {
             pub connected: u8,
@@ -580,7 +577,6 @@ fn collect_objects() -> Vec<game_reader::sampling::ObjectSample> {
 
 fn reset() {
     TRAINING.set(false);
-    let _ = live::CONFIG.set(live::Config { player_index: 0 });
     WORLD.with(|w| {
         *w.borrow_mut() = vec![
             Box::new(native::Object {
@@ -1092,7 +1088,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
     let mapper = source.split_once("unsafe fn map_controls(").unwrap().1
         .split_once("\n}").unwrap().0;
     let sample = mapper.find("game::sample_mapper(").expect("missing mapper sample");
-    let base = mapper.find("baseline(index, sample.as_ref())").unwrap();
+    let base = mapper.find("baseline(index, sample.as_ref(), true)").unwrap();
     let lease = mapper.find("game::SampleLease::install(sample)").expect("missing sample lease");
     let assist = mapper.find("callback(index, report.cast(), mapped.cast(), &base").unwrap();
     assert!(sample < base && base < lease && lease < assist);
@@ -1110,7 +1106,7 @@ fn production_hook_samples_before_assistance_gates_and_does_not_resample_from_co
 fn copied_baseline_keeps_capture_age_and_expires_across_collection() {
     let reader = include_str!("../../../crates/game_reader/src/live.rs");
     assert!(reader.contains("b.age_us = s.captured.elapsed().as_micros() as u64"));
-    let client = include_str!("../../../src/reader_client.rs");
+    let client = include_str!("../../kirby_assist/src/reader_client.rs");
     let lease = client.split_once("impl Lease {").unwrap().1;
     assert!(lease.contains("now.checked_sub(Duration::from_micros(b.age_us))"));
     assert!(lease.contains("VALID.set(b.sampled == 1)"));
@@ -1120,7 +1116,7 @@ fn copied_baseline_keeps_capture_age_and_expires_across_collection() {
     assert!(complete.contains("VALID.get()") && complete.contains("captured.elapsed() <= ")
         && complete.contains("SNAPSHOT_LIFETIME"));
     assert!(client.contains(".then(|| read(base, *captured))"));
-    let evaluate = include_str!("../../../src/live/evaluate.rs");
+    let evaluate = include_str!("../../kirby_assist/src/live/evaluate.rs");
     let current = evaluate.find("game::with_current(").unwrap();
     let collect = evaluate.find("game::snapshot(request)").unwrap();
     let recheck = evaluate.find("result.filter(|_| game::complete())").unwrap();
@@ -1155,7 +1151,7 @@ fn stale_baseline_does_not_read_memory_and_nonbaseline_keys_stay_in_acquisition(
 
 #[test]
 fn decision_modules_only_consume_copied_facts() {
-    let source = include_str!("../../../src/live/evaluate/decisions.rs");
+    let source = include_str!("../../kirby_assist/src/live/evaluate/decisions.rs");
     assert!(!source.contains("game::"));
     assert!(!source.contains("unsafe fn"));
     assert!(!source.contains("crate::game_reader"));

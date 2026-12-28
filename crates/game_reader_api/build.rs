@@ -33,7 +33,7 @@ fn fields<const N: usize>(row: &str) -> [&str; N] {
 
 fn recording_queries() {
     let source = table(
-        "../../tools/workbench_app/recording_queries.tsv",
+        "schema/recording_queries.tsv",
         "id\tvariant\tname\ttype\tsince\targuments\treader_fallback",
     );
     let mut variants = String::new();
@@ -43,6 +43,10 @@ fn recording_queries() {
         let [id, variant, name, kind, _, args, fallback] = fields(line);
         let id: u16 = id.parse().expect("query ID");
         let kind: u8 = kind.parse().expect("query value type");
+        assert_ne!(id, 716, "retired recording ID");
+        if id == 717 && value_types.len() == 716 {
+            value_types.push(0);
+        }
         assert_eq!(
             usize::from(id),
             value_types.len(),
@@ -88,7 +92,7 @@ fn recording_queries() {
     )
     .unwrap();
     let sections = table(
-        "../../tools/workbench_app/recording_sections.tsv",
+        "schema/recording_sections.tsv",
         "id\tsection\tpayload_bytes\tlimit\tfixed_fields",
     );
     for (index, row) in sections.lines().skip(1).enumerate() {
@@ -107,7 +111,7 @@ fn recording_queries() {
     // follow common work. Status columns start at their typed status bases.
     // Dashes skip holes. A reused status work ID requires an exact status.
     let weapons = table(
-        "../../tools/workbench_app/recording_weapon_fields.tsv",
+        "schema/recording_weapon_fields.tsv",
         "kind\tweapon\tstatus\tfloats\tints\tflags",
     );
     generated.push_str("pub fn weapon_work_ids(kind: i32, status: Option<i32>) -> &'static [i32] { match (kind, status) {\n");
@@ -218,7 +222,7 @@ fn hex(value: &str) -> i32 {
 
 // Read-only skyline-smash d2ca90d selectors. IDs are local to each group.
 fn native_ids() {
-    let source = table("../../data/native_ids.tsv", "group\tname\tid\tdescription");
+    let source = table("schema/native_ids.tsv", "group\tname\tid\tdescription");
     let mut modules = BTreeMap::<&str, String>::new();
     let mut ids = BTreeSet::new();
     for row in source.lines().skip(1) {
@@ -249,14 +253,14 @@ fn native_ids() {
 // Pinned skyline-smash d2ca90d constants. No parsing or allocation in battle.
 fn fighter_tables() {
     let roster = table(
-        "../../data/fighter_kinds.tsv",
-        "kind\tid\tprofile_module\tsave_key\tdescription",
+        "schema/fighter_kinds.tsv",
+        "kind\tid\tdescription",
     );
     let mut kinds = BTreeSet::new();
     let mut ids = BTreeSet::new();
     let mut constants = String::new();
     for row in roster.lines().skip(1) {
-        let [name, value, _, _, description] = fields(row);
+        let [name, value, description] = fields(row);
         let id = hex(value);
         assert!(
             identifier(name) && kinds.insert(name) && ids.insert(id),
@@ -271,7 +275,7 @@ fn fighter_tables() {
     write_generated("fighter_kinds.rs", constants);
 
     let states = table(
-        "../../data/fighter_states.tsv",
+        "schema/fighter_states.tsv",
         "state\tid\trole\tfighters\tdescription",
     );
     let mut shared = String::new();

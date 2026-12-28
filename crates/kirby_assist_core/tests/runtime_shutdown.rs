@@ -12,7 +12,7 @@ use kirby_assist_core::runtime::session::{MatchSession, SessionTicket};
 use kirby_assist_core::assistance::survival::tech_input::{TechInput, TechOutput};
 use kirby_assist_core::shared::timing::AnimationClock;
 use kirby_assist_core::fighters::kirby as kirby_followups;
-#[path = "../../../src/live/state.rs"]
+#[path = "../../kirby_assist/src/live/state.rs"]
 mod callback_state;
 use std::time::{Duration, Instant};
 use kirby_assist_core::runtime::session::SESSION_OBSERVATION_GAP;
@@ -21,7 +21,7 @@ use std::sync::{
     Mutex,
 };
 
-#[path = "../../../src/live/controller.rs"]
+#[path = "../../kirby_assist/src/live/controller.rs"]
 mod controller;
 static MAPPING_CALLBACK: AtomicBool = AtomicBool::new(false);
 static COMMAND_CALLBACK: AtomicBool = AtomicBool::new(false);
@@ -82,7 +82,7 @@ mod settings_menu {
         super::TOAST.store(on, super::Ordering::Relaxed);
     }
 }
-#[path = "../../../src/live/runtime.rs"]
+#[path = "../../kirby_assist/src/live/runtime.rs"]
 mod runtime;
 
 fn seed() -> kirby_assist_core::runtime::session::SessionTicket {
@@ -369,7 +369,7 @@ fn repeated_respawn_polls_clear_once_and_preserve_modal_training() {
 
 #[test]
 fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
-    let source = include_str!("../../../src/live/mapper.rs");
+    let source = include_str!("../../kirby_assist/src/live/mapper.rs");
     let compose = source
         .split("unsafe fn compose_overlay(")
         .nth(1)
@@ -393,7 +393,7 @@ fn cancelled_respawn_observation_leaves_physical_input_unmodified() {
 
 #[test]
 fn post_map_feedback_only_reads_game_output_and_restores_before_contention() {
-    let source = include_str!("../../../src/live/mapper/delivery.rs");
+    let source = include_str!("../../kirby_assist/src/live/mapper/delivery.rs");
     let finish = source.split("unsafe fn finish_mapper_overlay(").nth(1).unwrap();
     assert!(finish.contains("output: *const c_void"));
     let restore = finish.find("saved.restore();").unwrap();
@@ -531,7 +531,7 @@ fn grouped_callback_state_preserves_session_discovery_and_cancellation_fences() 
 
 #[test]
 fn match_session_replacement_preserves_only_mapper_discovery_not_fighter_routes() {
-    let source = include_str!("../../../src/live/state.rs");
+    let source = include_str!("../../kirby_assist/src/live/state.rs");
     let update = source.split("pub(super) fn update_match(").nth(1).unwrap();
     let update = update
         .split("self.session_route.session.ticket()")
@@ -820,7 +820,7 @@ fn fresh_reader_route_rejoins_after_expired_death_session_and_rejects_old_ticket
     assert_eq!(state.presentation.menu_fighter_kind, Some(15));
     assert!(state.session_route.session.accepts(respawn));
 
-    let source = include_str!("../../../src/live/mapper.rs");
+    let source = include_str!("../../kirby_assist/src/live/mapper.rs");
     assert!(source.find("let session_ticket = live_match_ticket()?").unwrap()
         < source.find("state.publish_reader_route(").unwrap());
     assert!(source.find("state.publish_reader_route(").unwrap()

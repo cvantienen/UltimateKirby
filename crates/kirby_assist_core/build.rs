@@ -26,27 +26,28 @@ fn identifier(name: &str) -> bool {
 // Pinned skyline-smash d2ca90d constants. No parsing or allocation in battle.
 fn fighter_tables() {
     let roster =
-        table("../../data/fighter_kinds.tsv", "kind\tid\tprofile_module\tsave_key\tdescription");
+        table("../game_reader_api/schema/fighter_kinds.tsv", "kind\tid\tdescription");
     let mut kinds = BTreeSet::new();
     let mut ids = BTreeSet::new();
     let mut keys = BTreeSet::new();
     let mut profiles = String::from("fighter_profiles! {\n");
     for row in roster.lines().skip(1) {
-        let [name, value, module, key, _] = fields(row);
+        let [name, value, _] = fields(row);
         let id = hex(value);
         assert!(identifier(name) && kinds.insert(name) && ids.insert(id), "invalid fighter: {row}");
-        if module != "-" || key != "-" {
-            assert!(
-                identifier(module) && identifier(key) && keys.insert(key),
-                "invalid profile: {row}"
-            );
-            writeln!(profiles, "{module}: {name}, {key:?};").unwrap();
-        }
+    }
+    let mapping = table("resources/fighter_profiles.tsv", "kind\tprofile_module\tsave_key");
+    let mut registered = BTreeSet::new();
+    for row in mapping.lines().skip(1) {
+        let [name, module, key] = fields(row);
+        assert!(kinds.contains(name) && registered.insert(name) && identifier(module)
+            && identifier(key) && keys.insert(key), "invalid profile: {row}");
+        writeln!(profiles, "{module}: {name}, {key:?};").unwrap();
     }
     profiles.push_str("}\n");
     write_generated("fighter_profiles.rs", profiles);
 
-    let states = table("../../data/fighter_states.tsv", "state\tid\trole\tfighters\tdescription");
+    let states = table("../game_reader_api/schema/fighter_states.tsv", "state\tid\trole\tfighters\tdescription");
     let mut groups = BTreeMap::<(&str, &str), Vec<&str>>::new();
     let mut seen = BTreeSet::new();
     for row in states.lines().skip(1) {
@@ -106,7 +107,7 @@ fn hex(value: &str) -> i32 {
 // Menu IDs are persistent. New settings append to the table.
 fn fighter_settings() {
     let source = table(
-        "../../data/fighter_settings.tsv",
+        "resources/fighter_settings.tsv",
         "index\tfield\tkey\tsection\tscope\tformat\tdefault\tmin\tmax\tstep\tlabel\thint",
     );
     let mut keys = BTreeSet::new();

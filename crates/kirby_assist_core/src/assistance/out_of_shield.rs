@@ -354,7 +354,6 @@ pub struct OutOfShield {
     configured_grab_wait: bool,
     configured_settling: bool,
     configured_contact: Option<Contact>,
-    configured_clock: crate::shared::timing::NativeAttempt,
     guard_locked: bool,
 }
 
@@ -371,7 +370,6 @@ impl OutOfShield {
             configured_grab_wait: false,
             configured_settling: false,
             configured_contact: None,
-            configured_clock: crate::shared::timing::NativeAttempt::new(),
             guard_locked: false,
         }
     }

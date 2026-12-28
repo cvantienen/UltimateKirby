@@ -26,17 +26,14 @@ pub enum IncomingAssessment {
 }
 
 impl IncomingAssessment {
-    /// Prefer the earliest credible contact, breaking ties with measured geometry.
+    /// Prefer measured contacts, then earliest arrival and lowest known source ID.
     pub fn merge(self, candidate: Self) -> Self {
         let rank = |value: Self| match value {
-            Self::ObservedGeometry {
-                time: Some(time),
-                hit: true,
-                ..
-            } if time.is_finite() && time >= 0. => (4, -time, true),
-            value if value.requires_guard() => (2, 0., false),
-            Self::ObservedGeometry { .. } => (1, 0., false),
-            _ => (0, 0., false),
+            Self::ObservedGeometry { source, time: Some(time), hit: true }
+                if time.is_finite() && time >= 0. => (4, -time, source.map(std::cmp::Reverse)),
+            value if value.requires_guard() => (2, 0., None),
+            Self::ObservedGeometry { .. } => (1, 0., None),
+            _ => (0, 0., None),
         };
         if rank(candidate) > rank(self) {
             candidate
@@ -52,7 +49,7 @@ impl IncomingAssessment {
 
     /// Only measured contacts can trigger a timed response.
     pub fn contact_within(self, delay: f32, lead: f32) -> bool {
-        (0.0..=12.).contains(&delay)
+        (0.0..=MAX_DEFENSE_DELAY).contains(&delay)
             && (0.0..=120.).contains(&lead)
             && matches!(self, Self::ObservedGeometry { hit: true, time: Some(t), .. }
                 if (0.0..=delay + lead).contains(&t))
@@ -123,7 +120,16 @@ pub struct CounterFrame {
     pub attacks: Vec<CounterSample>,
 }
 
-pub const COUNTER_LOOKAHEAD_FRAMES: f32 = 19.;
+// Lucina's defensive startup is frame six, not the retaliatory hit's frame four.
+const COUNTER_STARTUP: f32 = 6.;
+const COUNTER_LAST: f32 = COUNTER_STARTUP + 1.;
+const MAX_DEFENSE_DELAY: f32 = 12.;
+pub const COUNTER_LOOKAHEAD_FRAMES: f32 = COUNTER_LAST + MAX_DEFENSE_DELAY;
+
+pub fn counter_window(delay: f32) -> Option<std::ops::RangeInclusive<f32>> {
+    (0.0..=MAX_DEFENSE_DELAY).contains(&delay)
+        .then_some(delay + COUNTER_STARTUP..=delay + COUNTER_LAST)
+}
 
 #[derive(Default)]
 pub struct CounterHistory(Vec<(CounterMove, Vec<Hitbox>)>);
@@ -187,8 +193,8 @@ impl CounterHistory {
             let contacts = hits.iter().any(|hit| {
                 body_contact(*hit, origin, [0.; 2], body.dimensions, 0., [None; 2]).is_some()
             });
-            if contacts && earliest.is_none_or(|(_, previous)| time < previous) {
-                earliest = Some((attack.key.source, time));
+            if contacts {
+                earliest = crate::shared::timing::earlier_contact(earliest, attack.key.source, time);
             }
         }
         earliest
@@ -215,7 +221,7 @@ impl Envelope {
     };
 
     pub fn with_delivery_delay(self, delay: f32) -> Self {
-        if self.forecast > 0. && (0.0..=12.).contains(&delay) {
+        if self.forecast > 0. && (0.0..=MAX_DEFENSE_DELAY).contains(&delay) {
             Self {
                 forecast: self.forecast + delay,
             }

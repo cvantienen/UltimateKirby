@@ -21,7 +21,7 @@ In an **arena lobby**, use **Minus** on the selected controller. No local fighte
 
 **Stream without assists:** On **Fighter settings**, **Assistance** or **TCP**, hold **L** and click **L3** until **All assists: OFF** appears. Enable **Toggle TCP telemetry** separately. Close with Minus for ordinary controller input without fighter helpers, automatic actions or recipe playback. To keep this mode after restarting, choose **TCP → Actions → Save settings**. The same shortcut switches assistance back on. This is separate from the Plus + Minus master switch, which also disables the menu.
 
-On **TCP**, choose **Toggle Live Editor** for a session-only [pairing code](WORKBENCH.md#live-editor). For telemetry, focus the toolbar with **L + R3**, select **Toggle Native Reader** or **Toggle TCP telemetry** and confirm with **L + R3**. The reader starts on. The TCP action appears only while the reader is enabled. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
+On **TCP**, choose **Toggle Live Editor** for a session-only [pairing code](WORKBENCH.md#live-editor). For telemetry, focus the toolbar with **L + R3**, select **Toggle Assist sampling** or **Toggle TCP telemetry** and confirm with **L + R3**. Assist sampling starts on. Disabling it does not stop TCP or passive observers. Leave TCP off unless using [live telemetry](TELEMETRY.md) on a trusted private LAN.
 
 ## Edit and save a recipe
 

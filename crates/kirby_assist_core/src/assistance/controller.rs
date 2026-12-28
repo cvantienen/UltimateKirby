@@ -612,14 +612,16 @@ pub mod mode_rules {
     #[derive(Clone, Copy, Debug, Default)]
     pub struct LifecycleModes {
         pub spacing_held: bool,
-        pub counter_held: bool,
         pub grab_dodge_enabled: bool,
     }
 
     #[derive(Clone, Copy, Debug)]
     pub struct PreemptionPlan {
-        pub keep_counter_aim: bool,
-        pub keep_counter: bool,
+        pub keep_posture: bool,
+        pub keep_turbo: bool,
+        pub keep_reaction: bool,
+        pub keep_guard_history: bool,
+        pub keep_trump: bool,
         pub keep_spacing: bool,
         pub keep_ledge_defense: bool,
         pub keep_out_of_shield: bool,
@@ -630,13 +632,15 @@ pub mod mode_rules {
     impl LifecycleModes {
         pub fn preemption(self, winner: Option<Owner>) -> PreemptionPlan {
             let spacing_defense = winner == Some(Owner::Spacing) && self.spacing_held;
+            let keep_ledge_defense = matches!(winner, Some(Owner::Ledge | Owner::Defense)) || spacing_defense;
             PreemptionPlan {
-                keep_counter_aim: self.counter_held && matches!(winner, None | Some(Owner::Spacing)),
-                keep_counter: winner == Some(Owner::Counter)
-                    || winner == Some(Owner::GrabDodge) && self.counter_held,
+                keep_posture: matches!(winner, None | Some(Owner::Posture)),
+                keep_turbo: matches!(winner, None | Some(Owner::Turbo)),
+                keep_reaction: winner == Some(Owner::AutoReact),
+                keep_guard_history: winner.is_none() || keep_ledge_defense,
+                keep_trump: winner == Some(Owner::Trump),
                 keep_spacing: winner == Some(Owner::Spacing),
-                keep_ledge_defense: matches!(winner, Some(Owner::Ledge | Owner::Defense))
-                    || spacing_defense,
+                keep_ledge_defense,
                 keep_out_of_shield: winner == Some(Owner::OutOfShield) || spacing_defense
                     || self.spacing_held && winner == Some(Owner::Defense),
                 keep_dodge_response: winner == Some(Owner::OptionRead),
@@ -644,11 +648,6 @@ pub mod mode_rules {
                     || matches!(winner, Some(Owner::Spacing | Owner::Counter)) && self.grab_dodge_enabled,
             }
         }
-
-        pub fn retain_suspended_counter(self, awaiting_receipt: bool) -> bool {
-            self.counter_held || awaiting_receipt
-        }
-
     }
 
     impl ModeRules {

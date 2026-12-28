@@ -15,30 +15,60 @@ HEADER = struct.Struct('<4sBBHIQQQQQQ')
 MAX_PAYLOAD = 524288
 HELLO, FRAME, END, HEARTBEAT, SCENE, MENU = range(1, 7)
 SCENE_DATA = struct.Struct('<BBBBIII')
+SCENE_EXTRA = struct.Struct('<4B8II32s')
+SCENE_SIZES = (SCENE_DATA.size, SCENE_DATA.size + SCENE_EXTRA.size)
+SCENE_STATUS = ('current', 'mode unavailable', 'mode not initialized', 'phase stale or missing', 'manager unavailable')
 MENU_DATA = struct.Struct('<BBHi')
 PHASES = ('Unknown', 'Idle (not Ready-Go)', 'Playing', 'Results')
 MODE_CONTEXTS = {
     0x01000000: 'Menu hub', 0x02010000: 'Smash', 0x04040000: 'Training',
+    0x04010000: 'Classic Mode', 0x04020100: 'Century Smash',
+    0x04020200: 'All-Star Smash', 0x04020300: 'Cruel Smash',
+    0x04030100: 'Home-Run Contest (Solo)', 0x04030200: 'Home-Run Contest (Co-op)',
+    0x04030300: 'Home-Run Contest (Versus)',
     # The Solo word persists on return to Solo / Co-op. Neither word identifies the page.
-    0x07010100: 'Quickplay', 0x07010101: 'Quickplay',
-    0x07010200: 'Battle Arena',
+    0x07010100: 'Quickplay', 0x07010101: 'Quickplay', 0x07010102: 'Quickplay',
+    0x07010200: 'Battle Arena', 0x07020000: 'Spectate',
 }
+CONTEXT_WORDS = (None, 0x01000000, 0x02010000, 0x04010000, 0x04020100, 0x04020200,
+                 0x04020300, 0x04030100, 0x04030200, 0x04030300, 0x04040000, 0x07010100, 0x07010200,
+                 0x07020000)
 PAGES = ('Ledge', 'Buttons', 'Assists', 'Fighter', 'Style', 'TCP', 'Diagnostics')
 
 
 def decode_scene(payload):
-    phase, training, initialized, melee, mode, valid, buttons = SCENE_DATA.unpack(payload)
+    if len(payload) not in SCENE_SIZES:
+        raise ValueError('Invalid scene size')
+    phase, training, initialized, melee, mode, valid, buttons = SCENE_DATA.unpack_from(payload)
+    extra = {}
+    if len(payload) > SCENE_DATA.size:
+        version, selected, connected, status, *pads, sequence, raw = SCENE_EXTRA.unpack_from(payload, SCENE_DATA.size)
+        context_id, status = divmod(status, 16)
+        name = raw.rstrip(b'\0')
+        if (version != 1 or selected >= 8 or status >= len(SCENE_STATUS) or context_id >= len(CONTEXT_WORDS)
+                or bool(connected & (1 << selected)) != bool(valid & 2) or buttons != pads[selected]
+                or any(mask and not connected & (1 << i) for i, mask in enumerate(pads))
+                or bool(sequence) != bool(name) or name and not name.replace(b'_', b'a').isalnum()):
+            raise ValueError('Invalid extended scene telemetry')
+        extra = dict(native_context_id=context_id, selected_player=selected, controller_buttons=[mask if connected & (1 << i) else None
+                     for i, mask in enumerate(pads)], observation_status=SCENE_STATUS[status],
+                     last_menu_module=name.decode('ascii') or None, module_sequence=sequence)
     if phase >= len(PHASES) or training not in (0, 1, 255) or initialized not in (0, 1, 255) or valid & ~7:
         raise ValueError('Invalid scene telemetry')
     context = MODE_CONTEXTS.get(mode) if valid & 1 and initialized == 1 else None
     if phase in (2, 3) and (context in ('Menu hub', 'Quickplay') or (training != 255 and context and (context == 'Training') != bool(training))):
         context = None
+    # Earlier readers emitted zero for modes added to the dictionary later.
+    legacy_unknown = mode in (0x07010102, 0x07020000) and extra.get('native_context_id') == 0
+    if extra and not legacy_unknown and MODE_CONTEXTS.get(CONTEXT_WORDS[context_id]) != context:
+        raise ValueError('Inconsistent native scene context')
     category = ('results' if phase == 3 else 'training' if phase == 2 and training == 1 else
+                'spectating' if phase == 2 and context == 'Spectate' else
                 'playing' if phase == 2 else 'menu' if context and phase in (0, 1) else 'unknown')
     return dict(phase=PHASES[phase], match_class=category, context=context, training=None if training == 255 else bool(training),
                 initialized=bool(initialized) if valid & 1 and initialized != 255 else None,
                 melee=melee if valid & 1 else None, mode=mode if valid & 1 else None,
-                valid=valid, buttons=buttons if valid & 2 else None)
+                valid=valid, buttons=buttons if valid & 2 else None, **extra)
 
 
 def decode_menu(payload):
@@ -90,7 +120,7 @@ def envelopes(stream, *, full=False, archive=None):
         if (magic != b'KBTM' or version != 1 or reserved or size > MAX_PAYLOAD
                 or not sid or (kind in (FRAME, END) and not gen)
                 or kind not in (HELLO, FRAME, END, HEARTBEAT, SCENE, MENU)
-                or (kind == SCENE and (gen or size != SCENE_DATA.size))
+                or (kind == SCENE and (gen or size not in SCENE_SIZES))
                 or (kind == MENU and (gen or size != MENU_DATA.size))
                 or (kind in (HELLO, HEARTBEAT) and (size or gen))
                 or (kind == END and size > 1) or (kind == FRAME and size < 297)):

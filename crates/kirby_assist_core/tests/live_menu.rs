@@ -8,9 +8,9 @@ macro_rules! owned_menu_tests {
     ($suite:ident; $($items:item)*) => { $($items)* };
 }
 
-#[path = "../../../src/live/settings_menu.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu.rs"]
 mod live_menu;
-#[path = "../../../src/live/settings_menu/view.rs"]
+#[path = "../../kirby_assist/src/live/settings_menu/view.rs"]
 mod view;
 use view::PanelWidget;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -557,7 +557,7 @@ fn losing_reader_during_a_click_does_not_confirm_save_instead() {
     assert!(!menu.save_settings_requested && !menu.telemetry_toggle_requested);
     menu.sync_reader_controls(false, true);
     assert!(menu.menu_actions().contains(&"Toggle Live Editor"));
-    assert!(!menu.menu_actions().contains(&"Toggle Native Reader"));
+    assert!(!menu.menu_actions().contains(&"Toggle Assist sampling"));
 }
 
 #[test]

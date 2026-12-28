@@ -2,6 +2,14 @@
 
 Kirby Assist is a Super Smash Bros. Ultimate mod that helps a local player perform actions using configurable controller inputs. Two Skyline plugins work together: one reads battle state, and the other runs the in-game menu and assists. The mod leaves physics, hitboxes, and fighter behavior under the game's control.
 
+## Build the plugins separately
+
+- **Game Reader**: `(cd crates/game_reader && cargo skyline build --release)`. Runs without Kirby Assist, menu libraries, fighter recipes or Workbench. Install `libgame_reader.nro` alone for read-only capture.
+- **Kirby Assist**: `(cd crates/kirby_assist && cargo skyline build --release)`. Uses the reader’s ABI 7 at runtime and does not install game-state hooks. Requires Game Reader and the compatible ImGui host.
+- **Other mods**: depend on `crates/game_reader_api` only. Register a passive observer rather than taking the exclusive mapper slot. See [the API and telemetry guide](docs/src/TELEMETRY.md).
+
+Both plugin directories are separate Cargo projects. See [Build](docs/src/BUILD.md) for source dependencies, testing and combined packaging.
+
 ## Run the documentation
 
 From the repository root, use Python 3.11 or newer to set up the docs once:

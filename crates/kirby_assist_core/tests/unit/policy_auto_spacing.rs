@@ -235,6 +235,21 @@ fn duplicate_polls_and_hitstop_do_not_spend_the_attack_release() {
 }
 
 #[test]
+fn mapped_spacing_release_cannot_reopen_attack_on_the_same_poll() {
+    let mut spacing = with_coverage();
+    let mut c = context();
+    assert!(spacing.sample(1, true, config(), c, Some(enemy())).attack);
+    spacing.mapped(1);
+    c.motion_frame += 1.;
+    let release = spacing.sample(2, true, config(), c, Some(enemy()));
+    assert!(!release.attack);
+    spacing.mapped(2);
+    assert_eq!(spacing.sample(2, true, config(), c, Some(enemy())), release);
+    c.motion_frame += 1.;
+    assert!(spacing.sample(3, true, config(), c, Some(enemy())).attack);
+}
+
+#[test]
 fn missing_aerial_physics_blocks_attack_prediction_for_either_actor() {
     let physics = crate::shared::observations::gameplay::AirPhysics::new(0.08, 2.).unwrap();
     let air = GameplayContext { status: status::FALL, situation: situation::AIR,

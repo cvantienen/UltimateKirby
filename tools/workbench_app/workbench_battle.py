@@ -24,6 +24,7 @@ import struct
 import threading
 from types import SimpleNamespace
 
+SCHEMA = Path(__file__).resolve().parents[2] / 'crates/game_reader_api/schema'
 MAX_BYTES = 24 * 1024 * 1024
 SET_MAGIC = b'KBRYSET\0'
 MAX_MATCH_BYTES = 4 * 1024 ** 3
@@ -35,13 +36,13 @@ REASONS = {0: 'Unfinished', 1: 'Ended', 2: 'Interrupted', 3: 'Shutdown', 4: 'Gap
 
 def _query_schema():
     schema = {}
-    with Path(__file__).with_name('recording_queries.tsv').open(encoding='utf-8', newline='') as stream:
+    with (SCHEMA / 'recording_queries.tsv').open(encoding='utf-8', newline='') as stream:
         for row in csv.DictReader(stream, delimiter='\t'):
             args = () if row['arguments'] == '-' else tuple(
                 tuple(arg.split(':')) for arg in row['arguments'].split(','))
             query = int(row['id'])
             kind, version = int(row['type']), int(row['since'])
-            if (query != len(schema) + 1 or kind not in range(1, 5) or version not in range(4, 10)
+            if (query != len(schema) + 1 + int(len(schema) >= 715) or kind not in range(1, 5) or version not in range(4, 10)
                     or len(args) > 5 or any(len(arg) != 2 or arg[1] not in
                     ('bool', 'i32', 'u32', 'u64', 'f32') for arg in args)):
                 raise ValueError('Invalid recording query schema')
@@ -53,7 +54,7 @@ def _query_schema():
 
 def _weapon_fields():
     fields = {}
-    with Path(__file__).with_name('recording_weapon_fields.tsv').open(encoding='utf-8', newline='') as stream:
+    with (SCHEMA / 'recording_weapon_fields.tsv').open(encoding='utf-8', newline='') as stream:
         for row in csv.DictReader(stream, delimiter='\t'):
             instance = row['status'] == 'instance'
             statuses = [None] if instance else list(map(int, row['status'].split(',')))
@@ -76,7 +77,7 @@ WEAPON_FIELDS = _weapon_fields()
 
 def _section_schema():
     schema = {}
-    with Path(__file__).with_name('recording_sections.tsv').open(encoding='utf-8', newline='') as stream:
+    with (SCHEMA / 'recording_sections.tsv').open(encoding='utf-8', newline='') as stream:
         for row in csv.DictReader(stream, delimiter='\t'):
             tag, size, limit = int(row['id']), int(row['payload_bytes']), int(row['limit'])
             if tag != len(schema) + 1 or size <= 0 or limit <= 0:
@@ -103,6 +104,9 @@ MAX_EXTENSION = (sum((6 + section.size) * section.limit for section in vars(SECT
                  + 6 + struct.calcsize('<' + RECORDER_FORMAT) + POLL_LIMIT * (6 + POLL_SIZE)
                  + GROUND_LIMIT * (6 + struct.calcsize('<IffB')) + 64 * (6 + struct.calcsize('<IHBI')))
 QUERY_SCHEMA = _query_schema()
+# Retired IDs are decode-only; never advertise them as native capture capabilities.
+ARCHIVE_QUERIES = {716: ('mapper_decision', 3, 9, (('counter', 'u32'), ('index', 'i32'),
+                    ('npad', 'u32'), ('local_id', 'u32'), ('owner_mask', 'u32')))}
 # Native ControlModule selectors in CONTROL_PAD_BUTTON order. TERM is exclusive.
 BUTTON_NAMES = (
     'attack', 'special', 'jump', 'guard', 'smash', 'appeal_hi', 'appeal_lw', 'appeal_s_l',
@@ -269,7 +273,7 @@ def capture_extension(reader, row, recording_generation):
                 if args and not args[-1]:
                     raise ValueError('Redundant compact query argument')
                 args.extend([0] * (5 - len(args)))
-            metadata = QUERY_SCHEMA.get(query)
+            metadata = QUERY_SCHEMA.get(query) or ARCHIVE_QUERIES.get(query)
             if metadata is None or value_type != metadata[1] or source != 1:
                 raise ValueError('Invalid query ID, value type, or source')
             if (value_type == 1 and raw > 1
@@ -1064,7 +1068,9 @@ def _gameplay_evidence(row):
     category = 'battle' if world.get('training_mode') is False else 'unknown'
     if world.get('training_mode') is True:
         category = 'training'
-    elif (mode in (0x07010100, 0x07010101) and complete and True in cpus and False in cpus
+    elif mode == 0x07020000 and not routed:
+        category = 'spectating'
+    elif (mode in (0x07010100, 0x07010101, 0x07010102) and complete and True in cpus and False in cpus
           and routed and world.get('time_limit_enabled') is False):
         category = 'matchmaking_warmup_candidate'
     elif (mode == 0x07010200 and complete and len(cpus) >= 2 and not any(cpus)
@@ -1583,7 +1589,7 @@ def read_match(stream, vocabulary=None):
 
 def vocabulary(root):
     result = {}
-    data = Path(root) / 'data'
+    data = Path(root) / 'crates/game_reader_api/schema'
     for category, name, column in [('fighters', 'fighter_kinds', 'kind'),
                                     ('statuses', 'fighter_states', 'state')]:
         try:

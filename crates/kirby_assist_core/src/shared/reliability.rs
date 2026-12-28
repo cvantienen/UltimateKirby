@@ -20,6 +20,10 @@ pub enum Rejection {
     TargetChanged,
     ActionChanged,
     ProposalsInvalidated,
+    StatusChanging,
+    StateBusy,
+    CaptureFailed,
+    DuplicateObservation,
     SessionChanged,
 }
 
