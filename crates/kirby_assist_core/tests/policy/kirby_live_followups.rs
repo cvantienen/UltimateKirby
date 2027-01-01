@@ -41,7 +41,7 @@ fn contexts_preserve_fighter_gates_and_only_query_hits_in_the_fair_window() {
         stopped: false,
         facing: -1.0,
     };
-    assert!(followups::is_kirby(observation.kind));
+    assert!(followups::supports_fair_followup(observation.kind));
     assert!(followups::trip_enabled(false, true, observation.kind));
     assert!(!followups::trip_enabled(true, true, observation.kind));
     assert!(!followups::trip_enabled(false, true, fighter_kinds::YOSHI));
@@ -68,22 +68,22 @@ fn fair_hit_window_requires_kirby_enabled_and_matching_motion() {
         (status::LANDING_ATTACK_AIR, motion_hash("landing_air_f")),
     ] {
         assert!(followups::fair_hit_window(
-            false, true, true, status, motion
+            false, fighter_kinds::KIRBY, true, status, motion
         ));
         assert!(!followups::fair_hit_window(
-            true, true, true, status, motion
+            true, fighter_kinds::KIRBY, true, status, motion
         ));
         assert!(!followups::fair_hit_window(
-            false, false, true, status, motion
+            false, fighter_kinds::YOSHI, true, status, motion
         ));
         assert!(!followups::fair_hit_window(
-            false, true, false, status, motion
+            false, fighter_kinds::KIRBY, false, status, motion
         ));
-        assert!(!followups::fair_hit_window(false, true, true, status, 0));
+        assert!(!followups::fair_hit_window(false, fighter_kinds::KIRBY, true, status, 0));
     }
     assert!(!followups::fair_hit_window(
         false,
-        true,
+        fighter_kinds::KIRBY,
         true,
         status::WAIT,
         MOTION_ATTACK_AIR_F

@@ -7,8 +7,6 @@ use kirby_assist_core::shared::reliability::ExpectedAction;
 /// A submitted grab can wait for native Catch even after its raw pulse ends.
 #[derive(Clone, Copy)]
 struct GrabDelivery {
-    tick: i64,
-    owner: Option<Owner>,
     target: Option<u32>,
     submitted: bool,
     eligible: bool,
@@ -50,24 +48,32 @@ pub(super) struct MapperDeliveryFeedback {
     reaction_generation: Option<u64>,
     owner: Option<Owner>,
     report: SubmittedInput,
+    neutral_step: bool,
     /// Whether the native mapper applied a tech action.
     pub(super) tech_applied: bool,
+}
+
+impl MapperDeliveryFeedback {
+    fn delivered_step(&self, mapped: &MappedInputs) -> bool {
+        self.report.delivered(mapped)
+            || self.neutral_step && mapped.buttons == 0
+                && mapped.left_x == 0 && mapped.left_y == 0 && mapped.right_x == 0 && mapped.right_y == 0
+    }
 }
 
 /// Acknowledge automatic Grab and update the shared Catch handoff.
 fn record_mapped_grabs(
     state: &mut State,
     mapped: &MappedInputs,
-    auto_grab: Option<(i64, u32)>,
-    grab_handoff: Option<GrabDelivery>,
+    feedback: &MapperDeliveryFeedback,
 ) -> Option<bool> {
-    if let Some((tick, target)) = auto_grab {
-        state.survival.oos.acknowledge_mapped_grab(tick, target, mapped.buttons);
+    if let Some(target) = feedback.receipts.grab_target {
+        state.survival.oos.acknowledge_mapped_grab(feedback.tick, target, mapped.buttons);
     }
-    let receipt = grab_handoff?;
+    let receipt = feedback.grab_handoff?;
     let delivered = mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_CATCH != 0;
     state.combat.grab_handoff.mapped_for(
-        receipt.tick, receipt.owner, receipt.target, receipt.submitted, delivered, receipt.eligible,
+        feedback.tick, feedback.owner, receipt.target, receipt.submitted, delivered, receipt.eligible,
     );
     (receipt.submitted && receipt.eligible).then_some(delivered)
 }
@@ -101,25 +107,21 @@ fn record_mapped_delivery(
             | kirby_assist_core::shared::native_input::MAPPED_GUARD_HOLD)
         != 0;
 
-    if feedback.owner == Some(Owner::Counter) && feedback.report.buttons & MAPPER_B != 0
-        && mapped.buttons & kirby_assist_core::shared::native_input::MAPPED_SPECIAL != 0
-        && mapped.left_y < -63
-    {
-        state.survival.counter_delivered = true;
-    }
-    if let Some(owner) = feedback.owner {
-        if feedback.report.delivered(mapped) {
-            state.delivery.action_owner.acknowledge_action(owner);
-        }
+    let counter = (feedback.owner == Some(Owner::Counter) && feedback.report.buttons & MAPPER_B != 0)
+        .then(|| kirby_assist_core::shared::native_input::mapped_down_special_delivered(
+            mapped.buttons, mapped.left_x, mapped.left_y,
+        ));
+    if let Some(delivered) = counter {
+        state.survival.counter_delivered = delivered;
     }
     let MapperDeliveryFeedback { tick, receipts, .. } = feedback;
     if receipts.spacing {
         state.combat.spacing.acknowledge(tick, mapped.buttons);
+    } else if feedback.owner.is_some() {
+        state.combat.spacing.observe_release(tick, mapped.buttons);
     }
     state.observe_manual_jump(feedback.manual_jump, mapped.buttons);
-    let grab = record_mapped_grabs(
-        state, mapped, receipts.grab_target.map(|target| (tick, target)), feedback.grab_handoff,
-    );
+    let grab = record_mapped_grabs(state, mapped, &feedback);
     state.survival.oos.delivery_tick(tick);
     state.combat.reactions.delivery_tick(tick);
     let dodge_delivered = kirby_assist_core::shared::native_input::mapped_spot_dodge_delivered(
@@ -145,10 +147,21 @@ fn record_mapped_delivery(
     }
     state.delivery.last_mapped_guard = guard;
     state.delivery.last_mapped_stick = Some([mapped.left_x as f32 / 127., mapped.left_y as f32 / 127.]);
-    // The trace consumes exactly the same delivery evidence as the policies.
-    dodge.map(|ok| (ExpectedAction::SpotDodge, ok))
+    // A partial movement can consume a reaction event, but an action with a
+    // specific receipt must satisfy it before the sequence gains protection.
+    let expectation = counter.map(|ok| (ExpectedAction::DownSpecial, ok))
+        .or_else(|| dodge.map(|ok| (ExpectedAction::SpotDodge, ok)))
         .or_else(|| up_special.map(|ok| (ExpectedAction::UpSpecial, ok)))
-        .or_else(|| grab.map(|ok| (ExpectedAction::Grab, ok)))
+        .or_else(|| grab.map(|ok| (ExpectedAction::Grab, ok)));
+    if let Some(owner) = feedback.owner {
+        let ownership = &mut state.delivery.action_owner;
+        if grab == Some(false) && !ownership.protected(owner) {
+            ownership.release(owner);
+        } else if expectation.map_or_else(|| feedback.delivered_step(mapped), |(_, ok)| ok) {
+            ownership.acknowledge_action(owner);
+        }
+    }
+    expectation
 }
 
 /// Records which automatic actions the final buttons must confirm, and
@@ -178,8 +191,6 @@ pub(super) fn plan_delivery_feedback(
     let b_delivered = submitted & kirby_assist_core::shared::native_input::MAPPER_B != 0;
     let tick = state.delivery.raw_tick;
     feedback.grab_handoff = Some(GrabDelivery {
-        tick,
-        owner: winner,
         target: arbitration.target,
         submitted: grab_delivered,
         eligible: grab_eligible,
@@ -189,6 +200,11 @@ pub(super) fn plan_delivery_feedback(
     feedback.tick = tick;
     feedback.receipts = receipts.with_raw_delivery(grab_delivered, b_delivered);
     feedback.owner = winner;
+    // Count an authored neutral reset or wait. An unsubmitted button,
+    // deferred press or idle receipt cannot turn into a neutral step.
+    feedback.neutral_step = matches!(winner, Some(Owner::Ledge | Owner::AutoReact | Owner::OptionRead))
+        && selected.owned != 0 && selected.requested == 0 && selected.stick == Some([0.; 2])
+        && arbitration.metadata.right_stick.is_none_or(|stick| stick == [0.; 2]);
     feedback.report = SubmittedInput {
         buttons: submitted & kirby_assist_core::shared::native_input::GAMEPLAY_BUTTONS,
         left: selected.stick.map(|_| manual.stick),
@@ -222,56 +238,68 @@ static PENDING: std::sync::Mutex<Option<DeliveryReceipt>> = std::sync::Mutex::ne
 pub(super) type DeliverySlot = std::sync::MutexGuard<'static, Option<DeliveryReceipt>>;
 
 pub(super) fn flush_delivery() -> Option<DeliverySlot> {
-    State::drain_delivery(&PENDING, &STATE, |state, receipt| {
-        // A frame callback can publish a newer snapshot while this receipt waits
-        // for STATE. Its original report still consumed the matching acquisition.
-        if receipt.publication.is_some_and(|published| {
-            published.raw_tick == receipt.feedback.tick
-                && published.matches_route(state, receipt.index, receipt.ticket)
-        }) {
-            if let Some(generation) = receipt.feedback.reaction_generation {
-                if let Some(engine) = state.combat.reactions.policy_mut() {
-                    let delivered = match &receipt.outcome {
-                        DeliveryOutcome::Abandoned => None,
-                        DeliveryOutcome::Unknown => Some(true),
-                        DeliveryOutcome::Mapped(mapped) => Some(receipt.feedback.report.delivered(mapped)),
-                    };
-                    if let Some(delivered) = delivered {
-                        engine.acknowledge_delivery(generation, receipt.feedback.tick, delivered);
-                    } else {
-                        engine.abandon_delivery(generation, receipt.feedback.tick);
-                    }
+    State::drain_delivery(&PENDING, &STATE, apply_receipt)
+}
+
+/// The selected controller missed a sample. The caller already holds STATE.
+/// Only the serialized mapper accesses PENDING, and no new slot is needed.
+pub(super) fn settle_before_miss(state: &mut State) {
+    if let Ok(mut slot) = PENDING.try_lock() {
+        if let Some(receipt) = slot.take() {
+            apply_receipt(state, receipt);
+        }
+    }
+}
+
+fn apply_receipt(state: &mut State, receipt: DeliveryReceipt) {
+    // A frame callback can publish a newer snapshot while this receipt waits
+    // for STATE. Its original report still consumed the matching acquisition.
+    if receipt.publication.is_some_and(|published| {
+        published.raw_tick == receipt.feedback.tick
+            && published.matches_route(state, receipt.index, receipt.ticket)
+    }) {
+        if let Some(generation) = receipt.feedback.reaction_generation {
+            if let Some(engine) = state.combat.reactions.policy_mut() {
+                let delivered = match &receipt.outcome {
+                    DeliveryOutcome::Abandoned => None,
+                    DeliveryOutcome::Unknown => Some(true),
+                    DeliveryOutcome::Mapped(mapped) => Some(receipt.feedback.delivered_step(mapped)),
+                };
+                if let Some(delivered) = delivered {
+                    engine.acknowledge_delivery(generation, receipt.feedback.tick, delivered);
+                } else {
+                    engine.abandon_delivery(generation, receipt.feedback.tick);
                 }
             }
         }
-        if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
-            || state.delivery.evaluated_snapshot != receipt.snapshot
-        {
-            state.delivery.trace.skip(Rejection::SessionChanged);
-            return;
+    }
+    if !runtime::mapper_output_current(state, receipt.index, receipt.ticket, receipt.publication)
+        || state.delivery.evaluated_snapshot != receipt.snapshot
+    {
+        state.delivery.trace.skip(Rejection::SessionChanged);
+        return;
+    }
+    let DeliveryOutcome::Mapped(mapped) = receipt.outcome else {
+        state.delivery.trace.skip(match receipt.outcome {
+            DeliveryOutcome::Abandoned => Rejection::ProposalsInvalidated,
+            _ => Rejection::Unknown,
+        });
+        state.interrupt_report();
+        return;
+    };
+    let expectation = record_mapped_delivery(state, &mapped, receipt.feedback);
+    if let Some(mut record) = receipt.decision.filter(|r| {
+        r.phase == ActionPhase::Submitted
+            && state.delivery.trace.enabled()
+    }) {
+        state.delivery.trace.push(record);
+        record.phase = ActionPhase::Mapped;
+        record.observed = mapped.buttons;
+        state.delivery.trace.push(record);
+        if let Some((action, delivered)) = expectation {
+            state.delivery.trace.expect(record, action, delivered);
         }
-        let DeliveryOutcome::Mapped(mapped) = receipt.outcome else {
-            state.delivery.trace.skip(match receipt.outcome {
-                DeliveryOutcome::Abandoned => Rejection::ProposalsInvalidated,
-                _ => Rejection::Unknown,
-            });
-            state.interrupt_report();
-            return;
-        };
-        let expectation = record_mapped_delivery(state, &mapped, receipt.feedback);
-        if let Some(mut record) = receipt.decision.filter(|r| {
-            r.phase == ActionPhase::Submitted
-                && state.delivery.trace.enabled()
-        }) {
-            state.delivery.trace.push(record);
-            record.phase = ActionPhase::Mapped;
-            record.observed = mapped.buttons;
-            state.delivery.trace.push(record);
-            if let Some((action, delivered)) = expectation {
-                state.delivery.trace.expect(record, action, delivered);
-            }
-        }
-    })
+    }
 }
 
 /// Queue a never-submitted report using the already reserved slot.
@@ -335,6 +363,64 @@ mod tests {
     use kirby_assist_core::shared::native_input::*;
 
     #[test]
+    fn rejected_grab_yields_immediately_and_late_mapped_catch_is_still_protected() {
+        use kirby_assist_core::assistance::controller::action_owner::Intent;
+        for buttons in [0, MAPPED_GUARD, MAPPED_ATTACK] {
+            let mut state = State::new();
+            let owner = Owner::OutOfShield;
+            let request = Intent::input_sequence(owner, MAPPER_R);
+            state.delivery.action_owner.select(true, &[request]);
+            let feedback = MapperDeliveryFeedback {
+                tick: 1,
+                owner: Some(owner),
+                grab_handoff: Some(GrabDelivery {
+                    target: Some(9), submitted: true, eligible: true,
+                }),
+                report: SubmittedInput { buttons: MAPPER_R | MAPPER_ZR, ..Default::default() },
+                ..Default::default()
+            };
+            let mut mapped = MappedInputs { buttons, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+            assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback), Some((ExpectedAction::Grab, false)));
+            assert!(!state.combat.grab_handoff.pending());
+            assert!(state.delivery.action_owner.allows(Owner::AutoReact));
+            mapped.buttons = MAPPED_CATCH;
+            record_mapped_delivery(&mut state, &mapped, feedback);
+            assert!(state.combat.grab_handoff.pending());
+            assert_eq!(state.combat.grab_handoff.target(), Some(9));
+            assert!(!state.combat.grab_handoff.permits(Some(owner),
+                ControllerOutput { requested: MAPPER_B, ..Default::default() }, None));
+        }
+    }
+
+    #[test]
+    fn spacing_counts_a_mapped_release_during_shield_or_reaction_only_once() {
+        use kirby_assist_core::assistance::auto_spacing::Config;
+        use kirby_assist_core::fighters::{fighter_kinds::KIRBY, native_states::{situation::GROUND, status}};
+        use kirby_assist_core::shared::observations::{gameplay::{GameplayContext, Opponent}, projectile_geometry::BodyBounds};
+        for (owner, buttons, released) in [(Owner::Defense, MAPPED_GUARD, true),
+            (Owner::AutoReact, MAPPED_SPECIAL, true), (Owner::AutoReact, MAPPED_ATTACK, false)] {
+            let mut state = State::new();
+            let cfg = Config { fighter_kind: KIRBY, poke: 2, ..Default::default() };
+            let target = Opponent { id: 8, position: [18., 0.], status: status::WAIT, situation: GROUND,
+                vulnerable: true, attack_active: Some(false), ..Default::default() };
+            let own = GameplayContext { gameplay: true, can_control: true, can_down_tilt: true,
+                facing: 1., situation: GROUND, status: status::WAIT, motion_kind: 1, motion_rate: 1.,
+                motion_frame: 1., grab_scale: Some(1.), spacing_body: Some((8, BodyBounds {
+                    origin: [18., 0., 0.], dimensions: [1., 5., 1.] }, 0.)), ..Default::default() };
+            state.combat.spacing.evaluate(1, cfg, own, Some(target));
+            assert!(state.combat.spacing.output().attack);
+            state.combat.spacing.acknowledge(1, MAPPED_ATTACK);
+            state.combat.spacing.suspend_for_manual();
+            let mapped = MappedInputs { buttons, left_x: 0, left_y: 0, right_x: 0, right_y: 0 };
+            let feedback = MapperDeliveryFeedback { tick: 2, owner: Some(owner), ..Default::default() };
+            record_mapped_delivery(&mut state, &mapped, feedback);
+            record_mapped_delivery(&mut state, &mapped, feedback);
+            state.combat.spacing.evaluate(3, cfg, GameplayContext { motion_frame: 3., ..own }, Some(target));
+            assert_eq!(state.combat.spacing.output().attack, released, "{owner:?}");
+        }
+    }
+
+    #[test]
     fn counter_receipt_requires_mapped_down_special() {
         let mut state = State::new();
         let feedback = MapperDeliveryFeedback {
@@ -342,9 +428,14 @@ mod tests {
             report: SubmittedInput { buttons: MAPPER_B, ..Default::default() },
             ..Default::default()
         };
-        for (buttons, left_y, delivered) in [(MAPPED_SPECIAL, 100, false), (0, -100, false), (MAPPED_SPECIAL, -100, true)] {
-            let mapped = MappedInputs { buttons, left_x: 0, left_y, right_x: 0, right_y: 0 };
-            record_mapped_delivery(&mut state, &mapped, feedback);
+        for (buttons, left_x, left_y, delivered) in [
+            (MAPPED_SPECIAL, 0, 100, false), (0, 0, -100, false),
+            (MAPPED_SPECIAL, 100, -100, false), (MAPPED_SPECIAL | MAPPED_GUARD, 0, -100, false),
+            (MAPPED_SPECIAL, 0, -100, true),
+        ] {
+            let mapped = MappedInputs { buttons, left_x, left_y, right_x: 0, right_y: 0 };
+            assert_eq!(record_mapped_delivery(&mut state, &mapped, feedback),
+                Some((ExpectedAction::DownSpecial, delivered)));
             assert_eq!(state.survival.counter_delivered, delivered);
         }
     }
@@ -366,6 +457,25 @@ mod tests {
         assert!(!walk.delivered(&mapped));
         mapped.right_y = -1;
         assert!(SubmittedInput { right: Some([0., -0.8]), ..neutral }.delivered(&mapped));
+    }
+
+    #[test]
+    fn a_mapped_neutral_step_reserves_the_sequence_before_its_first_attack() {
+        use kirby_assist_core::assistance::controller::action_owner::Intent;
+        let mut state = State::new();
+        let tape = Intent::committed(Owner::AutoReact, true);
+        state.delivery.action_owner.select(true, &[tape]);
+        let feedback = MapperDeliveryFeedback {
+            owner: Some(Owner::AutoReact), neutral_step: true, ..Default::default()
+        };
+        let mut mapped = MappedInputs { buttons: 0, left_x: 1, left_y: 0, right_x: 0, right_y: 0 };
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(!state.delivery.action_owner.protected(Owner::AutoReact));
+        mapped.left_x = 0;
+        record_mapped_delivery(&mut state, &mapped, feedback);
+        assert!(state.delivery.action_owner.protected(Owner::AutoReact));
+        assert_eq!(state.delivery.action_owner.select(true, &[tape, Intent::committed(Owner::GrabDodge, true)]),
+            Some(Owner::AutoReact));
     }
 
     #[test]
@@ -422,6 +532,41 @@ mod tests {
     }
 
     #[test]
+    fn partial_up_special_does_not_protect_an_unconfirmed_sequence() {
+        use kirby_assist_core::assistance::controller::action_owner::Intent;
+
+        for owner in [Owner::OutOfShield, Owner::AutoReact, Owner::OptionRead] {
+            let mut state = State::new();
+            let request = Intent::input_sequence(owner, MAPPER_B);
+            assert_eq!(state.delivery.action_owner.select(true, &[request]), Some(owner));
+            let feedback = MapperDeliveryFeedback {
+                owner: Some(owner),
+                report: SubmittedInput {
+                    buttons: MAPPER_B,
+                    left: Some([0., 1.]),
+                    ..Default::default()
+                },
+                receipts: ReceiptRequirements {
+                    up_special: Some((7, owner)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            for (buttons, left_y, delivered) in [
+                (MAPPED_GUARD, 127, false),
+                (MAPPED_SPECIAL, 0, false),
+                (0, 127, false),
+                (MAPPED_SPECIAL, 127, true),
+            ] {
+                let mapped = MappedInputs { buttons, left_y, ..Default::default() };
+                let result = record_mapped_delivery(&mut state, &mapped, feedback);
+                assert_eq!(result, Some((ExpectedAction::UpSpecial, delivered)));
+                assert_eq!(state.delivery.action_owner.protected(owner), delivered);
+            }
+        }
+    }
+
+    #[test]
     fn mapped_receipts_require_the_distinct_native_action() {
         let mut state = State::new();
         let mut mapped = MappedInputs { buttons: MAPPED_SPECIAL, left_x: 0, left_y: -127,
@@ -441,7 +586,9 @@ mod tests {
         }
         assert_eq!(record_mapped_up_special(&mut state, &mapped, Some((5, 7, Owner::Spacing))), None);
         let grab = MapperDeliveryFeedback {
-            grab_handoff: Some(GrabDelivery { tick: 5, owner: Some(Owner::OutOfShield),
+            tick: 5,
+            owner: Some(Owner::OutOfShield),
+            grab_handoff: Some(GrabDelivery {
                 target: Some(7), submitted: true, eligible: true }),
             ..Default::default()
         };

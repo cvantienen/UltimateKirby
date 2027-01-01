@@ -148,7 +148,10 @@ pub(crate) unsafe fn surface(height: f32, scale: f32, tint: ImVec4_c, selected: 
     let edge = scale.round().max(1.);
     rect(p.x, p.y, width, height, palette::row(selected));
     rect(p.x, p.y + height - edge, width, edge, if selected { tint } else { palette::surface(1.) });
-    if selected { rect(p.x, p.y, (3. * scale).round(), height, tint); }
+    if selected {
+        rect(p.x, p.y, (3. * scale).round(), height, tint);
+        rect(p.x, p.y, width, edge, tint);
+    }
 }
 
 // The mapper owns controller edits. Native widgets consume copies of its cached
@@ -219,12 +222,22 @@ pub(crate) unsafe fn button(label: &CStr, selected: bool, scale: f32, tint: ImVe
     draw_button(c"##action", label, width, 2.0 * scale, selected, scale, tint);
 }
 
+pub(crate) unsafe fn control(label: &CStr, selected: bool, scale: f32, tint: ImVec4_c) {
+    let width = igGetContentRegionAvail().x.max(1.);
+    let start = igGetCursorScreenPos();
+    draw_button(c"##control", label, width, 5. * scale, selected, scale, tint);
+    if selected {
+        let end = ImVec2_c { x: start.x + (3. * scale).max(1.), y: igGetCursorScreenPos().y.max(start.y) };
+        ImDrawList_AddRectFilled(igGetWindowDrawList(), start, end, igGetColorU32_Vec4(tint), 0., 0 as _);
+    }
+}
+
 unsafe fn label_width(label: &CStr) -> f32 {
     igCalcTextSize(label.as_ptr(), std::ptr::null(), false, f32::MAX).x
 }
 
 unsafe fn draw_button(id: &CStr, label: &CStr, width: f32, inset: f32, selected: bool, scale: f32, tint: ImVec4_c) {
-    let height = button_height(label, width, scale);
+    let height = button_height(label, width - 2. * (inset - 2. * scale), scale);
     let start = igGetCursorPosY();
     igPushStyleColor_Vec4(ImGuiCol_Button as _, palette::row(selected));
     igButton(id.as_ptr(), ImVec2_c { x: width, y: height });
@@ -246,7 +259,7 @@ unsafe fn wrapped(label: &CStr, width: f32, tint: ImVec4_c) {
 }
 
 pub(crate) unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
-    if label_width(label) <= width {
+    if !label.to_bytes().iter().any(|b| matches!(b, b'\r' | b'\n')) && label_width(label) <= width {
         igPushStyleColor_Vec4(ImGuiCol_Text as _, tint);
         igTextUnformatted(label.as_ptr(), std::ptr::null());
         igPopStyleColor(1);
@@ -255,6 +268,11 @@ pub(crate) unsafe fn inline_text(label: &CStr, width: f32, tint: ImVec4_c) {
     let mut bytes = [0u8; 512];
     let mut length = 0;
     for character in label.to_str().unwrap_or_default().chars() {
+        let character = match character {
+            '\r' => continue,
+            '\n' => ' ',
+            other => other,
+        };
         let mut encoded = [0; 4];
         let encoded = character.encode_utf8(&mut encoded).as_bytes();
         if length + encoded.len() >= bytes.len() { break; }
@@ -321,7 +339,9 @@ pub(crate) unsafe fn choice(
     surface(height, scale, accent, selected);
     igIndent(6.0 * scale);
     if let Some(enabled) = enabled {
+        if selected { igPushStyleColor_Vec4(ImGuiCol_Text as _, accent); }
         toggle(label, enabled, (width - 8.0 * scale).max(1.0));
+        if selected { igPopStyleColor(1); }
     } else {
         let width = (width - 8.0 * scale).max(1.0);
         let columns = choice_columns(label, value, width, scale);

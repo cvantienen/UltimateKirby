@@ -7,6 +7,7 @@ use crate::shared::observations::gameplay::ObservedOpponent as Target;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 mod automatic_watch;
 pub use automatic_watch::starts_direct_up_b;
+pub(super) use automatic_watch::first_ground_transition;
 
 mod scope {
     //! Cheap admission/observation gates. No scans, native writes or recovery waits.
@@ -46,10 +47,6 @@ mod scope {
         automatic_target_available(status)
             || (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3).contains(&status)
     }
-    pub fn automatic_up_b_status(kind: i32, status: i32, _previous: i32) -> bool {
-        states::up_special_status(kind, status)
-    }
-
     /// Passive receipt observation is grounded and cannot admit an attack. A dodge
     /// cancel receipt belongs only to the already assisted own spot dodge.
     pub fn automatic_up_b_receipt_status(status: i32, situation: i32, assisted_dodge: bool) -> bool {
@@ -128,7 +125,7 @@ pub use automatic_watch::{sample_optional_simple, simple_readiness, SimpleStart}
 pub use scope::{
     automatic_fighter_target_available, automatic_follow_target_available, automatic_start_allowed,
     automatic_start_status, automatic_target_available, automatic_up_b_receipt_status,
-    automatic_up_b_status, AutomaticObservationScope,
+    AutomaticObservationScope,
 };
 /// Reactions and defensive follow-ups expose the same timeline and receipt
 /// state. Admission, cancellation and any pending grab stay with each mode.
@@ -139,9 +136,6 @@ macro_rules! playback_accessors {
         }
         pub fn needs_ground(&self) -> bool {
             self.plan.as_ref().is_some_and(InputTimeline::needs_ground)
-        }
-        pub fn attack_hold(&self) -> bool {
-            self.plan.as_ref().is_some_and(InputTimeline::attack_hold)
         }
         pub fn right_stick(&self) -> Option<[f32; 2]> {
             self.plan.as_ref().map(InputTimeline::right_stick)
@@ -176,12 +170,12 @@ macro_rules! playback_accessors {
 }
 pub(crate) use playback_accessors;
 
-/// An automatic reaction tape: gaps inside delivered holds are safe, but missed
-/// boundaries abort without replaying or retiming authored inputs.
+/// Preserve every authored pulse when a short gap crosses a step boundary.
 pub(crate) fn automatic_plan(mut sequence: Sequence, enemy: Opponent) -> InputTimeline {
     sequence.while_held = false;
     let mut plan = InputTimeline::new(sequence, enemy);
     plan.guard_automatic_ground_actions();
+    plan.allow_continuous_progress();
     plan
 }
 
@@ -340,7 +334,6 @@ struct EventRecipe {
     start: SimpleStart,
     ground: bool,
     airborne: bool,
-    offensive: bool,
 }
 
 #[derive(Default)]
@@ -355,6 +348,9 @@ impl Resolved {
     /// layout to callers.
     pub fn automatic_sequence(&self, event: AutomaticEvent) -> Option<&Sequence> {
         self.simple_sequence(event.index())
+    }
+    pub fn automatic_start(&self, event: AutomaticEvent) -> Option<SimpleStart> {
+        self.events[event.index()].map(|recipe| recipe.start)
     }
     pub fn simple_sequence(&self, index: usize) -> Option<&Sequence> {
         let recipe = self.events.get(index)?.as_ref()?;
@@ -376,18 +372,16 @@ impl Resolved {
         }
         // Reserve before changing any watch flags so a failed allocation leaves the cache intact.
         self.rules.try_reserve(1).map_err(|_| "Not enough memory for assist rules")?;
-        let up_special = starts_direct_up_b(sequence);
+        let ground_transition = first_ground_transition(sequence);
         self.events[index] = Some(EventRecipe {
             rule: self.rules.len(),
             start: SimpleStart {
-                distance: reaction.max, height: reaction.height, up_special,
-                ground_transition: automatic_watch::first_ground_transition(sequence),
+                distance: reaction.max, height: reaction.height, ground_transition,
             },
             ground: sequence.actions().iter().any(Action::moves_on_ground),
             airborne: automatic_watch::airborne_sequence(sequence),
-            offensive: crate::assistance::opening::Contact::offensive(sequence),
         });
-        if up_special {
+        if ground_transition == Some(crate::fighters::native_states::transition_terms::CONT_SPECIAL_HI) {
             self.automatic_up_special |= 1 << index;
         }
         self.rules.push(Some(candidate));
@@ -412,8 +406,6 @@ pub enum Feedback {
     Cancelled,
     MissingTarget,
     Finished,
-    UnknownTiming,
-    Opening,
     IncomingThreat,
     Readiness,
 }
@@ -432,8 +424,6 @@ impl Feedback {
             Self::Cancelled => "preempted",
             Self::MissingTarget => "target lost",
             Self::Finished => "finished",
-            Self::UnknownTiming => "unknown move/setup timing",
-            Self::Opening => "contact outside recovery window",
             Self::IncomingThreat => "incoming attack",
             Self::Readiness => "waiting for native readiness",
         }

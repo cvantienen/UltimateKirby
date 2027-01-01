@@ -185,10 +185,18 @@ mod tests {
     }
 
     #[test]
-    fn full_fixture_preserves_per_fighter_catalogs() {
-        let source = include_str!("../../../tests/fixtures/legacy_sequences.txt");
-        let files = convert(|name| Ok((name == "sequences.txt").then(|| source.into()))).unwrap();
-        let catalog = Catalog::parse(source).unwrap();
+    fn legacy_import_keeps_each_profiles_recipes_and_overrides_separate() {
+        use kirby_assist_core::fighters::fighter_profiles::PROFILE_NAMES;
+        let mut source = String::new();
+        for (i, name) in PROFILE_NAMES.iter().enumerate() {
+            source.push_str(&format!(
+                "[{name}.settings]\nauto_di_default={}\n[{name}.roll.response]\nstart_delay={}\nactions=shield:4,grab\n",
+                i % 2 == 0, i % 7,
+            ));
+        }
+        let files = convert(|name| Ok((name == "sequences.txt").then(|| source.clone()))).unwrap();
+        let catalog = Catalog::parse(&source).unwrap();
+        assert_eq!(catalog.len(), PROFILE_NAMES.len());
         let mut count = 0;
         for (file, text) in &files {
             if file == "templates.toml" {
@@ -200,6 +208,7 @@ mod tests {
                 assert!(catalog.entries().contains(entry), "{}", entry.table_name());
                 count += 1;
             }
+            assert_eq!(saved.tuning.len(), 1, "{owner}");
             for (kind, tuning) in saved.tuning {
                 assert_eq!(catalog.tuning[&kind], tuning);
             }

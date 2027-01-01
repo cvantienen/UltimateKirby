@@ -120,7 +120,10 @@ pub(super) fn recover_saved_file() {
     if let Ok(mut state) = super::STATE.lock() {
         let menu = state.presentation.settings_menu.get_or_insert_with(SettingsMenu::default);
         match settings {
-            Ok(settings) => menu.preferences = settings,
+            Ok(settings) => {
+                menu.preferences = settings;
+                menu.saved_preferences = settings;
+            }
             Err(error) => {
                 menu.preferences.assistance_off = true;
                 menu.settings_notice = Some(format!("Cannot load config.toml: {error}"));
@@ -222,6 +225,7 @@ pub(super) fn poll_maintenance() {
 /// Per-fighter menu selections and derived runtime caches.
 pub(super) struct SettingsMenu {
     preferences: MenuPreferences,
+    saved_preferences: MenuPreferences,
     settings_notice: Option<String>,
     reset_assistance: bool,
     /// Selections retained by native fighter kind.
@@ -319,9 +323,10 @@ impl SelectionCache {
 
 fn route_preferences(
     selection: &mut MenuSelection, options: &MenuPresets, input: MenuInput,
-    preferences: &mut MenuPreferences, reset: &mut bool, notice: &mut Option<String>,
+    preferences: &mut MenuPreferences, saved: &MenuPreferences, reset: &mut bool, notice: &mut Option<String>,
 ) -> u32 {
     selection.sync_appearance(preferences.appearance);
+    selection.favorite_fighters = preferences.favorite_fighters;
     if selection.assistance_off != preferences.assistance_off {
         selection.assistance_off = preferences.assistance_off;
         selection.appearance_status = None;
@@ -329,8 +334,13 @@ fn route_preferences(
     }
     let mask = route_input(selection, options, input);
     *reset |= preferences.assistance_off != selection.assistance_off;
+    preferences.favorite_fighters = selection.favorite_fighters;
     preferences.appearance = selection.appearance;
     preferences.assistance_off = selection.assistance_off;
+    if selection.preferences_modified != (*preferences != *saved) {
+        selection.preferences_modified = *preferences != *saved;
+        selection.content_changed();
+    }
     if !selection.menu_hidden && (selection.appearance_page() || selection.tcp_page()) {
         if let Some(message) = notice.take() {
             selection.appearance_status = Some(message);
@@ -347,12 +357,14 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
     // Scene permission was copied before the caller acquired STATE. Do
     // not call native game functions from this locked menu adapter.
     input.prepare_bindings(selection);
-    if selection.tcp_page() {
-        #[cfg(not(test))]
+    #[cfg(not(test))]
+    if selection.appearance_page() {
         selection.sync_menu_controllers(
             super::master_switch::player() as u8,
             super::master_switch::CONNECTED.load(std::sync::atomic::Ordering::Acquire),
         );
+    }
+    if selection.tcp_page() {
         selection.sync_reader_controls(transport::reader_available(), !transport::reader_enabled());
     }
     let choices_before = (selection.choices, selection.recipe_revision);
@@ -369,11 +381,13 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
     }
     let toggle_reader = std::mem::take(&mut selection.reader_toggle_requested);
     let toggle_tcp = std::mem::take(&mut selection.telemetry_toggle_requested);
-    if !selection.menu_hidden && selection.tcp_page() {
-        #[cfg(not(test))]
+    #[cfg(not(test))]
+    if !selection.menu_hidden && selection.appearance_page() {
         if let Some(next) = selection.player_request.take() {
             super::master_switch::request(next);
         }
+    }
+    if !selection.menu_hidden && selection.tcp_page() {
         let available = transport::reader_available();
         if available && toggle_reader {
             transport::set_reader_enabled(!transport::reader_enabled());
@@ -386,6 +400,7 @@ pub(super) fn route_input(selection: &mut MenuSelection, options: &MenuPresets, 
         let settings = MenuPreferences {
             appearance: selection.appearance.validated(),
             assistance_off: selection.assistance_off,
+            favorite_fighters: selection.favorite_fighters,
         };
         selection.appearance_status = Some(save::request_settings(settings, input.available));
         selection.content_changed();
@@ -422,6 +437,10 @@ impl SettingsMenu {
         self.current().map(|s| (s.revision, s.content_revision))
     }
     /// Returns the selection for the currently selected fighter.
+    pub(super) fn visible(&self) -> bool {
+        self.current().is_some_and(|s| !s.menu_hidden)
+    }
+
     fn current(&self) -> Option<&MenuSelection> {
         self.kind.and_then(|kind| self.selections.get(&kind))
     }
@@ -451,8 +470,9 @@ impl SettingsMenu {
     /// Polls the save worker and reconciles a completed result.
     pub(super) fn poll_save_result(&mut self) {
         match save::poll_completion() {
-            Some(save::Completion::Fighter(result)) => self.apply_save_result(result, PROFILES.get()),
+            Some(save::Completion::Fighter(result)) => self.apply_save_result(*result, PROFILES.get()),
             Some(save::Completion::Settings(result)) => {
+                if let Ok(saved) = &result { self.saved_preferences = *saved; }
                 self.settings_notice = Some(match result {
                     Ok(saved) if saved == self.preferences => "Saved config.toml".into(),
                     Ok(_) => "Saved earlier settings; newer edits unsaved".into(),
@@ -493,6 +513,12 @@ impl SettingsMenu {
     pub fn ledge_trump_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::ledge_trump_held)
     }
+    pub fn button_repeat_released(&self) -> bool {
+        self.scoped().is_some_and(MenuSelection::button_repeat_released)
+    }
+    pub fn counter_bound(&self) -> bool {
+        self.scoped().is_some_and(MenuSelection::counter_bound)
+    }
     pub fn counter_held(&self) -> bool {
         self.scoped().is_some_and(MenuSelection::counter_held)
     }
@@ -510,6 +536,11 @@ impl SettingsMenu {
             self.consumed & !self.builtin_consumed,
         )
     }
+    /// On a missed observation, fighter bindings pass through but navigation stays local.
+    pub(super) fn navigation_consumed(&self) -> u32 {
+        self.current().map_or(0, |s| s.navigation_consumed & self.consumed)
+    }
+
     pub fn auto_shield_active(&self) -> bool {
         !self.counter_held() && self.scoped().is_some_and(|m| m.auto_shield)
     }
@@ -545,7 +576,7 @@ impl SettingsMenu {
             return (false, TiltSettings::default());
         };
         let tilts = if selection.manual_assist && selection.tilt_turn {
-            selection.tuning.tilt_turn(kind)
+            selection.tuning.tilt_turn()
         } else {
             TiltSettings::default()
         };
@@ -692,7 +723,7 @@ impl SettingsMenu {
         selection.set_fighter_browser(false, &[]);
         self.scope = false;
         self.consumed = route_preferences(selection, &profile.menu_options, input.for_gameplay(false),
-            &mut self.preferences, &mut self.reset_assistance, &mut self.settings_notice);
+            &mut self.preferences, &self.saved_preferences, &mut self.reset_assistance, &mut self.settings_notice);
         apply_mash_toggle(&mut self.auto_mash, input.mash_default, selection);
         self.builtin_consumed = selection.builtin_consumed;
         self.native_buttons = input.buttons;
@@ -746,7 +777,7 @@ impl SettingsMenu {
             self.switch_fighter(kind);
         }
         if let std::collections::btree_map::Entry::Vacant(entry) = self.selections.entry(kind) {
-            let Some(selection) = new_selection_from_library(profile, kind, &input.base, input.grab_default, input.tech_default, super::SEQUENCES.get())
+            let Some(selection) = new_selection_from_library(profile, kind, input.grab_default, input.tech_default, super::SEQUENCES.get())
             else {
                 self.pass_through(buttons);
                 return false;
@@ -779,7 +810,7 @@ impl SettingsMenu {
         let options = &profile.menu_options;
         let route = input.for_gameplay(gameplay);
         self.consumed = route_preferences(selection, options, route,
-            &mut self.preferences, &mut self.reset_assistance, &mut self.settings_notice);
+            &mut self.preferences, &self.saved_preferences, &mut self.reset_assistance, &mut self.settings_notice);
         self.scope &= !self.preferences.assistance_off;
         #[cfg(not(test))]
         if fighter_present {
@@ -837,7 +868,7 @@ impl SettingsMenu {
         }
         // Retain only unfinished work or the recipient of an outstanding save.
         let pending = save::busy() || save::has_result();
-        self.selections.retain(|id, s| *id == kind || s.has_edits() || pending);
+        self.selections.retain(|id, s| *id == kind || s.has_edits() || s.has_pending_rename() || pending);
         self.kind = Some(kind);
         self.resolved = SelectionCache::default();
         self.view_revision = None;
@@ -880,7 +911,6 @@ fn selection_from_catalog(
 fn new_selection_from_library(
     profile: &FighterProfile,
     kind: i32,
-    base: &AssistSettings,
     grab_default: bool,
     tech_default: bool,
     saved: Option<&std::sync::Mutex<kirby_assist_core::sequence_config::SequenceLibrary>>,
@@ -899,7 +929,6 @@ fn new_selection_from_library(
         selection.apply_fighter_bindings(&profile.menu_options, kind);
         selection
     };
-    selection.tuning_values = kirby_assist_core::config::fighter::Tuning::values(profile.apply(*base));
     selection.tuning_values[kirby_assist_core::config::fighter::GRAB_DODGE_DEFAULT] = f32::from(grab_default);
     #[cfg(not(test))]
     {

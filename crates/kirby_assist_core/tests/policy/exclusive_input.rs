@@ -1,6 +1,6 @@
 use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use kirby_assist_core::assistance::controller::action_owner::{
-    ActionOwnership, Intent, Owner, exclusive_output, safety_output,
+    ActionOwnership, Intent, Owner, winning_output, safety_output_with_deadline,
 };
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
 use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
@@ -31,7 +31,7 @@ fn intent(owner: Owner) -> Intent {
 }
 
 #[test]
-fn only_safety_and_grab_avoidance_can_cross_a_delivered_sequence() {
+fn no_competing_mode_can_cross_a_delivered_sequence() {
     for current in SEQUENCES {
         for contender in SEQUENCES {
             let mut owners = ActionOwnership::new();
@@ -40,10 +40,8 @@ fn only_safety_and_grab_avoidance_can_cross_a_delivered_sequence() {
             owners.set_ledge_priority(true);
             owners.set_automatic_suspended(true);
             assert!(owners.allows(current));
-            let rank = |owner| match owner {
-                Owner::Safety => 5, Owner::GrabDodge => 4, _ => 0,
-            };
-            let expected = if rank(contender) > rank(current) {
+            // Grab avoidance itself is a defensive proposal, not an authored tape.
+            let expected = if current == Owner::GrabDodge && contender == Owner::Safety {
                 contender
             } else {
                 current
@@ -63,7 +61,7 @@ fn only_safety_and_grab_avoidance_can_cross_a_delivered_sequence() {
 #[test]
 fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_neutral_gaps() {
     let layout = ControlLayout::Default;
-    for owner in SEQUENCES {
+    for owner in SEQUENCES.into_iter().chain([Owner::Counter, Owner::Defense, Owner::Spacing]) {
         let mut overlay = ManualOverlay::default();
         let human = ButtonTrace {
             held: GAMEPLAY_BUTTONS,
@@ -72,9 +70,9 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
             released: GAMEPLAY_BUTTONS,
         };
         for requested in [MAPPER_A, 0, MAPPER_B, 0, MAPPER_R, 0, MAPPER_ZR, 0] {
-            let packet = exclusive_output(
+            let packet = winning_output(
                 Some(owner),
-                true,
+                false,
                 ControllerOutput {
                     requested,
                     owned: requested,
@@ -122,30 +120,22 @@ fn all_sequence_packets_mask_manual_buttons_axes_aliases_and_triggers_through_ne
 }
 
 #[test]
-fn manual_policy_view_is_frozen_only_during_commitment_and_refreshes_on_handoff() {
+fn only_the_shield_snapshot_is_frozen_until_the_sequence_releases() {
     for owner in SEQUENCES {
         let mut owners = ActionOwnership::new();
         owners.observe_manual(0, [0.; 4]);
         owners.select(true, &[intent(owner)]);
-        for button in [MAPPER_A, MAPPER_R, MAPPER_ZR] {
-            owners.observe_manual(button, [-1., 1., 1., -1.]);
-            assert_eq!(owners.policy_inputs().stick(), [0.; 2]);
-            assert_eq!(owners.policy_inputs().action_epoch(), 0);
-            assert!(
-                owners.physical_inputs().action_epoch() > 0,
-                "explicit until-manual steps retain real input"
-            );
-        }
+        owners.observe_manual(MAPPER_ZR, [-1., 1., 1., -1.]);
+        assert!(!owners.policy_shield_held());
+        assert!(owners.physical_inputs().shield_held());
+        assert!(owners.physical_inputs().epoch() > 0);
         owners.release(owner);
-        assert_eq!(owners.policy_inputs().stick(), [-1., 1.]);
+        assert!(owners.policy_shield_held());
         owners.select(true, &[intent(owner)]);
-        assert_eq!(
-            owners.policy_inputs().stick(),
-            [-1., 1.],
-            "new sequence captures current intent"
-        );
+        owners.observe_manual(0, [0.; 4]);
+        assert!(owners.policy_shield_held());
         owners.select(true, &[]);
-        assert_eq!(owners.current_owner(), None);
+        assert!(!owners.policy_shield_held());
     }
 }
 
@@ -155,18 +145,18 @@ fn native_safety_selects_exactly_one_phase() {
         press: true,
         owns_guard: true,
     };
-    let (packet, delivered) = safety_output(tech, Some([-1., 0.]), Some([0., 1.]), Some([1., 0.]));
+    let (packet, delivered) = safety_output_with_deadline(tech, Some([-1., 0.]), Some([0., 1.]), Some([1., 0.]), false);
     assert_eq!(packet.requested, 0);
     assert_eq!(packet.stick, Some([-1., 0.]));
     assert!(
         delivered.is_none(),
         "capture mash cannot receive a stale tech press"
     );
-    let (packet, delivered) = safety_output(tech, None, Some([0., 1.]), Some([1., 0.]));
+    let (packet, delivered) = safety_output_with_deadline(tech, None, Some([0., 1.]), Some([1., 0.]), false);
     assert_eq!(packet.requested, 0);
     assert_eq!(packet.stick, Some([0., 1.]));
     assert_eq!(delivered, None, "final DI must suppress tech guard");
-    let (packet, _) = safety_output(
+    let (packet, _) = safety_output_with_deadline(
         TechOutput {
             press: false,
             owns_guard: true,
@@ -174,8 +164,9 @@ fn native_safety_selects_exactly_one_phase() {
         None,
         None,
         None,
+        false,
     );
-    let packet = exclusive_output(Some(Owner::Safety), true, packet);
+    let packet = winning_output(Some(Owner::Safety), false, packet);
     assert_eq!(packet.requested, 0);
     assert_eq!(
         packet.stick,
@@ -208,16 +199,16 @@ fn neutral_native_receipts_retain_their_owner_without_allowing_a_late_special() 
             None
         ));
         let mut owners = ActionOwnership::new();
-        owners.select(true, &[Intent::sequence_receipt(owner, 0, true)]);
+        owners.select(true, &[Intent::committed(owner, true)]);
         for _ in 0..10 {
             let winner = owners.select(
                 true,
                 &[
-                    Intent::sequence_receipt(owner, 0, handoff.pending()),
+                    Intent::committed(owner, handoff.pending()),
                 ],
             );
             assert_eq!(winner, Some(owner));
-            let packet = exclusive_output(winner, true, ControllerOutput::default());
+            let packet = winning_output(winner, false, ControllerOutput::default());
             assert_eq!(packet.stick, Some([0.; 2]));
             assert_eq!(packet.owned, SEQUENCE_BUTTONS);
         }
@@ -227,22 +218,16 @@ fn neutral_native_receipts_retain_their_owner_without_allowing_a_late_special() 
 }
 
 #[test]
-fn inactive_automation_and_passive_helpers_do_not_acquire_gameplay_inputs() {
-    for owner in [
-        None,
-        Some(Owner::Defense),
-        Some(Owner::Turbo),
-        Some(Owner::Posture),
-    ] {
-        assert_eq!(
-            exclusive_output(owner, true, ControllerOutput::default()),
-            ControllerOutput::default()
-        );
+fn only_posture_and_manual_pivot_blend_with_physical_gameplay_inputs() {
+    assert_eq!(winning_output(None, false, ControllerOutput::NONE), ControllerOutput::NONE);
+    for owner in Owner::ALL {
+        for held in [false, true] {
+            let packet = winning_output(Some(owner), held, ControllerOutput::NONE);
+            let exclusive = owner != Owner::Posture && (owner != Owner::Turbo || held);
+            assert_eq!(native_input::fully_owned(packet.owned), exclusive, "{owner:?}");
+            assert_eq!(packet.stick, exclusive.then_some([0.; 2]));
+        }
     }
-    assert_eq!(
-        exclusive_output(Some(Owner::Ledge), false, ControllerOutput::default()),
-        ControllerOutput::default()
-    );
 }
 
 #[test]
@@ -274,8 +259,8 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
     use kirby_assist_core::assistance::ledge_trap::LedgeTrap;
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let catalog = Catalog::parse(
-        &format!("[{FIXTURE_NAME}.neutral.exclusive]\nstart_delay=0\nactions=wait:2,input:a:0:0:2,wait:2\n"),
+    let catalog = Catalog::parse_toml(
+        &format!("[{FIXTURE_NAME}.neutral.exclusive]\nstart_delay=0\nactions='wait:2,input:a:0:0:2,wait:2'\n"),
     )
     .unwrap();
     let sequence = catalog.entries()[0].sequence;
@@ -333,7 +318,7 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
             // mapper queries deliver its cached packet through the same owner.
 
             let winner = owners.select(true, &[Intent::input_sequence(Owner::Ledge, out.owned)]);
-            let packet = exclusive_output(winner, owners.current_owner().is_some(), out);
+            let packet = winning_output(winner, false, out);
             let mapped = overlay.apply_controls(
                 physical,
                 [1., -1.],
@@ -363,12 +348,13 @@ fn authored_timeline_survives_manual_churn_and_duplicate_polls_then_restores_man
 fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hitstop_exit() {
     use kirby_assist_core::assistance::survival::auto_di::{AutoDi, Context as DiContext, Settings};
     use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
+    let flight = super::auto_di::flight();
     let mut sdi = SdiState::default();
     let mut di = AutoDi::default();
     let mut owners = ActionOwnership::new();
     let mut overlay = ManualOverlay::default();
     for remaining in (1..=8).rev() {
-        let s = sdi.sample_exclusive(
+        let s = sdi.sample_exclusive_with_previous(
             true,
             SdiContext {
                 object: 1,
@@ -378,8 +364,10 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
                 input_delay: 0.,
                 outward: 1.,
             },
+            Some((flight.position, flight.blast)),
+            [0.; 2],
         );
-        let d = di.sample_exclusive(
+        let d = di.sample_launch(
             Settings::default(),
             DiContext {
                 object: 1,
@@ -388,13 +376,15 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
                 launch: [4., 1.],
                 outward: 1.,
             },
+            Some(flight),
+            0.,
         );
         assert_eq!(s.is_some(), remaining > 3);
         assert_eq!(d.is_some(), remaining <= 3);
         let stick = d.or(s).unwrap();
         let winner = owners.select(true, &[intent(Owner::Safety)]);
-        let (packet, _) = safety_output(TechOutput::default(), None, Some(stick), None);
-        let packet = exclusive_output(winner, true, packet);
+        let (packet, _) = safety_output_with_deadline(TechOutput::default(), None, Some(stick), None, false);
+        let packet = winning_output(winner, false, packet);
         let mapped = overlay.apply_controls(
             ButtonTrace {
                 held: GAMEPLAY_BUTTONS,
@@ -412,7 +402,7 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
         assert_eq!(mapped.buttons.held & GAMEPLAY_BUTTONS, 0);
     }
     assert!(di
-        .sample_exclusive(
+        .sample_launch(
             Settings::default(),
             DiContext {
                 object: 1,
@@ -420,7 +410,9 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
                 remaining: 0,
                 launch: [4., 1.],
                 outward: 1.
-            }
+            },
+            Some(flight),
+            0.,
         )
         .is_none());
     assert_eq!(owners.select(true, &[]), None);
@@ -437,35 +429,6 @@ fn exclusive_sdi_hands_the_stick_to_di_without_a_manual_gap_then_releases_on_hit
     );
     assert_eq!(mapped.stick, [-1., 1.]);
     assert_eq!(mapped.buttons.held, MAPPER_A);
-}
-
-#[test]
-fn exclusive_damage_control_does_not_inherit_a_previous_manual_veto() {
-    use kirby_assist_core::assistance::survival::auto_di::{AutoDi, Context, Settings};
-    use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
-    let c = Context {
-        object: 1,
-        damage_stop: true,
-        remaining: 3,
-        launch: [4., 1.],
-        outward: 1.,
-    };
-    let mut di = AutoDi::default();
-    assert!(di.sample(Settings::default(), c, [1., 0.]).is_none());
-    assert!(di.manual_override());
-    assert!(di.sample_exclusive(Settings::default(), c).is_some());
-    assert!(!di.manual_override());
-    let c = SdiContext {
-        object: 1,
-        damage_stop: true,
-        damage_percent: 0.0,
-        remaining: 8,
-        input_delay: 0.,
-        outward: 1.,
-    };
-    let mut sdi = SdiState::default();
-    assert!(sdi.sample(true, c, [1., 0.]).is_none());
-    assert!(sdi.sample_exclusive(true, c).is_some());
 }
 
 #[test]
@@ -531,6 +494,22 @@ fn a_held_manual_button_gets_one_real_release_before_a_retryable_press() {
         assert_eq!(report.buttons.released & button, released);
         assert!(!overlay.needs_release(Some(owner), button));
     }
+}
+
+#[test]
+fn switching_from_reaction_to_spacing_requires_a_fresh_attack_edge() {
+    let mut overlay = ManualOverlay::default();
+    let attack = ControllerOutput { requested: MAPPER_A, ..ControllerOutput::NONE };
+    let apply = |overlay: &mut ManualOverlay, owner, output| {
+        overlay.apply_for_owner(Some(owner), ButtonTrace::default(), [0.; 2], 0,
+            winning_output(Some(owner), false, output)).buttons
+    };
+    assert_eq!(apply(&mut overlay, Owner::AutoReact, attack).pressed & MAPPER_A, MAPPER_A);
+    assert!(!overlay.held_before(Some(Owner::AutoReact), MAPPER_A));
+    assert!(overlay.needs_release(Some(Owner::Spacing), MAPPER_A));
+    assert_eq!(apply(&mut overlay, Owner::Spacing, ControllerOutput::NONE).released & MAPPER_A, MAPPER_A);
+    assert!(!overlay.needs_release(Some(Owner::Spacing), MAPPER_A));
+    assert_eq!(apply(&mut overlay, Owner::Spacing, attack).pressed & MAPPER_A, MAPPER_A);
 }
 
 #[test]

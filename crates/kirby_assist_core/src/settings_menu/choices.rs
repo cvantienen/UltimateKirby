@@ -182,9 +182,10 @@ impl MenuSelection {
         self.view_changed();
     }
 
-    fn supported_binding(&self, slot: PresetSlot, helper: Builtin) -> bool {
-        helper.active() || helper == Builtin::Counter && slot.button() == MAPPER_Y
-            && self.y_fighter_kind == crate::fighters::fighter_kinds::LUCINA
+    pub(super) fn supported_binding(&self, slot: PresetSlot, helper: Builtin) -> bool {
+        use crate::fighters::capabilities::{supports, Capability};
+        helper != Builtin::Counter || slot.button() == MAPPER_Y
+            && supports(self.y_fighter_kind, Capability::DownSpecialCounter)
     }
 
     /// Keep saved recipes and their indices intact. An unsupported helper
@@ -298,6 +299,21 @@ impl MenuSelection {
             allow_new: source.allow_new(),
         })
     }
+    pub fn has_pending_rename(&self) -> bool {
+        self.catalog.as_ref().is_some_and(|c| !c.pending_names.is_empty()
+            || matches!(c.mode, catalog::Mode::Name { .. }))
+    }
+
+    // Only explicit Back discards a name. Navigation parks it with its original recipe.
+    pub(super) fn park_rename(&mut self) {
+        let Some(slot) = self.row.slot() else { return };
+        let Some(c) = self.catalog.as_mut() else { return };
+        if matches!(c.mode, catalog::Mode::Name { .. }) {
+            let key = (slot as usize, self.choices[slot as usize]);
+            c.pending_names.insert(key, std::mem::take(&mut c.mode));
+        }
+    }
+
     /// Unmarked rename buffer, UTF-8 byte cursor and active controller picker label.
     pub fn rename_presentation(&self) -> Option<(&str, usize, &'static str)> {
         let catalog::Mode::Name { text, cursor, picker } = &self.catalog.as_ref()?.mode else {
@@ -535,10 +551,8 @@ impl MenuSelection {
                 draft.name = name.into();
             }
         }
-        if sequence_matches {
-            if let Some(editor) = self.editor.as_mut() {
-                editor.mark_saved(key);
-            }
+        if let Some(editor) = self.editor.as_mut() {
+            editor.record_save(key, sequence);
         }
         // Binding/rule/settings caches must see the committed base even when
         // maintenance consumes completion before input.
@@ -552,6 +566,7 @@ impl MenuSelection {
         };
         let deleted = catalog::Draft { new: false, deleted: true, ..source.draft() };
         let key = (slot as usize, index);
+        self.catalog_mut().pending_names.remove(&key);
         // A Custom saved at its template index becomes reusable after deletion.
         let custom_index = presets.list(slot).options.len() + slot.custom_offset();
         if slot != PresetSlot::AutoReact && index == custom_index {
@@ -615,9 +630,11 @@ impl MenuSelection {
         };
         let name = source.name().to_owned();
         self.changed();
+        let key = (slot as usize, self.choices[slot as usize]);
         let catalog = self.catalog_mut();
         catalog.assist = true;
         catalog.open_rename(&name);
+        if let Some(mode) = catalog.pending_names.remove(&key) { catalog.mode = mode; }
     }
 
     pub(super) fn open_rule_delete(&mut self) {
@@ -650,6 +667,9 @@ impl MenuSelection {
         let c = self.catalog_mut();
         c.assist = assist;
         let event = c.input(buttons, pressed, &name);
+        if rename_seed && matches!(c.mode, catalog::Mode::Name { .. }) {
+            if let Some(mode) = c.pending_names.remove(&(slot as usize, index)) { c.mode = mode; }
+        }
         if matches!(event, catalog::Event::None) {
             return;
         }
@@ -679,6 +699,10 @@ impl MenuSelection {
                 self.changed();
             }
             catalog::Event::Rename(name) => {
+                if name == draft.name {
+                    self.open_editor(presets, slot);
+                    return;
+                }
                 let renamed = self.catalog_mut().drafts.entry((slot as usize, index)).or_insert(draft);
                 renamed.name = name;
                 renamed.dirty = true;

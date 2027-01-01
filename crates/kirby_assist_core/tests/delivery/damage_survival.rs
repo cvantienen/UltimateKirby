@@ -1,10 +1,9 @@
-use kirby_assist_core::assistance::controller::action_owner::safety_output;
+use kirby_assist_core::assistance::controller::action_owner::safety_output_with_deadline;
 use kirby_assist_core::assistance::survival::auto_di::{
     AutoDi, BlastZone, Context, Settings, Trajectory, choose_trajectory, predicted_launch,
 };
 use kirby_assist_core::assistance::survival::combat_assist::{SdiContext, SdiState};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput, TechOutput};
-use kirby_assist_core::assistance::survival::tech_prediction::{Body, first_contact_swept};
 fn bounds() -> BlastZone {
     BlastZone {
         left: -240.,
@@ -144,34 +143,35 @@ fn final_di_refreshes_changed_geometry_and_releases_after_hitstop() {
     let mut t = trajectory([210., 100.]);
     let settings = Settings::default();
     assert_eq!(
-        di.sample_exclusive_with_trajectory(settings, context([0., 5.], 8), Some(t)),
+        di.sample_launch(settings, context([0., 5.], 8), Some(t), 0.),
         None
     );
     let first = di
-        .sample_exclusive_with_trajectory(settings, context([0., 5.], 3), Some(t))
+        .sample_launch(settings, context([0., 5.], 3), Some(t), 0.)
         .unwrap();
     t.position = [-210., 100.];
-    let refreshed = di.sample_exclusive_with_trajectory(settings, context([0., 5.], 3), Some(t)).unwrap();
+    let refreshed = di.sample_launch(settings, context([0., 5.], 3), Some(t), 0.).unwrap();
     assert!(refreshed[0] * first[0] < 0.);
     for remaining in [3, 2, 2, 1, 0, 0] {
         assert_eq!(
-            di.sample_exclusive_with_trajectory(settings, context([0., 5.], remaining), Some(t)),
+            di.sample_launch(settings, context([0., 5.], remaining), Some(t), 0.),
             Some(refreshed)
         );
     }
     assert_eq!(
-        di.sample_exclusive_with_trajectory(
+        di.sample_launch(
             settings,
             Context {
                 damage_stop: false,
                 ..context([0., 5.], 0)
             },
-            Some(t)
+            Some(t),
+            0.
         ),
         None
     );
     let next = di
-        .sample_exclusive_with_trajectory(settings, context([0., 5.], 2), Some(t))
+        .sample_launch(settings, context([0., 5.], 2), Some(t), 0.)
         .unwrap();
     assert!(next[0] * first[0] < 0.);
 }
@@ -251,7 +251,7 @@ fn sdi_bends_away_from_the_nearest_blast_zone() {
     let mut sdi = SdiState::default();
     let p = [238., 0.];
     let stick = sdi
-        .sample_exclusive_with_geometry(true, sdi_context(20), Some((p, bounds())))
+        .sample_exclusive_with_previous(true, sdi_context(20), Some((p, bounds())), [0.; 2])
         .unwrap();
     assert!(
         stick[0] < 0.,
@@ -274,14 +274,14 @@ fn every_safety_combination_emits_exactly_one_response_and_only_winning_tech_get
         } else {
             TechOutput::default()
         };
-        let (packet, ack) = safety_output(tech, mash, di, sdi);
+        let (packet, ack) = safety_output_with_deadline(tech, mash, di, sdi, false);
         if mash.is_some() || di.is_some() {
             assert_eq!(packet.stick, mash.or(di));
             assert_eq!(packet.requested, 0);
             assert_eq!(ack, None);
         } else if tech.press {
             assert!(packet.requested != 0);
-            assert_eq!(packet.stick, None);
+            assert_eq!(packet.stick, Some([0.; 2]));
             assert_eq!(ack, Some(tech));
         } else {
             assert_eq!(packet.stick, sdi);
@@ -358,83 +358,16 @@ fn disabling_tech_releases_ownership_without_erasing_a_delivered_native_lockout(
     );
 }
 #[test]
-fn tech_sweeps_cover_narrow_midflight_platforms_and_respect_surface_eligibility() {
-    let body = Body {
-        half_width: 1.5,
-        floor_origin: 0.,
-        wall: [0., 4., 8.],
-        ceiling_origin: 8.,
-        floor_padding: 0.,
-        ceiling_padding: 0.,
-    };
-    let platform = |r: kirby_assist_core::assistance::survival::tech_prediction::CollisionRay| {
-        if !r.passable || r.delta[1] >= 0. {
-            return false;
+fn tech_requires_the_observed_surface_transition() {
+    use kirby_assist_core::assistance::survival::tech_input::native_contact_due;
+    use kirby_assist_core::fighters::native_states::{situation::AIR, status::*};
+    for wall in [false, true] {
+        for ceiling in [false, true] {
+            assert_eq!(native_contact_due(STOP_WALL, AIR, false, true, wall, ceiling), wall);
+            assert_eq!(native_contact_due(STOP_CEIL, AIR, false, true, wall, ceiling), ceiling);
+            assert!(!native_contact_due(STOP_CEIL, AIR, true, true, wall, ceiling));
         }
-        let t = (6. - r.origin[1]) / r.delta[1];
-        let x = r.origin[0] + r.delta[0] * t;
-        (0.0..=1.).contains(&t) && (11.0..=12.).contains(&x)
-    };
-    let hit = first_contact_swept(
-        0.,
-        10.,
-        5.,
-        -2.,
-        5.,
-        0.,
-        body,
-        [true; 3],
-        platform,
-    );
-    assert_eq!(hit, Some(2.));
-    let narrow = Body { half_width: 0.5, ..body };
-    assert_eq!(first_contact_swept(0., 10., 5., -2., 5., 0., narrow, [true; 3], platform), None);
-    assert_eq!(
-        first_contact_swept(
-            0.,
-            10.,
-            5.,
-            -2.,
-            5.,
-            0.,
-            body,
-            [false, true, true],
-            platform
-        ),
-        None
-    );
-    for side in [-1., 1.] {
-        assert!(first_contact_swept(
-            0.,
-            0.,
-            side * 10.,
-            0.,
-            5.,
-            0.,
-            body,
-            [false, true, false],
-            |r| {
-                let t = (side * 24. - r.origin[0]) / r.delta[0];
-                (0.0..=1.).contains(&t)
-            }
-        )
-        .is_some());
     }
-    assert!(first_contact_swept(
-        0.,
-        0.,
-        0.,
-        5.,
-        5.,
-        0.,
-        body,
-        [false, false, true],
-        |r| {
-            let t = (18. - r.origin[1]) / r.delta[1];
-            (0.0..=1.).contains(&t)
-        }
-    )
-    .is_some());
 }
 
 #[test]
@@ -442,20 +375,19 @@ fn live_damage_sticks_abstain_and_reset_when_environment_is_missing_or_invalid()
     let mut di = AutoDi::default();
     let c = context([4., 1.], 3);
     let settings = Settings::default();
-    assert!(di.sample_exclusive_with_trajectory(settings, c, Some(trajectory([0.; 2]))).is_some());
+    assert!(di.sample_launch(settings, c, Some(trajectory([0.; 2])), 0.).is_some());
     for t in [None, Some(Trajectory { gravity: f32::NAN, ..trajectory([0.; 2]) }), Some(trajectory([300., 0.]))] {
-        assert_eq!(di.sample_exclusive_with_trajectory(settings, c, t), None);
-        assert_eq!(di.decision(), None);
+        assert_eq!(di.sample_launch(settings, c, t, 0.), None);
     }
     let mut sdi = SdiState::default();
     let c = sdi_context(20);
     assert!(sdi.sample_exclusive_with_previous(true, c, Some(([0.; 2], bounds())), [0.; 2]).is_some());
     for geometry in [None, Some(([300., 0.], bounds())), Some(([f32::NAN, 0.], bounds()))] {
         assert_eq!(sdi.sample_exclusive_with_previous(true, c, geometry, [1., 0.]), None);
-        assert_eq!(sdi.sample_exclusive_with_geometry(true, c, geometry), None);
+        assert_eq!(sdi.sample_exclusive_with_previous(true, c, geometry, [0.; 2]), None);
     }
     let tiny = BlastZone { left: -1., right: 1., top: 1., bottom: -1. };
-    assert_eq!(sdi.sample_exclusive_with_geometry(true, c, Some(([0.; 2], tiny))), None);
+    assert_eq!(sdi.sample_exclusive_with_previous(true, c, Some(([0.; 2], tiny)), [0.; 2]), None);
 }
 
 #[test]
@@ -492,13 +424,13 @@ fn final_di_preserves_additive_releases_but_yields_to_owned_tech_preparation() {
 fn replay_escape_di_falls_back_to_survival_near_the_side_boundary() {
     use kirby_assist_core::assistance::survival::auto_di::Mode;
     let flight = trajectory([225., 0.]);
-    let settings = Settings { enabled: true, mode: Mode::Escape, ..Default::default() };
+    let settings = Settings { enabled: true, mode: Mode::Escape };
     let hit = Context { outward: 1., ..context([0., 3.], 1) };
     let mut di = AutoDi::default();
-    let stick = di.sample_exclusive_with_trajectory(settings, hit, Some(flight)).unwrap();
+    let stick = di.sample_launch(settings, hit, Some(flight), 0.).unwrap();
     assert!(flight.score(predicted_launch(hit.launch, stick)) >= flight.score(hit.launch));
-    assert_eq!(di.sample_exclusive_with_trajectory(settings, hit, Some(flight)), Some(stick));
-    assert_eq!(di.sample_exclusive_with_trajectory(settings, hit, None), None);
+    assert_eq!(di.sample_launch(settings, hit, Some(flight), 0.), Some(stick));
+    assert_eq!(di.sample_launch(settings, hit, None, 0.), None);
 }
 
 #[test]

@@ -17,6 +17,7 @@ mod live {
         use kirby_assist_core::shared::reliability::{DecisionTrace, Latency, Rejection};
         let mut trace = DecisionTrace::<2>::new();
         trace.set_enabled(true);
+        trace.note_wait(kirby_assist_core::assistance::controller::action_owner::Owner::Defense, "shield recovery");
         trace.skip(Rejection::Stale);
         let mut latency = Latency::default();
         latency.observe(100);
@@ -28,13 +29,12 @@ mod reader_client {
     pub mod transport {
         #[derive(Default)]
         pub struct Status {
-            pub enabled: bool, pub connected: bool, pub error: bool,
+            pub reader: bool, pub enabled: bool, pub connected: bool, pub error: bool,
             pub frames: u64, pub dropped: u64, pub read_failures: u64, pub queued: usize,
             pub bytes: u64, pub fps: u64, pub bytes_per_sec: u64,
         }
-        pub fn status() -> Status { Status::default() }
+        pub fn status() -> Status { Status { reader: true, ..Default::default() } }
         pub fn reader_available() -> bool { true }
-        pub fn reader_enabled() -> bool { true }
     }
 }
 use kirby_assist_core::fighters::fighter_profiles::{FighterProfile, FighterProfiles};
@@ -229,11 +229,11 @@ mod full {
 }
 
 include!("menu_render/navigation.rs");
+mod support;
+use support::FIXTURE_KIND;
+
 fn profiles() -> FighterProfiles {
-    let source=Catalog::parse("[bowser.neutral.first]\nname=First recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_special:4\n").unwrap();
-    let mut p = FighterProfiles::default();
-    p.add_sequence_choices(&source).unwrap();
-    p
+    support::menu_profiles("First recipe")
 }
 fn input(m: &mut MenuSelection, p: &FighterProfile, buttons: u32, training: bool) {
     m.input_with_editing(buttons, &p.menu_options, training);
@@ -245,6 +245,13 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         input(m, p, MAPPER_L, training);
         input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
         input(m, p, MAPPER_L, training);
+        if label == "Restore appearance defaults" {
+            assert_eq!(m.dropdown_title(), Some("Confirm reset"));
+            for key in [kirby_assist_core::manual_controls::DPAD_RIGHT, MENU_STICK_CLICK] {
+                input(m, p, MAPPER_L | key, training);
+                input(m, p, MAPPER_L, training);
+            }
+        }
         return;
     }
     if let Some(page) = match label {
@@ -267,9 +274,34 @@ fn direct_command(m: &mut MenuSelection, p: &FighterProfile, label: &str, traini
         other => other,
     };
     input(m, p, 0, training);
+    let controls = m.menu_actions();
+    if !controls.contains(&label) {
+        let (group, item) = match label {
+            "Next step" => ("Navigate", label),
+            "Steps" => ("Navigate", "Browse steps"),
+            "Delete step" | "Duplicate step" => ("Edit steps", label),
+            "Undo last edit" => ("History", "Undo"),
+            "Use sequence or template" => ("Clipboard", "Load steps"),
+            "Rename sequence" | "Delete sequence" => ("Sequence", label),
+            "Set as default" => ("Sequence", "Set default"),
+            _ => panic!("Missing {label} in {controls:?}"),
+        };
+        direct_command(m, p, group, training);
+        let items = m.command_labels();
+        let index = items.iter().position(|row| row == item || label == "Steps" && row == "Edit step fields")
+            .unwrap_or_else(|| panic!("Missing {item} in {items:?}"));
+        for _ in 0..index {
+            input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
+            input(m, p, MAPPER_L, training);
+        }
+        input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
+        input(m, p, MAPPER_L, training);
+        return;
+    }
+    let cursor = controls.iter().position(|action| *action == label).unwrap();
     input(m, p, MAPPER_L | MENU_STICK_CLICK, training);
     input(m, p, MAPPER_L, training);
-    let cursor = m.menu_actions().iter().position(|action| *action == label).unwrap();
+    if controls.len() == 1 { return; }
     for _ in 0..cursor {
         input(m, p, MAPPER_L | kirby_assist_core::manual_controls::DPAD_RIGHT, training);
         input(m, p, MAPPER_L, training);

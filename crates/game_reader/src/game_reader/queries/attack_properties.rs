@@ -142,7 +142,7 @@ mod tests {
         assert_eq!((geometry.no_scale, geometry.shield, geometry.catch_only), (0, 0, 0));
         super::super::clear();
         record(0x10000001, 7, false, 1, Some(data));
-        super::super::observations(|queries, _, _| {
+        super::super::observations(|queries, _| {
             let value = |query: Query| queries.iter().find(|q| q.query == query as u16).unwrap().value;
             assert!(queries
                 .iter()

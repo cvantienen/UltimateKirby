@@ -95,9 +95,12 @@ mod settings_menu {
         pub consumed: u32,
         pub builtin_consumed: u32,
         pub inputs: usize,
+        pub visible: bool,
     }
 
     impl SettingsMenu {
+        pub fn visible(&self) -> bool { self.visible }
+        pub fn navigation_consumed(&self) -> u32 { self.consumed }
         pub fn assistance_off(&self) -> bool { false }
         pub fn input(&mut self, input: MenuInput) {
             self.inputs += 1;
@@ -189,10 +192,25 @@ fn reset() {
     *STATE.lock().unwrap() = State::new();
 }
 
-#[repr(C)]
-struct Wrapper {
-    prefix: [u8; 0x10],
-    controller: *mut controller::Controller,
+#[test]
+fn visible_menu_owns_navigation_until_plus_or_a_training_handoff() {
+    use kirby_assist_core::shared::native_input::*;
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    STATE.lock().unwrap().presentation.settings_menu = Some(settings_menu::SettingsMenu {
+        visible: true, ..Default::default()
+    });
+    for key in [MAPPER_ZL, MAPPER_ZR, kirby_assist_core::settings_menu::MENU_STICK_CLICK] {
+        let held = MAPPER_L | key | MAPPER_DPAD_DOWN;
+        assert!(training::menu_owns_navigation(held));
+        assert!(!training::enter_passthrough(ButtonTrace { held, pressed: key, previous: held & !key,
+            released: 0 }, 0, ControlLayout::Default));
+        assert!(!training::menu_owns_navigation(held | MAPPER_PLUS));
+        assert!(!training::menu_owns_navigation(held & !MAPPER_L));
+    }
+    TRAINING_MODAL_HANDOFF.store(true, Ordering::Relaxed);
+    assert!(!training::menu_owns_navigation(MAPPER_L | MAPPER_ZL));
+    reset();
 }
 
 #[test]
@@ -201,22 +219,23 @@ fn fallback_hands_off_first_training_shortcut_without_a_fighter_or_report_mutati
     let _guard = SERIAL.lock().unwrap();
     for shortcut in [MAPPER_ZL | MAPPER_DPAD_UP, MAPPER_PLUS | MAPPER_DPAD_DOWN] {
         reset();
-        let mut native: controller::Controller = unsafe { std::mem::zeroed() };
-        native.connected = 1;
-        native.current_buttons = shortcut | MAPPER_A | MAPPER_L;
-        native.previous_buttons = MAPPER_A;
-        native.just_down = shortcut | MAPPER_L;
-        native.just_release = MAPPER_B;
-        native.left_stick_x = 0.4;
-        native.left_stick_y = -0.8;
-        native.right_stick_x = -0.3;
-        native.right_stick_y = 0.7;
-        native.left_trigger = 0.65;
-        native.right_trigger = 0.9;
-        native.autorepeat = [11, 22, 33];
+        let mut native = controller::Controller {
+            connected: 1,
+            current_buttons: shortcut | MAPPER_A | MAPPER_L,
+            previous_buttons: MAPPER_A,
+            just_down: shortcut | MAPPER_L,
+            just_release: MAPPER_B,
+            left_stick_x: 0.4,
+            left_stick_y: -0.8,
+            right_stick_x: -0.3,
+            right_stick_y: 0.7,
+            left_trigger: 0.65,
+            right_trigger: 0.9,
+            autorepeat: [11, 22, 33],
+            ..Default::default()
+        };
         let physical = unsafe { trace(&native) };
-        let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
-        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+        assert!(unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(native).cast(), 0) }.is_none());
         assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
         assert_eq!(unsafe { trace(&native) }, physical);
         assert_eq!([native.left_stick_x, native.left_stick_y, native.right_stick_x, native.right_stick_y], [0.4, -0.8, -0.3, 0.7]);
@@ -233,13 +252,13 @@ fn fallback_hands_off_first_training_shortcut_without_a_fighter_or_report_mutati
         native.just_down = 0;
         let modal = TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed);
         if modal {
-            assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+            assert!(unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(native).cast(), 0) }.is_none());
             assert_eq!(STATE.lock().unwrap().presentation.settings_menu.as_ref().unwrap().inputs, 0);
             native.current_buttons = MAPPER_MINUS;
             native.just_down = MAPPER_MINUS;
         }
         let released = unsafe { trace(&native) };
-        if let Some(saved) = unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) } {
+        if let Some(saved) = unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(native).cast(), 0) } {
             unsafe { saved.restore() };
         }
         assert_eq!(unsafe { trace(&native) }, released);
@@ -257,12 +276,10 @@ fn watching_without_a_local_battle_never_reserves_menu_buttons() {
     reset();
     TRAINING_MODE.store(false, Ordering::Relaxed);
     STATE.lock().unwrap().presentation.menu_battle_active = false;
-    let mut pad = controller::Controller::default();
-    pad.connected = 1;
-    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut pad };
+    let mut pad = controller::Controller { connected: 1, ..Default::default() };
     for buttons in [0, MAPPER_MINUS, 0, MAPPER_PLUS | DPAD_UP].into_iter().cycle().take(600) {
         pad.current_buttons = buttons;
-        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) }.is_none());
+        assert!(unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(pad).cast(), 0) }.is_none());
         assert_eq!(pad.current_buttons, buttons);
     }
     let state = STATE.lock().unwrap();
@@ -272,17 +289,40 @@ fn watching_without_a_local_battle_never_reserves_menu_buttons() {
 }
 
 #[test]
+fn retained_battle_menu_never_consumes_a_spectators_inputs() {
+    let _guard = SERIAL.lock().unwrap();
+    reset();
+    TRAINING_MODE.store(false, Ordering::Relaxed);
+    let mut pad = controller::Controller { connected: 1, left_trigger: 0.75, ..Default::default() };
+    for buttons in [MAPPER_MINUS, MAPPER_ZL | DPAD_UP, 0] {
+        pad.previous_buttons = pad.current_buttons;
+        pad.current_buttons = buttons;
+        pad.just_down = buttons & !pad.previous_buttons;
+        pad.just_release = pad.previous_buttons & !buttons;
+        let before = unsafe { trace(&pad) };
+        assert!(unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(pad).cast(), 0) }.is_none());
+        assert_eq!(unsafe { trace(&pad) }, before);
+        assert_eq!(pad.left_trigger, 0.75);
+    }
+    let state = STATE.lock().unwrap();
+    let menu = state.presentation.settings_menu.as_ref().unwrap();
+    assert_eq!(menu.inputs, 3);
+    assert_eq!(menu.displayed.get(), Some(true));
+}
+
+#[test]
 fn fallback_outside_training_does_not_treat_save_load_as_a_handoff() {
     let _guard = SERIAL.lock().unwrap();
     reset();
     TRAINING_MODE.store(false, Ordering::Relaxed);
-    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
-    native.connected = 1;
-    native.current_buttons = MAPPER_ZL | DPAD_UP;
-    native.just_down = native.current_buttons;
+    let mut native = controller::Controller {
+        connected: 1,
+        current_buttons: MAPPER_ZL | DPAD_UP,
+        just_down: MAPPER_ZL | DPAD_UP,
+        ..Default::default()
+    };
     let physical = unsafe { trace(&native) };
-    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
-    if let Some(saved) = unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), 0) } {
+    if let Some(saved) = unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(native).cast(), 0) } {
         unsafe { saved.restore() };
     }
     assert_eq!(unsafe { trace(&native) }, physical);
@@ -300,15 +340,15 @@ fn fallback_rejects_other_or_disconnected_pads_without_clearing_training_handoff
     let _guard = SERIAL.lock().unwrap();
     reset();
     TRAINING_PASSTHROUGH.store(true, Ordering::Relaxed);
-    let mut native: controller::Controller = unsafe { std::mem::zeroed() };
-    native.current_buttons = MAPPER_PLUS;
-    native.just_down = MAPPER_PLUS;
-    let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut native };
+    let mut native = controller::Controller {
+        current_buttons: MAPPER_PLUS,
+        just_down: MAPPER_PLUS,
+        ..Default::default()
+    };
     for (npad, connected, index) in [(0, 0, 0), (1, 1, 1), (0, 1, -1)] {
         native.npad = npad;
         native.connected = connected;
-        wrapper.controller = &mut native;
-        assert!(unsafe { live::mapper::standalone((&mut wrapper as *mut Wrapper).cast(), index) }.is_none());
+        assert!(unsafe { live::mapper::standalone(std::ptr::addr_of_mut!(native).cast(), index) }.is_none());
         assert!(TRAINING_PASSTHROUGH.load(Ordering::Relaxed));
         assert!(STATE.lock().unwrap().presentation.settings_menu.is_none());
     }

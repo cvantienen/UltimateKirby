@@ -7,7 +7,7 @@ use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::assistance::spot_dodge::{Context, ESCAPE, SpotDodge, Target};
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner, native_grab_active};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_B, MAPPER_R, MAPPER_ZR};
-use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
+use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext};
 
 fn dodge_context(frame: f32, status: i32) -> Context {
     Context {
@@ -37,15 +37,12 @@ fn threat(frame: f32) -> [Option<Target>; 8] {
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact((6. - frame).max(0.)),
         first: 6,
         last: 7,
-        reach: 12.,
     });
     out
 }
 
 use crate::support;
-fn settings() -> kirby_assist_core::config::settings::AssistSettings {
-    support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
-}
+use support::fixture_settings as settings;
 use support::{
     actionable_context as own, dodge_followup as recipe,
     stationary_targets as targets, vulnerable_opponent as enemy,
@@ -82,7 +79,7 @@ fn punish(dodge: &mut SpotDodge, c: GameplayContext) -> ControllerOutput {
 fn grab_context(c: GameplayContext) -> GrabContext {
     GrabContext {
         object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kind: support::FIXTURE_KIND,
         status: c.status,
         motion: c.motion_kind,
         frame: c.motion_frame,
@@ -94,7 +91,7 @@ fn grab_context(c: GameplayContext) -> GrabContext {
         shield_ready: true,
         can_grab: true,
         can_jump: false,
-        can_up_special: true,
+        can_up_smash: false, can_up_special: true,
         threatened: false,
     }
 }
@@ -284,70 +281,30 @@ fn duplicate_observations_do_not_exhaust_neutral_acceptance_wait_but_real_mapper
 }
 
 #[test]
-fn authored_up_b_drift_runs_for_its_configured_native_frames() {
-    let mut dodge = accepted();
-    assert_eq!(punish(&mut dodge, own(0., 0)).requested, MAPPER_B);
-    dodge.mapped_up_special(0, 2);
-    for frame in 1..=69 {
-        let x = if frame % 2 == 0 { 10. } else { -10. };
-        let e = Opponent {
-            position: [x, 0.],
-            ..enemy(frame as f32, 0)
+fn dodge_followup_obeys_authored_drift_length_across_ground_and_air() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    for duration in [2, 7, 24] {
+        let sequence = support::auto_recipe("auto_spot_dodge", 35., 12.,
+            &format!("up_special:4,drift:opponent:1:{duration}"));
+        let mut dodge = accepted();
+        let sample = |dodge: &mut SpotDodge, frame: u32| {
+            let mut c = own(frame as f32, if frame == 0 { status::WAIT } else { status::SPECIAL_HI });
+            if frame > 1 { c.situation = situation::AIR; }
+            let mut target = enemy(frame as f32, status::CATCH);
+            target.position[0] = if frame.is_multiple_of(2) { 10. } else { -10. };
+            dodge.punish_automatic(true, Some(&sequence), settings(), c, Some(target))
         };
-        let out = dodge.punish_automatic(
-            true,
-            Some(&recipe()),
-            settings(),
-            GameplayContext {
-                situation: if frame < 20 {
-                    kirby_assist_core::fighters::native_states::situation::GROUND
-                } else {
-                    kirby_assist_core::fighters::native_states::situation::AIR
-                },
-                ..own(
-                    frame as f32,
-                    if frame < 20 {
-                        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
-                    } else {
-                        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A
-                    },
-                )
-            },
-            Some(e),
-        );
-        assert_eq!(out.requested, 0, "frame {frame}");
-        assert_eq!(out.stick, Some([x.signum(), 0.]), "frame {frame}");
+        assert_eq!(sample(&mut dodge, 0).requested, MAPPER_B);
+        dodge.mapped_up_special(0, 2);
+        for frame in 1..=duration {
+            let out = sample(&mut dodge, frame);
+            assert_eq!(out.requested, 0);
+            assert_eq!(out.stick, Some([if frame % 2 == 0 { 1. } else { -1. }, 0.]));
+        }
+        assert_eq!(sample(&mut dodge, duration + 1).stick, Some([0., 0.]));
+        assert_eq!(sample(&mut dodge, duration + 2).owned, 0);
+        assert!(!dodge.direct_up_b());
     }
-    let tail = dodge.punish_automatic(
-        true,
-        Some(&recipe()),
-        settings(),
-        GameplayContext {
-            situation: kirby_assist_core::fighters::native_states::situation::AIR,
-            ..own(
-                70.,
-                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-            )
-        },
-        Some(enemy(70., 0)),
-    );
-    assert_eq!(tail.stick, Some([0., 0.]));
-    assert_eq!(
-        dodge
-            .punish_automatic(
-                true,
-                Some(&recipe()),
-                settings(),
-                own(
-                    71.,
-                    kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-                ),
-                Some(enemy(71., 0)),
-            )
-            .requested,
-        0
-    );
-    assert!(!dodge.direct_up_b());
 }
 
 #[test]
@@ -440,9 +397,9 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         Some(12.),
     );
     assert_eq!(out, ControllerOutput::default());
-    let packet = kirby_assist_core::assistance::controller::action_owner::exclusive_output(
+    let packet = kirby_assist_core::assistance::controller::action_owner::winning_output(
         Some(Owner::OutOfShield),
-        true,
+        false,
         out,
     );
     assert_eq!(
@@ -464,7 +421,6 @@ fn zero_input_receipt_reservation_blocks_competing_punishes_with_exclusive_neutr
         Owner::AutoReact,
         Owner::GrabDodge,
         Owner::OptionRead,
-        Owner::Fair,
         Owner::Fair,
         Owner::Trip,
         Owner::Ledge,
@@ -515,7 +471,7 @@ fn native_grab_cancels_every_tape_and_active_up_b_and_leaves_throw_input_manual(
         assert!(native_grab_active(status));
         let mut timeline = InputTimeline::new(recipe(), enemy(0., ESCAPE));
         let mut response = Response::default();
-        assert!(response.start_up_b(recipe(), own(0., 0), enemy(0., ESCAPE)));
+        assert!(response.start_sequence(recipe(), own(0., 0), enemy(0., ESCAPE)));
         let mut engine = Engine::default();
         assert_eq!(
             engine

@@ -82,6 +82,29 @@ fn disabled_and_saturated_trace_never_invent_records() {
 }
 
 #[test]
+fn preselection_waits_preserve_distinct_owners_without_inventing_rejections() {
+    let mut trace = DecisionTrace::<1>::new();
+    trace.note_wait(Owner::Defense, "disabled");
+    assert_eq!(trace.training.waits, [None; 3]);
+    trace.set_enabled(true);
+    trace.note_wait(Owner::Counter, "first");
+    trace.note_wait(Owner::Defense, "shield not ready");
+    trace.note_wait(Owner::OutOfShield, "hitstop");
+    trace.note_wait(Owner::Defense, "ledge reserved");
+    trace.note_wait(Owner::AutoReact, "outside range");
+    let report = trace.report(Latency::default());
+    assert_eq!(report.training.waits, [
+        Some((Owner::AutoReact, "outside range")),
+        Some((Owner::Defense, "ledge reserved")),
+        Some((Owner::OutOfShield, "hitstop")),
+    ]);
+    assert_eq!(report.outcomes, [0; 3]);
+    assert!(report.last.is_none() && report.training.conflict.is_none());
+    trace.set_enabled(false);
+    assert_eq!(trace.training.waits, [None; 3]);
+}
+
+#[test]
 fn diagnostic_outcome_survives_new_proposals_only_while_retained() {
     let rejected = DecisionRecord {
         snapshot: SnapshotId { generation: 1, update: 2, local: 3 },
@@ -143,6 +166,14 @@ fn trace_requires_a_new_matching_native_observation_and_preserves_delivery_ident
         Some(DecisionRecord { phase: ActionPhase::Confirmed, ..record }));
     let (_, expected, status) = trace.outcome_details().unwrap();
     assert_eq!((expected, status), (Some(ExpectedAction::SpotDodge), Some(native::ESCAPE)));
+    let counter = DecisionRecord { owner: Some(Owner::Counter), ..record };
+    trace.expect(counter, ExpectedAction::DownSpecial, true);
+    trace.observe_startup(next, 6, native::status::SPECIAL_S);
+    assert_eq!(trace.report(Latency::default()).pending_action, Some(ExpectedAction::DownSpecial));
+    trace.observe_startup(SnapshotId { update: 14, ..next }, 6, native::status::SPECIAL_LW);
+    let (outcome, expected, status) = trace.outcome_details().unwrap();
+    assert_eq!((outcome.phase, expected, status), (ActionPhase::Confirmed,
+        Some(ExpectedAction::DownSpecial), Some(native::status::SPECIAL_LW)));
     for reason in [Rejection::Unknown, Rejection::Interrupted] {
         trace.expect(record, ExpectedAction::Grab, true);
         trace.skip(reason);

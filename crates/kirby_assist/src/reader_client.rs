@@ -30,9 +30,6 @@ use targets::{combat_targets, nearest_ledge_opponent};
 use tech::assess_tech;
 #[path = "live/controller.rs"]
 pub(crate) mod controller;
-pub(crate) fn selected_hid_buttons(player: u32) -> Option<u64> {
-    call(api::HID, &player).flatten()
-}
 pub(crate) static SERVICE: OnceLock<api::Exchange> = OnceLock::new();
 type ExchangeBuffer = [u8; bridge::MAX_BYTES];
 type CaptureResult = (
@@ -71,17 +68,9 @@ fn exchange<T: serde::Serialize, R>(
 }
 /// Single acquisition boundary for all battle policies, tied to the current mapper lease.
 pub(crate) fn snapshot(request: api::Request) -> Option<CaptureResult> {
-    let matches = with_current(|base, _| {
-        base.generation == request.generation
-            && base.update == request.update
-            && base.local == request.local
-            && base.index == request.index
-    })?;
-    if !matches {
-        return None;
-    }
-    let response = unsafe { observation::collect(request) }?;
-    complete().then_some(response)
+    // collect validates the controller and snapshot together before the first
+    // probe. The caller checks lease freshness again before using the result.
+    unsafe { observation::collect(request) }
 }
 
 pub(crate) mod transport {

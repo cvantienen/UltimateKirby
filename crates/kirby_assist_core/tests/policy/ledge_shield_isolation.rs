@@ -28,7 +28,7 @@ fn own(context: GameplayContext) -> Context {
         shield_ready: true,
         can_grab: true,
         can_jump: true,
-        can_up_special: true,
+        can_up_smash: false, can_up_special: true,
         threatened: false,
     }
 }
@@ -165,31 +165,6 @@ fn a_fresh_shield_grab_is_sent_on_its_first_legal_observation_without_dropping_g
     }
 }
 #[test]
-fn shield_entry_starts_without_inheriting_an_obsolete_unshielded_grab_plan() {
-    let shield = recipe("auto_shield_grab", "input:r:0:0:4");
-    let mut tool = OutOfShield::new();
-    assert_eq!(
-        sample(
-            &mut tool,
-            c(0, 0.),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10., 0.),
-            false,
-            &shield
-        )
-        .requested,
-        0
-    );
-    let out = sample(
-        &mut tool,
-        c(kirby_assist_core::fighters::native_states::GUARD, 1.),
-        targets(0, 10., 1.),
-        true,
-        &shield,
-    );
-    assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
-    assert_eq!(out.stick, Some([0.; 2]));
-}
-#[test]
 fn an_undelivered_custom_grab_cannot_chase_a_lost_unshielded_or_rear_target() {
     let shield = recipe("auto_shield_grab", "input:r:0:0:4");
     for (status, x) in [
@@ -242,7 +217,7 @@ fn ledge_takeover_waits_for_prior_receipts_and_never_replaces_a_queued_grab_with
             ownership.release(owner);
         }
         ownership.set_automatic_suspended(true);
-        assert!(!h.reserve_ledge_inputs());
+        assert!(!ledge_allowed(&h));
         assert!(h.pending());
         assert!(!h.permits(
             Some(Owner::Ledge),
@@ -257,7 +232,6 @@ fn ledge_takeover_waits_for_prior_receipts_and_never_replaces_a_queued_grab_with
             h.observe_native(true, Some(c(0, frame as f32)));
         }
         assert!(!h.pending());
-        assert!(h.reserve_ledge_inputs());
         let mut intents = [
             Intent::input_sequence(Owner::Ledge, SEQUENCE_BUTTONS),
             Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS),
@@ -288,7 +262,6 @@ fn a_ledge_tapes_own_grab_receipt_preserves_both_authored_four_frame_shield_hold
             tick as f32,
         );
         h.observe_native(true, Some(context));
-        h.reserve_ledge_inputs();
         let out = tape.sample(
             settings(),
             context,
@@ -421,6 +394,12 @@ fn a_frozen_opponent_clock_rebases_a_pending_grab_when_motion_resumes() {
     assert!(!handoff.pending());
 }
 
+fn ledge_allowed(handoff: &GrabHandoff) -> bool {
+    let mut intents = [Intent::input_sequence(Owner::Ledge, SEQUENCE_BUTTONS)];
+    handoff.restrict(&mut intents);
+    intents[0].present
+}
+
 #[test]
 fn a_new_ledge_grab_requires_the_prior_receipt_to_end_and_a_new_input_edge() {
     let mut h = GrabHandoff::new();
@@ -429,7 +408,7 @@ fn a_new_ledge_grab_requires_the_prior_receipt_to_end_and_a_new_input_edge() {
         Some(c(kirby_assist_core::fighters::native_states::GUARD, 0.)),
     );
     h.mapped(0, Some(Owner::OutOfShield), true, true, true);
-    assert!(!h.reserve_ledge_inputs());
+    assert!(!ledge_allowed(&h));
     h.observe_native(
         true,
         Some(c(kirby_assist_core::fighters::native_states::CATCH, 0.)),
@@ -446,7 +425,7 @@ fn a_new_ledge_grab_requires_the_prior_receipt_to_end_and_a_new_input_edge() {
     h.mapped(2, None, false, false, false);
     h.mapped(3, Some(Owner::Ledge), true, true, true);
     assert!(h.pending());
-    assert!(h.reserve_ledge_inputs());
+    assert!(ledge_allowed(&h));
     assert!(h.pending(), "the new ledge tape keeps its own receipt");
     assert!(h.permits(Some(Owner::Ledge), shield(), None));
     assert!(!h.permits(

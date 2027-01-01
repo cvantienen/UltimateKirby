@@ -17,6 +17,5 @@ path = "src/lib.rs"
 [dependencies]
 game_reader_api = { path = "../game_reader_api" }
 serde = { version = "1", features = ["derive"] }
-serde-big-array = "0.5"
 serde_json = "1"
 toml = { version = "0.8", features = ["preserve_order"] }

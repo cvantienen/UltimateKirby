@@ -290,11 +290,11 @@ fn damage_slots_respect_target_masks_shield_flag_and_fixed_radius() {
     let scan = |source: &mut game_reader::Object, guard| unsafe {
         AttackScan::new(source).next_damage(&frame::FrameReads, GROUND, [0.; 2], guard).unwrap()
     };
-    assert!(matches!(scan(&mut source, true), DamageSlot::Hitbox(h) if h.radius == 2.));
+    assert!(matches!(scan(&mut source, true), DamageSlot::Hitbox { shape, shieldable: true } if shape.radius == 2.));
     source.geometry.no_scale = 1;
     source.geometry.shield = 0;
     assert!(matches!(scan(&mut source, true), DamageSlot::Miss));
-    assert!(matches!(scan(&mut source, false), DamageSlot::Hitbox(h) if h.radius == 1.));
+    assert!(matches!(scan(&mut source, false), DamageSlot::Hitbox { shape, shieldable: false } if shape.radius == 1.));
     source.geometry.catch_only = 1;
     assert!(matches!(scan(&mut source, false), DamageSlot::Miss));
     source.geometry.catch_only = 0;

@@ -1,4 +1,5 @@
 //! Final controller delivery regressions shared by ledge/button/Auto react tapes.
+use crate::support::safe_ground_context;
 use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::mapper_model;
 use mapper_model::{mapped_sequence_cstick, mapped_automatic_actions, mapped_guard_release};
@@ -83,26 +84,15 @@ fn battle_fallback_reserves_l_without_eating_normal_actions() {
 
 #[test]
 fn reserved_menu_keys_do_not_count_as_manual_attacks_or_jumps() {
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::manual_controls::ManualTakeover;
     let layout = ControlLayout::Default;
     let held = MAPPER_L | MAPPER_X;
     let reserved = menu_button_reservation(true, 0, held);
-    let mut manual = ManualTakeover::default();
-    manual.sample(layout.policy_buttons(layout.unreserved_buttons(held, reserved)), [0.; 4]);
-    assert!(manual.stationary_assist(status::WAIT));
-    assert!(manual.spacing_attack_clear(status::WAIT));
-    manual.sample(
-        layout.policy_buttons(layout.unreserved_buttons(held | MAPPER_ZL, reserved)),
-        [0.; 4],
-    );
-    assert!(!manual.spacing_attack_clear(status::WAIT));
-    let held_with_special = held | MAPPER_B;
-    manual.sample(
-        layout.policy_buttons(layout.unreserved_buttons(held_with_special, reserved)),
-        [0.; 4],
-    );
-    assert!(!manual.stationary_assist(status::WAIT));
+    let mut manual = kirby_assist_core::manual_controls::ManualTakeover::new();
+    for button in [0, MAPPER_ZL, MAPPER_B] {
+        let buttons = layout.policy_buttons(layout.unreserved_buttons(held | button, reserved));
+        manual.sample(buttons, [0.; 4]);
+        assert_eq!(manual.movement_override(buttons), button != 0);
+    }
 }
 
 #[test]
@@ -125,8 +115,6 @@ fn raw_attack_tap_preserves_manual_jump_and_releases_without_rewriting_history()
 fn selected_receipts_require_raw_delivery_without_spending_retry_observations() {
     use kirby_assist_core::assistance::controller::action_owner::Owner;
     let requirements = ReceiptRequirements {
-        reflect: true,
-        counter: true,
         spacing: true,
         grab_target: Some(2),
         dodge_punish_target: Some(3),
@@ -136,14 +124,12 @@ fn selected_receipts_require_raw_delivery_without_spending_retry_observations() 
     for grab in [false, true] {
         for special in [false, true] {
             let delivered = requirements.with_raw_delivery(grab, special);
-            assert!(!delivered.reflect);
             assert_eq!(delivered.grab_target, grab.then_some(2));
             assert_eq!(delivered.dodge_punish_target, grab.then_some(3));
             assert_eq!(
                 delivered.up_special,
                 special.then_some((5, Owner::OutOfShield))
             );
-            assert!(!delivered.counter);
             assert!(delivered.spacing);
             assert_eq!(delivered.dodge_target, Some(4));
         }
@@ -193,9 +179,7 @@ fn selected_proposal_metadata_preserves_freshness_and_grounded_grab_precedence()
         metadata.cancel_right_stick(Some(Owner::OutOfShield), grab, situation::GROUND, false),
         Some([0.; 2])
     );
-    for owner in [Owner::Counter, Owner::Reflect] {
-        assert_eq!(metadata.cancel_right_stick(Some(owner), owned, situation::AIR, true), None);
-    }
+    assert_eq!(metadata.cancel_right_stick(Some(Owner::Counter), owned, situation::AIR, true), None);
     assert_eq!(
         metadata.cancel_right_stick(
             Some(Owner::Spacing),
@@ -247,7 +231,6 @@ fn inactive_spacing_preserves_manual_movement_and_actions_on_ground_and_in_air()
                     can_control: true,
                     can_act: true,
                     can_air_attack: true,
-                    can_tilt: true,
                     can_down_tilt: true,
                     safe_ground: [true; 2],
                     facing: if direction[0] != 0. { side } else { 1. },
@@ -454,18 +437,7 @@ fn observed_target() -> Option<Opponent> {
         ..Default::default()
     })
 }
-fn context(frame: f32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
-}
+
 #[test]
 fn full_drift_keeps_the_dash_edge_and_exact_strength_while_walk_suppresses_it() {
     for actions in [
@@ -477,7 +449,7 @@ fn full_drift_keeps_the_dash_edge_and_exact_strength_while_walk_suppresses_it() 
         let mut t = tape(actions);
         let out = t.sample(
             AssistSettings::default(),
-            context(0.),
+            safe_ground_context(0.),
             observed_target(),
             None,
             0.,
@@ -518,7 +490,7 @@ fn a_one_frame_dash_advances_directly_to_up_b_without_manual_guard_or_jump() {
     let mut t = tape("drift:opponent:1:1, up_special:4, drift:opponent:1:65");
     let a = t.sample(
         AssistSettings::default(),
-        context(0.),
+        safe_ground_context(0.),
         observed_target(),
         None,
         0.,
@@ -526,7 +498,7 @@ fn a_one_frame_dash_advances_directly_to_up_b_without_manual_guard_or_jump() {
     assert_eq!(a.stick, Some([1., 0.]));
     let b = t.sample(
         AssistSettings::default(),
-        context(1.),
+        safe_ground_context(1.),
         observed_target(),
         None,
         0.,
@@ -555,7 +527,7 @@ fn a_one_frame_dash_advances_directly_to_up_b_without_manual_guard_or_jump() {
     assert_eq!(exclusive_sequence_stick(b.owned, b.stick), Some([0., 1.]));
     let c = t.sample(
         AssistSettings::default(),
-        context(2.),
+        safe_ground_context(2.),
         observed_target(),
         None,
         0.,
@@ -625,7 +597,7 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
     assert_eq!(
         t.sample(
             AssistSettings::default(),
-            context(0.),
+            safe_ground_context(0.),
             observed_target(),
             None,
             0.
@@ -636,7 +608,7 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
     for frame in [2., 3., 4., 5.] {
         let out = t.sample(
             AssistSettings::default(),
-            context(frame),
+            safe_ground_context(frame),
             observed_target(),
             None,
             0.,
@@ -649,7 +621,7 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
     }
     let out = t.sample(
         AssistSettings::default(),
-        context(6.),
+        safe_ground_context(6.),
         observed_target(),
         None,
         0.,
@@ -661,14 +633,14 @@ fn auto_react_rebases_a_crossed_one_frame_step_without_shortening_the_next_input
     let mut strict = tape("drift:opponent:1:1, up_special:4");
     strict.sample(
         AssistSettings::default(),
-        context(0.),
+        safe_ground_context(0.),
         observed_target(),
         None,
         0.,
     );
     strict.sample(
         AssistSettings::default(),
-        context(2.),
+        safe_ground_context(2.),
         observed_target(),
         None,
         0.,
@@ -687,15 +659,7 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
         "line 1: unknown situation r"
     );
     let layout = ControlLayout::Default;
-    for builtin in [
-        Builtin::Normal,
-        Builtin::LedgeAssist,
-        Builtin::TurboTeabag,
-        Builtin::LedgeTrump,
-        Builtin::Counter,
-        Builtin::CounterToggle,
-        Builtin::LModeSwap,
-    ] {
+    for builtin in Builtin::ALL {
         let source=format!("[{FIXTURE_NAME}.y.grab]\ndefault=true\nstart_delay=0\nactions=check:enemy_within:45:0,drift:opponent:1:1,opponent_input:r:0:0:1\n[{FIXTURE_NAME}.r3.rebound]\ndefault=true\nbuiltin={}\n",builtin.token());
         let cat = Catalog::parse(&source).unwrap();
         let mut profiles = FighterProfiles::default();
@@ -717,7 +681,7 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
             ..Default::default()
         };
         let mut t = InputTimeline::new(selected, e);
-        let dash = t.sample(AssistSettings::default(), context(0.), Some(e), None, 0.);
+        let dash = t.sample(AssistSettings::default(), safe_ground_context(0.), Some(e), None, 0.);
         assert_eq!(dash.stick, Some([1., 0.]));
         assert_eq!(dash.requested, 0);
         let mut overlay = ManualOverlay::default();
@@ -736,7 +700,7 @@ fn a_saved_y_dash_grab_uses_native_r_without_running_a_custom_r3_binding() {
             dash.requested,
             dash.owned,
         );
-        let grab = t.sample(AssistSettings::default(), context(1.), Some(e), None, 0.);
+        let grab = t.sample(AssistSettings::default(), safe_ground_context(1.), Some(e), None, 0.);
         assert_eq!(grab.requested, MAPPER_R);
         let out = overlay.apply_controls(
             human,
@@ -788,31 +752,9 @@ fn shield_handback_never_quarantines_the_canonical_zl_jump_button() {
 }
 
 #[test]
-fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_releases() {
+fn delivered_reaction_survives_suspension_until_explicit_release() {
     use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
-    let layout = ControlLayout::Default;
     let jumps = MAPPER_ZL;
-    let shield = MAPPER_ZR;
-    assert!(automatic_escape(layout, jumps, 0, true, true, MAPPER_B));
-    assert!(automatic_escape(
-        layout, shield, shield, true, false, MAPPER_B
-    ));
-    assert!(
-        !automatic_escape(layout, shield, 0, true, true, MAPPER_B),
-        "held shield still permits OOS reactions"
-    );
-    assert!(
-        !automatic_escape(layout, shield, shield, false, true, 0),
-        "ordinary shield does not disable automatic grabs"
-    );
-    assert!(
-        !automatic_escape(layout, shield, shield, true, true, MAPPER_B),
-        "fresh shield cannot cancel the grounded Up-B input"
-    );
-    assert!(
-        automatic_escape(layout, shield, shield, true, true, 0),
-        "fresh shield can leave follow-through"
-    );
     let mut owner = ActionOwnership::default();
     owner.select(
         true,
@@ -822,7 +764,7 @@ fn admission_escape_does_not_cancel_a_committed_owner_and_explicit_cancellation_
         )],
     );
     owner.acknowledge_action(Owner::AutoReact);
-    owner.set_automatic_suspended(automatic_escape(layout, jumps, jumps, true, true, MAPPER_B));
+    owner.set_automatic_suspended(true);
     assert!(owner.allows(Owner::AutoReact));
     assert!(!owner.allows(Owner::OutOfShield));
     owner.release(Owner::AutoReact);
@@ -911,7 +853,7 @@ fn a_recent_but_previous_update_packet_cannot_replay_a_dash_grab_or_special() {
         let mut timeline = tape(actions);
         let proposed = timeline.sample(
             AssistSettings::default(),
-            context(0.),
+            safe_ground_context(0.),
             observed_target(),
             None,
             0.,

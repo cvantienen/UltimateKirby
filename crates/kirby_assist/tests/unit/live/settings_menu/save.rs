@@ -2,7 +2,6 @@ use super::*;
 use kirby_assist_core::sequence_config::{Catalog, MAX_FILE_BYTES};
 /// Unique directory suffix counter for isolated test fixtures.
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Minimal multi-fighter catalog fixture used by persistence tests.
 const SOURCE: &str = "# custom catalog\n[yoshi.roll.grab]\nname = \"Tongue grab\"\nstart_delay=0\ndefault=true\nactions=\"grab\"\n\n[yoshi.x.other]\nstart_delay=0\nactions=\"a\"\n";
 /// RAII-owned temporary directory for one persistence regression.
 struct Directory(std::path::PathBuf);
@@ -64,7 +63,7 @@ fn wait_for_result() {
 }
 
 fn job() -> Job {
-    let catalog=Catalog::parse("[yoshi.roll.grab]\nstart_delay=4\nactions=walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range").unwrap();
+    let catalog = Catalog::parse_toml("[yoshi.roll.grab]\nstart_delay=4\nactions='walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range'").unwrap();
     Job {
         kind: catalog.entries()[0].fighter_kind,
         slot: PresetSlot::Roll,
@@ -137,50 +136,38 @@ fn switch_missing_file_errors_do_not_hide_other_failures() {
 }
 
 #[test]
-fn recipe_and_tuning_saves_create_missing_parent_directories() {
-    for tuning_only in [false, true] {
-        let directory = Directory::new();
-        let parent = directory.0.join("ultimate/kirby_assist");
-        let path = parent.join("yoshi.toml");
-        let temp = parent.join("yoshi.toml.menu.tmp");
-        let backup = parent.join("yoshi.toml.menu.bak");
-        let mut j = job();
-        j.allow_new = true;
-        if tuning_only {
-            write_tuning_paths(j.kind, Default::default(), &path, &temp, &backup).unwrap();
-        } else {
-            write_recipe_paths(&j, &path, &temp, &backup).unwrap();
+fn first_save_creates_missing_catalog_and_parent_directories() {
+    use kirby_assist_core::config::fighter::Tuning;
+    for nested in [false, true] {
+        for tuning_only in [false, true] {
+            let directory = Directory::new();
+            let [path, temp, backup] = if nested {
+                let parent = directory.0.join("ultimate/kirby_assist");
+                ["yoshi.toml", "yoshi.toml.menu.tmp", "yoshi.toml.menu.bak"].map(|name| parent.join(name))
+            } else {
+                directory.save_paths()
+            };
+            let mut j = job();
+            j.allow_new = true;
+            let mut tuning = Tuning::default();
+            if !nested {
+                tuning.set("auto_spacing_poke", "2").unwrap();
+            }
+            let (catalog, changed) = if tuning_only {
+                write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
+            } else {
+                write_recipe_paths(&j, &path, &temp, &backup)
+            }.unwrap();
+            assert!(changed, "nested={nested}, tuning={tuning_only}");
+            if tuning_only {
+                assert_eq!(catalog.tuning.get(&j.kind), Some(&tuning));
+            } else {
+                assert_eq!(catalog.find(j.kind, j.slot, &j.choice), Some(j.sequence));
+            }
+            validate_file(&path, &path).unwrap();
+            assert!(path.is_file());
+            assert!(!temp.exists() && !backup.exists() && !recovery_path(&path).exists());
         }
-        validate_file(&path, &path).unwrap();
-        assert!(!temp.exists());
-        assert!(!backup.exists());
-    }
-}
-
-#[test]
-fn first_recipe_and_tuning_save_create_a_missing_catalog() {
-    for tuning_only in [false, true] {
-        let directory = Directory::new();
-        let [path, temp, backup] = directory.save_paths();
-        let mut j = job();
-        j.allow_new = true;
-        let mut tuning = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
-        tuning.set("auto_spacing_poke", "2").unwrap();
-        let (catalog, changed) = if tuning_only {
-            write_tuning_paths(j.kind, tuning, &path, &temp, &backup)
-        } else {
-            write_recipe_paths(&j, &path, &temp, &backup)
-        }.unwrap();
-        assert!(changed);
-        if tuning_only {
-            assert_eq!(catalog.tuning.get(&j.kind), Some(&tuning));
-        } else {
-            assert_eq!(catalog.find(j.kind, j.slot, &j.choice), Some(j.sequence));
-        }
-        assert!(path.is_file());
-        assert!(!temp.exists());
-        assert!(!backup.exists());
-        assert!(!recovery_path(&path).exists());
     }
 }
 
@@ -217,7 +204,6 @@ fn replacement_error_names_the_actual_file_and_preserves_it() {
 }
 
 #[test]
-/// Verifies two fighter-specific edits preserve each other's catalog sections.
 fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
     let directory = Directory::new();
     let pyra = directory.0.join("pyra.toml");
@@ -229,7 +215,7 @@ fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
         j.kind = kind;
         j.slot = PresetSlot::Neutral;
         j.choice = "custom".into();
-        let recipe = Catalog::parse(&format!("[{name}.neutral.custom]\nstart_delay={delay}\nactions=input:a:0:-0.6:1\n")).unwrap();
+        let recipe = Catalog::parse_toml(&format!("[{name}.neutral.custom]\nstart_delay={delay}\nactions='input:a:0:-0.6:1'\n")).unwrap();
         j.sequence = recipe.entries()[0].sequence;
         j.name = Some(format!("{name} saved once"));
         j.make_default = true;
@@ -245,7 +231,6 @@ fn pyra_and_mythra_edits_save_once_without_overwriting_the_other_form() {
 }
 
 #[test]
-/// Verifies initial save proceeds while a concurrent menu refresh remains nonblocking.
 fn first_save_survives_a_concurrent_menu_refresh_without_blocking_input() {
     /// Counts injected writes in the concurrent refresh regression.
     static WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -281,7 +266,6 @@ fn first_save_survives_a_concurrent_menu_refresh_without_blocking_input() {
 }
 
 #[test]
-/// Verifies completed workers are joined before UI edits and subsequent saves proceed.
 fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
     let _guard = WORKER_TEST.lock().unwrap();
     claim_worker(true).unwrap();
@@ -303,7 +287,7 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
         };
         posted.send(()).unwrap();
         finish.recv_timeout(timeout).expect("save teardown was not released");
-        Completion::Fighter(result)
+        Completion::Fighter(Box::new(result))
     });
     *WORKER.lock().unwrap() = Some(Worker {
         handle,
@@ -337,7 +321,6 @@ fn result_cannot_release_ui_or_next_save_until_worker_teardown_finishes() {
 }
 
 #[test]
-/// Verifies save admission requires a connected menu and rejects overlapping work.
 fn save_is_training_only_and_busy_requests_do_not_accumulate() {
     let _guard = WORKER_TEST.lock().unwrap();
     assert!(!busy());
@@ -356,7 +339,6 @@ fn save_is_training_only_and_busy_requests_do_not_accumulate() {
 }
 
 #[test]
-/// Verifies default updates publish the latest catalog without changing other categories.
 fn default_save_publishes_latest_catalog_and_preserves_other_categories() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -395,7 +377,6 @@ fn default_save_publishes_latest_catalog_and_preserves_other_categories() {
 }
 
 #[test]
-/// Verifies success and failure workers exit, publish outcomes, and release admission.
 fn worker_exits_after_one_job_on_success_and_error_and_allows_the_next_save() {
     let _guard = WORKER_TEST.lock().unwrap();
     for operation in [
@@ -410,7 +391,6 @@ fn worker_exits_after_one_job_on_success_and_error_and_allows_the_next_save() {
     }
 }
 #[test]
-/// Verifies oversized input is rejected before replacement starts.
 fn oversized_reads_are_bounded_and_do_not_start_replacement() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -425,7 +405,6 @@ fn oversized_reads_are_bounded_and_do_not_start_replacement() {
 }
 
 #[test]
-/// Verifies Switch rename fallback preserves the original and validates publication.
 fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
     let directory = Directory::new();
     let [path, temp, _] = directory.save_paths();
@@ -455,7 +434,6 @@ fn switch_style_rename_preserves_original_and_publishes_valid_temp() {
     assert!(!temp.exists());
 }
 #[test]
-/// Verifies failed publication rolls back to the original live file.
 fn failed_switch_publish_rolls_back_without_losing_original() {
     let directory = Directory::new();
     let [path, temp, _] = directory.save_paths();
@@ -481,7 +459,6 @@ fn failed_switch_publish_rolls_back_without_losing_original() {
     assert!(!recovery_path(&path).exists());
 }
 #[test]
-/// Verifies startup recovery handles a missing live file and a valid published file.
 fn interrupted_switch_save_recovers_missing_live_file_or_keeps_valid_published_file() {
     let directory = Directory::new();
     let [path, temp, _] = directory.save_paths();
@@ -549,7 +526,6 @@ fn orphan_temporary_is_retained_when_live_file_is_missing_or_invalid() {
 }
 
 #[test]
-/// Verifies invalid live content prevents recovery from overwriting retained originals.
 fn recovery_does_not_overwrite_an_invalid_live_file_or_discard_its_original() {
     let directory = Directory::new();
     let [path, temp, _] = directory.save_paths();
@@ -591,8 +567,8 @@ fn saving_auto_react_preserves_a_manual_roll_with_the_same_choice_id() {
     let mut rule = job();
     rule.slot = PresetSlot::AutoReact;
     rule.allow_new = true;
-    rule.sequence = Catalog::parse(
-        "[yoshi.auto_react.grab]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=jab:4\n",
+    rule.sequence = Catalog::parse_toml(
+        "[yoshi.auto_react.grab]\nstart_delay=0\nreaction='auto_roll:30:12'\nactions='jab:4'\n",
     ).unwrap().entries()[0].sequence;
     write_paths(&rule, &path, &temp, &backup).unwrap();
     let saved = Catalog::parse_toml(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -605,7 +581,6 @@ fn saving_auto_react_preserves_a_manual_roll_with_the_same_choice_id() {
 }
 
 #[test]
-/// Verifies a recipe save produces a valid catalog and verified backup.
 fn save_writes_valid_recipe_and_verified_backup_preserving_other_sections() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -623,7 +598,6 @@ fn save_writes_valid_recipe_and_verified_backup_preserving_other_sections() {
     assert!(!temp.exists());
 }
 #[test]
-/// Verifies adding a first non-default Y recipe remains valid after reload.
 fn saving_first_nondefault_y_recipe_remains_valid_on_restart() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -668,18 +642,25 @@ fn invalid_file_is_preserved_and_orphan_temp_allows_a_verified_save() {
     assert_eq!(fs::read_to_string(&backup).unwrap(), SOURCE);
 }
 #[test]
-/// Verifies backup creation failure leaves the live file and cleans owned temporary data.
-fn backup_failure_keeps_live_file_and_cleans_own_temp() {
-    let directory = Directory::new();
-    let [path, temp, _] = directory.save_paths();
-    let backup = directory.0.join("missing/backup");
-    fs::write(&path, SOURCE).unwrap();
-    assert!(write_paths(&job(), &path, &temp, &backup).is_err());
-    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
-    assert!(!temp.exists());
+fn backup_failure_preserves_live_file_and_removes_temp_for_recipe_and_tuning() {
+    for tuning_only in [false, true] {
+        let directory = Directory::new();
+        let [path, temp, _] = directory.save_paths();
+        let backup = directory.0.join("missing/backup");
+        fs::write(&path, SOURCE).unwrap();
+        let j = job();
+        let result = if tuning_only {
+            write_tuning_paths(j.kind, Default::default(), &path, &temp, &backup)
+        } else {
+            write_recipe_paths(&j, &path, &temp, &backup)
+        };
+        assert!(result.is_err(), "tuning={tuning_only}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
+        assert!(!temp.exists());
+    }
 }
+
 #[test]
-/// Verifies tuning updates use the verified-save path without dropping recipes.
 fn fighter_settings_share_verified_save_and_preserve_all_recipes() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -748,8 +729,6 @@ fn unchanged_settings_save_reloads_disk_catalog_instead_of_stale_runtime_data() 
     tuning.set("auto_spacing_poke", "2").unwrap();
     let source = persist::update_tuning(SOURCE, 5, tuning).unwrap();
     fs::write(&path, &source).unwrap();
-    // Apply any legacy mode migration before exercising an unchanged save.
-    write_tuning_paths(5, tuning, &path, &temp, &backup).unwrap();
     fs::write(&backup, "previous backup").unwrap();
     let other = Catalog::parse_toml(&SOURCE.replace("yoshi", "kirby")).unwrap();
     let mut saved = kirby_assist_core::sequence_config::SequenceLibrary::from_catalog(other.clone());
@@ -777,7 +756,6 @@ fn reload_rejects_changed_or_missing_canonical_file_without_publishing() {
         .contains("Save reload failed"));
 }
 #[test]
-/// Verifies identical serialized output skips replacement for each save type.
 fn commit_skips_identical_content_for_every_save_kind_and_keeps_the_backup() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -811,19 +789,6 @@ fn unchanged_save_rejects_concurrent_edits_without_touching_files() {
 }
 
 #[test]
-/// Verifies failed tuning backup creation preserves the active file.
-fn settings_backup_failure_preserves_active_file() {
-    let directory = Directory::new();
-    let [path, temp, _] = directory.save_paths();
-    let backup = directory.0.join("missing/backup");
-    fs::write(&path, SOURCE).unwrap();
-    assert!(write_tuning_paths(5, Default::default(), &path, &temp, &backup).is_err());
-    assert_eq!(fs::read_to_string(&path).unwrap(), SOURCE);
-    assert!(!temp.exists());
-}
-
-#[test]
-/// Verifies an unchanged recipe does not replace the file or backup.
 fn unchanged_recipe_save_does_not_replace_file_or_backup() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -845,15 +810,14 @@ fn unchanged_recipe_save_does_not_replace_file_or_backup() {
 }
 
 #[test]
-/// Verifies long holds and until-takeover actions persist without expansion.
 fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
     for input in ["press:b:160", "press:b:255", "hold_until_manual:b:0:0"] {
         let directory = Directory::new();
         let [path, temp, backup] = directory.save_paths();
         fs::write(&path, SOURCE).unwrap();
         let mut j = job();
-        j.sequence = Catalog::parse(&format!(
-            "[yoshi.roll.grab]\nstart_delay=0\nactions={input}\n"
+        j.sequence = Catalog::parse_toml(&format!(
+            "[yoshi.roll.grab]\nstart_delay=0\nactions='{input}'\n"
         ))
         .unwrap()
         .entries()[0]
@@ -870,7 +834,6 @@ fn long_button_holds_and_until_takeover_save_without_expanding_actions() {
 }
 
 #[test]
-/// Verifies a worker exit without publication synthesizes failure and releases the gate.
 fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     let _guard = WORKER_TEST.lock().unwrap();
     let mut settings = kirby_assist_core::fighters::fighter_tuning::Tuning::default();
@@ -904,7 +867,6 @@ fn exited_worker_without_a_result_releases_save_gate_and_reports_failure() {
     }
 }
 #[test]
-/// Verifies malformed snapshots are rejected before worker creation.
 fn malformed_save_snapshot_is_rejected_before_starting_a_worker() {
     let _guard = WORKER_TEST.lock().unwrap();
     let mut j = job();
@@ -918,7 +880,6 @@ fn malformed_save_snapshot_is_rejected_before_starting_a_worker() {
     assert!(!busy());
 }
 #[test]
-/// Verifies boundary values and invalid axes preserve the existing catalog.
 fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -926,7 +887,7 @@ fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
     for i in 0..24 {
         let mut j = job();
         let x = if i % 2 == 0 { -1. } else { 1. };
-        j.sequence=Catalog::parse(&format!("[yoshi.roll.grab]\nstart_delay=0\nactions=facing_input:b:{x}:1:255,wait:255,down_smash:160\n")).unwrap().entries()[0].sequence;
+        j.sequence = Catalog::parse_toml(&format!("[yoshi.roll.grab]\nstart_delay=0\nactions='facing_input:b:{x}:1:255,wait:255,down_smash:160'\n")).unwrap().entries()[0].sequence;
         let before = fs::read(&path).unwrap();
         write_paths(&j, &path, &temp, &backup).unwrap();
         assert_eq!(
@@ -957,7 +918,6 @@ fn repeated_boundary_value_saves_and_invalid_axes_preserve_the_file() {
 }
 
 #[test]
-/// Verifies a default recipe save captures the latest actions, timing, name, and loop.
 fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
     let directory = Directory::new();
     let [path, temp, backup] = directory.save_paths();
@@ -969,7 +929,7 @@ fn button_default_save_keeps_latest_edited_actions_timing_name_and_loop() {
     j.name = Some("Edited button default".into());
     j.allow_new = true;
     j.make_default = true;
-    j.sequence=Catalog::parse("[yoshi.y.new]\nstart_delay=5\nwhile_held=true\nground_only=true\nactions=facing_input:b:1:1:160,wait:7,drift:opponent:1:40\n").unwrap().entries()[0].sequence;
+    j.sequence = Catalog::parse_toml("[yoshi.y.new]\nstart_delay=5\nwhile_held=true\nground_only=true\nactions='facing_input:b:1:1:160,wait:7,drift:opponent:1:40'\n").unwrap().entries()[0].sequence;
     let saved = write_paths(&j, &path, &temp, &backup).unwrap();
     let selected = saved
         .entries()

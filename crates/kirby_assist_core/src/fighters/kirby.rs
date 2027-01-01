@@ -56,20 +56,16 @@ impl Runtime {
     }
 
     pub fn sample(&mut self, input: FollowupSample) {
-        if !is_kirby(input.kind) {
-            *self = Self::new();
-            return;
-        }
         self.fair_output = fair(
             &mut self.fair_followup,
-            input.combo_enabled && input.fair_enabled,
+            input.combo_enabled && input.fair_enabled && supports_fair_followup(input.kind),
             input.allow_fair,
             input.fair,
             input.velocity_y,
         );
         self.trip_output = trip(
             &mut self.trip_followup,
-            input.combo_enabled && input.trip_enabled,
+            input.combo_enabled && input.trip_enabled && supports_trip_followup(input.kind),
             input.allow_trip,
             input.trip,
         );
@@ -156,8 +152,6 @@ impl Runtime {
     }
 }
 
-pub use self::supports_fair_followup as is_kirby;
-
 /// Only configured, unsuspended Kirby sessions can watch for a trip.
 pub fn trip_enabled(suspended: bool, enabled: bool, kind: i32) -> bool {
     !suspended && enabled && supports_trip_followup(kind)
@@ -227,7 +221,7 @@ pub fn fair_context(
     hit_window: bool,
     hit: impl FnOnce() -> bool,
 ) -> FairContext {
-    let kirby = is_kirby(observation.kind);
+    let kirby = supports_fair_followup(observation.kind);
     FairContext {
         object: observation.object,
         kirby,
@@ -246,14 +240,14 @@ pub fn fair_context(
 /// or its landing status when assistance is not suspended.
 pub fn fair_hit_window(
     suspended: bool,
-    is_kirby: bool,
+    kind: i32,
     enabled: bool,
     status: i32,
     motion: u64,
 ) -> bool {
     !suspended
-        && is_kirby
         && enabled
+        && supports_fair_followup(kind)
         && (status == status::ATTACK_AIR && motion == MOTION_ATTACK_AIR_F
             || status == status::LANDING_ATTACK_AIR && motion == motion_hash("landing_air_f"))
 }
@@ -773,10 +767,7 @@ mod trip_followup {
                 }
                 if self.output.requested & MAPPER_A == 0 {
                     self.attempts += 1;
-                    return press_a(crate::assistance::move_input::smash_stick(
-                        crate::assistance::move_input::Smash::Forward,
-                        self.facing,
-                    ));
+                    return press_a([self.facing.signum(), 0.0]);
                 }
             }
             hold([0.0, 0.0])

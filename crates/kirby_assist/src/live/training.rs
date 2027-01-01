@@ -12,6 +12,18 @@ static CANCEL_PENDING: AtomicBool = AtomicBool::new(false);
 static PAUSE_OPEN: AtomicBool = AtomicBool::new(false);
 static PLUS_HELD: AtomicBool = AtomicBool::new(false);
 
+/// A menu navigation chord must not also open the monitor or start a recording.
+/// Plus and an existing Training handoff always keep ownership.
+pub(super) fn menu_owns_navigation(buttons: u32) -> bool {
+    use kirby_assist_core::shared::native_input::MAPPER_L;
+    buttons & (MAPPER_L | MAPPER_PLUS) == MAPPER_L
+        && !TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed)
+        && !TRAINING_PASSTHROUGH.load(Ordering::Relaxed)
+        && STATE.try_lock().is_ok_and(|state| {
+            state.presentation.settings_menu.as_ref().is_some_and(|menu| menu.visible())
+        })
+}
+
 /// Lets a recognized Training shortcut receive physical input unchanged.
 ///
 /// The first handoff cancels pending assist input. Ordinary save/load shortcuts
@@ -26,7 +38,9 @@ pub(super) fn enter_passthrough(physical: ButtonTrace, index: i32, layout: Contr
     let modal = TRAINING_MODAL_HANDOFF.load(Ordering::Relaxed);
     let plus = physical.held & MAPPER_PLUS != 0;
     let was_held = PLUS_HELD.swap(plus, Ordering::Relaxed);
-    if !training_test::passthrough(physical.held, physical.pressed, modal) {
+    if !training_test::passthrough(physical.held, physical.pressed, modal)
+        || menu_owns_navigation(physical.held)
+    {
         return false;
     }
     settings_menu::observe_menu_controller(Instant::now());

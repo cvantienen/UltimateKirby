@@ -80,27 +80,27 @@ fn unified_l_modifier_restores_gameplay_dpad_and_preserves_spacing_swap() {
     m.input_with_editing(DPAD_UP, &presets, false);
     assert!(m.l_spacing_selected());
     m.input_with_editing(MAPPER_L, &presets, false);
-    assert!(m.auto_spacing_held());
+    assert!(!m.auto_spacing_held());
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, false);
     assert!(
-        m.auto_spacing_held(),
-        "navigation preserves L's spacing mode"
+        !m.auto_spacing_held(),
+        "navigation suspends spacing"
     );
     m.input_with_editing(MAPPER_L, &presets, false);
-    assert!(m.auto_spacing_held());
+    assert!(!m.auto_spacing_held());
     m.input_with_editing(0, &presets, false);
     assert!(!m.auto_spacing_held());
     m.input_with_editing(DPAD_UP, &presets, false);
     assert!(!m.l_spacing_selected());
     m.input_with_editing(MAPPER_L, &presets, false);
     m.input_with_editing(MAPPER_L, &presets, false);
-    assert!(m.ledge_held(MAPPER_L));
+    assert!(!m.ledge_held(MAPPER_L));
     m.input_with_editing(0, &presets, false);
     assert!(!m.ledge_held(0));
 }
 
 #[test]
-fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
+fn browsing_every_category_pauses_l_helpers_and_preserves_other_gameplay() {
     let presets = MenuPresets::default();
     for spacing in [false, true] {
         let mut m = MenuSelection::new(&presets);
@@ -122,25 +122,15 @@ fn browsing_every_category_preserves_held_helpers_and_unmodified_gameplay() {
                 m.training_category
             );
             assert_ne!(consumed & DPAD_RIGHT, 0);
-            assert_eq!(
-                m.auto_spacing_held(),
-                spacing,
-                "category {}",
-                m.training_category
-            );
-            assert_eq!(
-                m.ledge_held(MAPPER_L),
-                !spacing,
-                "category {}",
-                m.training_category
-            );
+            assert!(!m.auto_spacing_held() && !m.ledge_held(MAPPER_L));
+            assert_eq!(m.l_spacing_selected(), spacing);
             m.input_with_editing(MAPPER_L, &presets, true);
             let consumed =
                 m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
             assert_ne!(consumed & DPAD_DOWN, 0);
             assert!(!m.cancel_pending, "cursor movement cancelled helpers");
-            assert_eq!(m.auto_spacing_held(), spacing);
-            assert_eq!(m.ledge_held(MAPPER_L), !spacing);
+            assert!(!m.auto_spacing_held());
+            assert!(!m.ledge_held(MAPPER_L));
             m.input_with_editing(0, &presets, true);
             let row = m.row;
             let consumed = m.input_with_editing(MAPPER_A | MAPPER_B, &presets, true);
@@ -195,7 +185,7 @@ fn unified_editor_commands_require_l_and_dpad_gameplay_returns_on_release() {
 }
 
 #[test]
-fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
+fn opening_and_browsing_recipe_tools_pauses_held_ledge_and_spacing() {
     let presets = MenuPresets::default();
     for spacing in [false, true] {
         let mut m = MenuSelection::new(&presets);
@@ -208,13 +198,13 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.input_with_editing(MAPPER_L, &presets, true);
         assert!(m.recipe_editing);
         assert!(!m.cancel_pending);
-        assert_eq!(m.auto_spacing_held(), spacing);
-        assert_eq!(m.ledge_held(MAPPER_L), !spacing);
+        assert!(!m.auto_spacing_held());
+        assert!(!m.ledge_held(MAPPER_L));
         m.input_with_editing(MAPPER_L, &presets, true);
         m.input_with_editing(MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN, &presets, true);
         assert!(!m.cancel_pending);
-        assert_eq!(m.auto_spacing_held(), spacing);
-        assert_eq!(m.ledge_held(MAPPER_L), !spacing);
+        assert!(!m.auto_spacing_held());
+        assert!(!m.ledge_held(MAPPER_L));
         m.show();
         m.recipe_editing = false;
         assert!(!m.cancel_pending);
@@ -223,23 +213,19 @@ fn opening_and_browsing_recipe_tools_does_not_cancel_held_ledge_or_spacing() {
         m.input_with_editing(MAPPER_L, &presets, true);
         assert!(m.menu_action_cursor.is_some());
         assert!(!m.cancel_pending);
-        assert_eq!(m.auto_spacing_held(), spacing);
-        assert_eq!(m.ledge_held(MAPPER_L), !spacing);
+        assert!(!m.auto_spacing_held());
+        assert!(!m.ledge_held(MAPPER_L));
     }
 }
 
 #[test]
 fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     use crate::fighters::fighter_profiles::FighterProfiles;
-    use crate::sequence_config::{Catalog, Sequence, persist};
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&Catalog::parse("").unwrap())
-        .unwrap();
-    let presets = profiles
-        .profile(crate::fighters::fighter_kinds::KIRBY)
-        .unwrap()
-        .menu_options;
+    use crate::sequence_config::{toml_format::persist, Catalog, Sequence};
+    use crate::settings_menu::tests::FIXTURE_KIND;
+
+    let mut profiles = FighterProfiles::with_catalog(&Catalog::default());
+    let presets = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut selection = MenuSelection::new(&presets);
     for slot in PresetSlot::BUTTONS {
         let base = presets.list(slot).options.len();
@@ -263,7 +249,7 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
     }
     let saved = persist::update(
         "",
-        crate::fighters::fighter_kinds::KIRBY,
+        FIXTURE_KIND,
         PresetSlot::Y,
         "saved_spacing",
         Sequence {
@@ -273,15 +259,15 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
         true,
     )
     .unwrap();
-    let saved = persist::set_default(&saved, crate::fighters::fighter_kinds::KIRBY, PresetSlot::Y, "saved_spacing").unwrap();
-    let catalog = Catalog::parse(&saved).unwrap();
+    let saved = persist::set_default(&saved, FIXTURE_KIND, PresetSlot::Y, "saved_spacing").unwrap();
+    let catalog = Catalog::parse_toml(&saved).unwrap();
     profiles.add_sequence_choices(&catalog).unwrap();
     let startup = profiles
-        .profile(crate::fighters::fighter_kinds::KIRBY)
+        .profile(FIXTURE_KIND)
         .unwrap()
         .menu_options;
     let mut startup_selection = MenuSelection::new(&startup);
-    selection.load_saved_recipes(&presets, &catalog, crate::fighters::fighter_kinds::KIRBY);
+    selection.load_saved_recipes(&presets, &catalog, FIXTURE_KIND);
     for (menu, p) in [
         (&mut startup_selection, &startup),
         (&mut selection, &presets),
@@ -296,83 +282,11 @@ fn auto_spacing_choice_cycles_and_saved_default_reloads_by_identity() {
         menu.input(0, p);
         menu.input(MAPPER_Y, p);
         assert!(menu.l_spacing_selected());
+        assert!(!menu.auto_spacing_held());
         menu.input(MAPPER_L, p);
         assert!(menu.auto_spacing_held());
-    }
-}
-
-#[test]
-fn fresh_defensive_defaults_preserve_saved_legacy_bindings() {
-    use crate::fighters::fighter_profiles::FighterProfiles;
-    use crate::sequence_config::{Catalog, Sequence, persist};
-    let mut profiles = FighterProfiles::default();
-    profiles
-        .add_sequence_choices(&Catalog::parse("").unwrap())
-        .unwrap();
-    for kind in [
-        crate::fighters::fighter_kinds::KIRBY,
-        crate::fighters::fighter_kinds::LUCINA,
-    ] {
-        let presets = profiles.profile(kind).unwrap().menu_options;
-        let selection = MenuSelection::new(&presets);
-        for (slot, expected) in [
-            (PresetSlot::L3, Builtin::Normal),
-            (PresetSlot::DpadUp, Builtin::Normal),
-            (PresetSlot::R3, Builtin::LModeSwap),
-            (PresetSlot::DpadDown, Builtin::Normal),
-        ] {
-            assert_eq!(
-                selection
-                    .choice(&presets, slot, selection.choices[slot as usize])
-                    .unwrap()
-                    .id,
-                expected.choice_id()
-            );
-        }
-        let mut fresh = MenuSelection::new(&presets);
-        fresh.load_saved_recipes(&presets, &Catalog::parse("").unwrap(), kind);
-        let expected = Builtin::Normal;
-        assert_eq!(
-            fresh
-                .choice(
-                    &presets,
-                    PresetSlot::Y,
-                    fresh.choices[PresetSlot::Y as usize]
-                )
-                .unwrap()
-                .id,
-            expected.choice_id()
-        );
-        fresh.menu_hidden = true;
-        fresh.capture_binding_input(PresetSlot::Y.button(), &presets);
-        assert_eq!(fresh.builtin_consumed & PresetSlot::Y.button(), 0);
-        let saved = persist::update(
-            "",
-            kind,
-            PresetSlot::L3,
-            "saved_turbo",
-            Sequence {
-                builtin: Some(Builtin::TurboTeabag),
-                ..Default::default()
-            },
-            true,
-        )
-        .unwrap();
-        let saved = persist::set_default(&saved, kind, PresetSlot::L3, "saved_turbo").unwrap();
-        let catalog = Catalog::parse(&saved).unwrap();
-        let mut selection = selection;
-        selection.load_saved_recipes(&presets, &catalog, kind);
-        assert_eq!(
-            selection
-                .choice(
-                    &presets,
-                    PresetSlot::L3,
-                    selection.choices[PresetSlot::L3 as usize]
-                )
-                .unwrap()
-                .id,
-            "saved_turbo"
-        );
+        menu.input(0, p);
+        assert!(!menu.auto_spacing_held());
     }
 }
 
@@ -528,7 +442,7 @@ fn l_modes_reserve_custom_buttons_and_menu_states() {
             );
             assert_eq!(
                 menu.auto_spacing_held(),
-                spacing,
+                hidden && spacing,
                 "layout={layout:?}, hidden={hidden}, spacing={spacing}, cancel={}",
                 menu.cancel_pending
             );
@@ -545,7 +459,7 @@ fn l_modes_reserve_custom_buttons_and_menu_states() {
 fn auto_spacing_respects_menu_cancel_and_quarantine() {
     let (mut selection, presets) = spacing_selection();
     selection.menu_hidden = false;
-    assert!(selection.auto_spacing_held());
+    assert!(!selection.auto_spacing_held());
     selection.menu_hidden = true;
     selection.recipe_editing = true;
     assert!(selection.auto_spacing_held());

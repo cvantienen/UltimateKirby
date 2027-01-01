@@ -66,22 +66,27 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
     let ledge = state.combat.ledge.policy();
     let spacing = state.combat.spacing.output();
 
-    let manual_action = samples.posture.manual_tilt
+    // Physical input pauses movement, never a ready reaction. A lingering
+    // shield may hand back control once the incoming threat has passed.
+    let manual_action = state.combat.manual_jump_fence.pending() || samples.posture.manual_tilt
         || state.delivery.action_owner.physical_inputs().movement_override(gate.policy_buttons);
+    let guarding = state.survival.guard.guarding()
+        && (!manual_action || state.delivery.action_owner.rules().guard_threat);
     let turbo_active = samples.turbo_stick.is_some() && !manual_action;
-    let spacing_active = state.held_modes().spacing_active;
-    let counter = state.held_modes().counter_watch;
+    let modes = state.held_modes();
+    let spacing_active = modes.spacing_active;
+    let counter = modes.counter_watch;
     state.delivery.action_owner.set_counter_watch(counter);
     let [ledge_intent, spacing_intent] = state.delivery.action_owner.movement_intents(MovementProposals {
         eligible: gate.fresh && gate.manual_scope,
         ledge_active: state.combat.ledge_active,
-        ledge_pending: ledge.is_some_and(LedgeTrap::committed_input_pending),
+        ledge_pending: ledge.is_some_and(LedgeTrap::file_timeline_active),
         ledge_observing: ledge.map(LedgeTrap::needs_response_observation),
         ledge: state.combat.ledge.output(),
         spacing_held: spacing_active,
         spacing_committed: spacing.controller.owned & MAPPER_A != 0,
         spacing_requested: kirby_assist_core::assistance::controller::action_owner::ActionOwnership::spacing_requested(manual_action, spacing),
-        auto_guarding: state.survival.guard.guarding(),
+        auto_guarding: guarding,
         out_of_shield_owns_buttons: state.survival.oos.output().owned != 0,
         turbo_active,
     });
@@ -92,43 +97,32 @@ fn mapper_action_intents(state: &mut State, gate: &PollGate, samples: &ToolSampl
             present: state.survival.oos.policy().reserves_input(state.survival.oos.output()),
             committed: !state.survival.oos.passive_guard(),
         },
-        passive_intent(
+        Intent::passive(
             Owner::Safety,
             state.survival.tech_output.press
                 || state.survival.tech_output.owns_guard
                 || gate.mash_stick.is_some()
                 || samples.damage.damage_stick.is_some(),
         ),
-        committed_intent(Owner::Trip, state.combat.kirby.trip_output.owned != 0),
-        committed_intent(Owner::Fair, state.combat.kirby.fair_output.owned != 0),
-        committed_intent(Owner::Trump, state.combat.trump.output().owned != 0),
-        passive_intent(Owner::Counter, counter && !manual_action && state.survival.counter_press
+        Intent::input_sequence(Owner::Trip, state.combat.kirby.trip_output.owned),
+        Intent::input_sequence(Owner::Fair, state.combat.kirby.fair_output.owned),
+        Intent::input_sequence(Owner::Trump, state.combat.trump.output().owned),
+        Intent::passive(Owner::Counter, counter && state.survival.counter_press
             && !state.survival.counter_delivered),
         spacing_intent,
         ledge_intent,
-        committed_intent(Owner::AutoReact, state.combat.reactions.reserves_input()),
-        committed_intent(Owner::GrabDodge, dodge == Some(Owner::GrabDodge)),
-        committed_intent(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
-        passive_intent(
-            Owner::Defense,
-            state.survival.guard.guarding(),
-        ),
-        passive_intent(Owner::Turbo, turbo_active || (!manual_action && samples.pivot_stick.is_some())),
-        passive_intent(
+        Intent::committed(Owner::AutoReact, state.combat.reactions.reserves_input()),
+        Intent::committed(Owner::GrabDodge, dodge == Some(Owner::GrabDodge)),
+        Intent::committed(Owner::OptionRead, dodge == Some(Owner::OptionRead)),
+        Intent::passive(Owner::Defense, guarding),
+        Intent::passive(Owner::Turbo, turbo_active || (!manual_action && samples.pivot_stick.is_some())),
+        Intent::passive(
             Owner::Posture,
             samples.posture.output.stick.is_some() || samples.posture.output.owned != 0,
         ),
     ]
 }
 
-/// An intent whose owner keeps its reservation until its own script finishes.
-pub(super) fn committed_intent(owner: Owner, present: bool) -> Intent {
-    Intent { owner, present, committed: true }
-}
-/// A non-reserving intent; native safety still preempts committed owners.
-pub(super) fn passive_intent(owner: Owner, present: bool) -> Intent {
-    Intent { owner, present, committed: false }
-}
 /// A single snapshot of the selected policy, before competing scripts are cancelled.
 #[derive(Default)]
 struct OwnerProposal {
@@ -149,7 +143,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
         Some(Owner::Spacing) => {
             let spacing = state.combat.spacing.output();
             metadata.right_stick = (spacing.controller.owned & MAPPER_A != 0).then_some(spacing.right_stick);
-            metadata.walking = !spacing.dashing && spacing.controller.stick.is_some_and(|s| s[0] != 0.);
+            metadata.walking = !spacing.attack && spacing.controller.stick.is_some_and(|s| s[0] != 0.);
             receipts.spacing = true;
             spacing.controller
         }
@@ -213,7 +207,7 @@ fn owner_proposal(state: &State, winner: Option<Owner>, posture: ControllerOutpu
             }
             state.survival.spot_dodge.output()
         }
-        None | Some(Owner::Safety | Owner::Turbo | Owner::Reflect) => ControllerOutput::default(),
+        None | Some(Owner::Safety | Owner::Turbo) => ControllerOutput::default(),
     };
     proposal
 }
@@ -297,7 +291,7 @@ fn release_before_press(state: &mut State, winner: Option<Owner>, requested: u32
     let needs_release = overlay.needs_release(winner, requested);
     let requested_press_buttons = requested & (MAPPER_A | MAPPER_B | SEQUENCE_GRAB_BUTTONS | SEQUENCE_JUMP_BUTTONS);
     // Advance the owner's deferral state even when the overlay already needs a release.
-    let deferred = overlay.previously_held(requested_press_buttons)
+    let deferred = overlay.held_before(winner, requested_press_buttons)
         && match winner {
             Some(Owner::AutoReact) => state.combat.reactions.defer_initial_press(),
             Some(Owner::OutOfShield) => state.survival.oos.defer_initial_press(),
@@ -326,12 +320,27 @@ pub(super) fn arbitrate_owner(
         .fold(0u16, |mask, intent| mask | (1 << intent.owner as u8));
     // Auto Grab checks shield at acquisition. Authored grabs share only
     // the delivery and pending-Catch protections here.
-    let mut grab_blocked = state.combat.grab_handoff.restrict(&mut intents);
-    if !eligible { grab_blocked = 0; }
-    let (mut winner, mut eligible_mask) =
+    // Reject a forbidden throw-producing step before ranking. A safe guard
+    // can still win this report instead of losing to a discarded packet.
+    let mut grab_blocked = 0;
+    if eligible && state.combat.grab_handoff.pending() {
+        grab_blocked = state.combat.grab_handoff.restrict(&mut intents);
+        for intent in intents.iter_mut().filter(|i| i.present && i.owner != Owner::Safety) {
+            let owner = Some(intent.owner);
+            let proposal = owner_proposal(state, owner, samples.posture.output);
+            let output = proposal.grounded_output(handoff_situation);
+            let right = selected_owner_right_stick(proposal.metadata, output, handoff_situation);
+            if !state.combat.grab_handoff.permits(owner, output, right) {
+                grab_blocked |= 1 << intent.owner as u8;
+                intent.present = false;
+                state.cancel_rejected_sequence(intent.owner);
+            }
+        }
+    }
+    let (winner, eligible_mask) =
         state.delivery.action_owner.select_with_mask(eligible, &intents);
     use kirby_assist_core::shared::reliability::Rejection;
-    let mut rejection = if winner.is_some() || proposed_mask == 0 {
+    let rejection = if winner.is_some() || proposed_mask == 0 {
         None
     } else if native_grab {
         Some(Rejection::Interrupted)
@@ -342,22 +351,11 @@ pub(super) fn arbitrate_owner(
     };
     let mut proposal = owner_proposal(state, winner, samples.posture.output);
     let mut selected = proposal.grounded_output(handoff_situation);
-    let selected_right = selected_owner_right_stick(proposal.metadata, selected, handoff_situation);
-    if !state.combat.grab_handoff.permits(winner, selected, selected_right) {
-        // Stop the old script, not just this packet; otherwise its
-        // delayed B/Up step could resume after receipt expiry.
-        if let Some(owner) = winner {
-            rejection = Some(Rejection::GrabWait);
-            grab_blocked |= 1 << owner as u8;
-            eligible_mask &= !(1 << owner as u8);
-            state.cancel_rejected_sequence(owner);
-        }
-        winner = None;
-        selected = ControllerOutput::default();
-        proposal = OwnerProposal::default();
-    }
     // Discard the undelivered proposal so even one-frame actions start in full.
     if release_before_press(state, winner, selected.requested) {
+        if let Some(owner) = winner {
+            state.delivery.trace.note_wait(owner, "releasing held button");
+        }
         selected = selected.release_press();
         proposal.metadata = Default::default();
         proposal.receipts = Default::default();
@@ -464,16 +462,72 @@ mod tests {
         let grab = Target {
             id: 2, status: status::CATCH, motion: 2, frame: 2., rate: 1.,
             position: [10., 0.], velocity: [0.; 2], facing: -1., first: 6, last: 7,
-            reach: 12., forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(4.),
+            forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(4.),
         };
         state.survival.spot_dodge.evaluate(|policy| policy.sample(true, own, [Some(grab)]));
         assert_eq!(dodge_owner(&state, Some(context)), Some(Owner::GrabDodge));
+        let manual = PollGate { policy_buttons: MAPPER_A | MAPPER_R |
+            kirby_assist_core::shared::native_input::MAPPER_X, ..gate() };
+        let dodge = arbitrate_owner(&mut state, &manual, &samples());
+        assert_eq!(dodge.winner, Some(Owner::GrabDodge));
+        assert_eq!(dodge.selected.requested, MAPPER_ZR);
+        assert!(dodge.neutralize_right_stick);
         assert_eq!(dodge_owner(&state, None), None);
         context.stopped = true;
         assert_eq!(dodge_owner(&state, Some(context)), None);
         context.stopped = false;
         context.situation = situation::AIR;
         assert_eq!(dodge_owner(&state, Some(context)), None);
+    }
+
+    #[test]
+    fn manual_grab_during_confirmed_dodge_cannot_cancel_the_followup() {
+        use kirby_assist_core::assistance::spot_dodge::{Context, Target, GrabForecast};
+        let mut state = State::new();
+        let own = Context { object: 7, status: status::WAIT, situation: situation::GROUND,
+            motion: 1, frame: 1., rate: 1., stopped: false, can_spot_dodge: true,
+            position: [0.; 2], velocity: [0.; 2] };
+        let grab = Target { id: 2, status: status::CATCH, motion: 2, frame: 3., rate: 1.,
+            position: [8., 0.], velocity: [0.; 2], facing: -1., first: 6, last: 7,
+            forecast: GrabForecast::Contact(3.) };
+        state.survival.spot_dodge.evaluate(|spot| {
+            spot.sample(true, own, [Some(grab)]);
+            spot.mapped_dodge(1, grab.id);
+            spot.sample(true, Context { status: status::ESCAPE, ..own }, [None])
+        });
+        assert!(state.survival.spot_dodge.policy().unwrap().punish_pending());
+        let mut controls = samples();
+        controls.manual_context.as_mut().unwrap().status = status::ESCAPE;
+        let physical = PollGate { policy_buttons: MAPPER_R, ..gate() };
+        let result = arbitrate_owner(&mut state, &physical, &controls);
+        assert_eq!(result.winner, Some(Owner::OptionRead));
+        assert_ne!(result.selected.owned & MAPPER_R, 0);
+        assert_eq!(result.selected.requested & MAPPER_R, 0);
+        state.cancel_non_owner(result.winner);
+        assert!(state.survival.spot_dodge.policy().unwrap().punish_pending());
+    }
+
+    #[test]
+    fn immediate_guard_takes_the_whole_report_but_an_idle_tail_yields() {
+        use kirby_assist_core::shared::native_input::{MAPPER_X, MAPPER_ZL, fully_owned};
+        for button in [MAPPER_X, MAPPER_ZL, MAPPER_A, MAPPER_B, MAPPER_R] {
+            let mut state = State::new();
+            state.survival.guard.evaluate(|_| ControllerOutput {
+                requested: MAPPER_ZR, owned: MAPPER_ZR, ..ControllerOutput::NONE
+            });
+            state.delivery.action_owner.set_guard_threat(true);
+            let gate = PollGate { policy_buttons: button, ..gate() };
+            let result = arbitrate_owner(&mut state, &gate, &samples());
+            assert_eq!(result.winner, Some(Owner::Defense));
+            assert!(fully_owned(result.selected.owned));
+            assert_eq!(result.selected.requested, MAPPER_ZR);
+            assert_eq!(result.selected.stick, Some([0.; 2]));
+            assert!(result.neutralize_right_stick);
+            state.delivery.action_owner.set_guard_threat(false);
+            let result = arbitrate_owner(&mut state, &gate, &samples());
+            assert_eq!(result.winner, None);
+            assert_eq!(result.selected.owned, 0);
+        }
     }
 
     #[test]
@@ -620,6 +674,28 @@ mod tests {
     }
 
     #[test]
+    fn pending_catch_filters_unsafe_followup_before_ranking_safe_guard() {
+        let mut state = State::new();
+        state.combat.kirby.trip_output =
+            ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
+        state.delivery.action_owner.select(true, &[Intent::committed(Owner::Trip, true)]);
+        state.delivery.action_owner.acknowledge_action(Owner::Trip);
+        state.combat.grab_handoff.mapped(1, Some(Owner::Trip), true, true, true);
+        state.delivery.action_owner.set_grab_wait(true);
+        state.survival.guard.evaluate(|_| ControllerOutput {
+            requested: MAPPER_ZR, owned: MAPPER_ZR, stick: Some([0.; 2]), ..Default::default()
+        });
+        let result = arbitrate_owner(&mut state, &gate(), &samples());
+        assert_eq!(result.winner, Some(Owner::Defense));
+        assert_eq!(result.selected.requested, MAPPER_ZR);
+        assert_eq!(result.blocked, 1 << Owner::Trip as u8);
+        assert_eq!(result.grab_blocked, result.blocked);
+        assert_eq!(result.rejection, None);
+        assert!(state.combat.grab_handoff.pending());
+        assert_eq!(state.combat.kirby.trip_output, ControllerOutput::NONE);
+    }
+
+    #[test]
     fn neutral_shield_receipt_keeps_owner_target_and_exclusive_release() {
         use kirby_assist_core::assistance::out_of_shield::Context;
         use kirby_assist_core::shared::observations::gameplay::{GameplayContext, ObservedOpponent};
@@ -627,7 +703,7 @@ mod tests {
         let context = Context {
             object: 7, kind: 6, status: status::GUARD, motion: 1, frame: 4., rate: 1.,
             stopped: false, grounded: true, position: [0.; 2], facing: 1., shield_ready: true,
-            can_grab: true, can_jump: false, can_up_special: false, threatened: false,
+            can_grab: true, can_jump: false, can_up_smash: false, can_up_special: false, threatened: false,
         };
         let own = GameplayContext { gameplay: true, held: true, status: status::GUARD,
             situation: situation::GROUND, motion_kind: 1, motion_frame: 4., motion_rate: 1.,
@@ -655,7 +731,8 @@ mod tests {
         state.survival.oos.evaluate(|shield| {
             shield.sample_standing_grab_timed(true, context, own, targets, None, 20., Some(6.))
         });
-        let first = arbitrate_owner(&mut state, &gate(), &samples());
+        let manual = PollGate { policy_buttons: MAPPER_A | kirby_assist_core::shared::native_input::MAPPER_X, ..gate() };
+        let first = arbitrate_owner(&mut state, &manual, &samples());
         assert_eq!(first.winner, Some(Owner::OutOfShield));
         assert_ne!(first.selected.requested & MAPPER_R, 0);
         assert_eq!(first.target, Some(8));
@@ -686,6 +763,7 @@ mod tests {
             assert_eq!(poll.winner, Some(Owner::Safety));
             assert_eq!(poll.selected.requested, MAPPER_ZR);
             assert_eq!(poll.neutralize_right_stick, takeover);
+            assert_eq!(winner_left_stick(&poll, &input), takeover.then_some([0.; 2]));
             assert_eq!(kirby_assist_core::shared::native_input::fully_owned(poll.selected.owned), takeover);
             assert_eq!(state.delivery.action_owner.current_owner(), None);
         }

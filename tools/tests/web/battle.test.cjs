@@ -43,8 +43,24 @@ async function setup(offline=false, logSummary=summary, logRows=rows) {
   return {dom,calls,downloads,draws,flush,poll:()=>poll(),tick:()=>frame(dom.window.performance.now()+300),$:id=>dom.window.document.getElementById(id)};
 }
 
+test('delayed polls join only their source frame and fighter in the same match', async t => {
+  const poll = {object:42, index:0, entry:0, global_counter:100, update:'1', npad:0, style:1, flags:'0x6',
+    physical:{buttons:'0x1', sticks:[0,0,0,0], triggers:[0,0], triggers_available:true}};
+  const frames = rows.map((row, i) => ({...row, generation:i === 2 ? '8' : '7', global_counter:100+i,
+    synchronized_inputs:i ? [poll, {...poll, update:'3'}, {...poll, global_counter:101}, {...poll, object:77}] : []}));
+  const h = await setup(false, summary, frames);
+  t.after(() => h.dom.window.close());
+  await openFixture(h);
+  const reports = () => h.$('players').querySelectorAll('details');
+  assert.equal(reports().length, 1);
+  assert.match(reports()[0].textContent, /Input tick 100/);
+  h.$('next').click(); await h.flush();
+  assert.equal(reports().length, 0);
+  assert.match(h.$('controller').textContent, /Source tick 100/);
+});
+
 test('HUD scopes game input to the observed slot and preserves high controller bits', async t => {
-  const input = {source:'native', provenance:'game_consumed_input', object:42};
+  const input = {source:'native', provenance:'game_consumed_input', object:42, update:'1'};
   const sample = {...rows[0], queries:[
     {...input,name:'effective_stick_x',value:0}, {...input,name:'effective_stick_y',value:1},
     {...input,name:'effective_button_on',button_name:'jump',value:true},
@@ -175,7 +191,7 @@ test('clearing or failing a recording removes stale winner, telemetry and canvas
 
 test('query table updates typed readings and raw precision on sample navigation',async t=>{
   const logRows=rows.map(row=>({...row,queries:[{name:'flag',query:5,source:'native',value_type:'bool',value:row.index===0?false:true,raw_value:'18446744073709551615',args:['0'],time_us:'0',object:42,update:'0'}]}));
-  const h=await setup(false,summary,logRows);t.after(()=>h.dom.window.close());
+  const h=await setup(false,summary,logRows);h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.equal(h.$('queries').querySelectorAll('tbody tr').length,1);
   assert.match(h.$('queries').textContent,/Typed value \(bool\): false/);
@@ -313,7 +329,7 @@ function availableReadFixture() {
 }
 
 for(const version of [1,2])test(`v${version} samples retain legacy rendering without available-read data`,async t=>{
-  const h=await setup(false,{...summary,version,coverage:{query_observations:0}},rows);t.after(()=>h.dom.window.close());
+  const h=await setup(false,{...summary,version,coverage:{query_observations:0}},rows);h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('fighters').textContent,/<unsafe>/);
   assert.match(h.$('queries').textContent,/No available queries recorded/);
@@ -325,7 +341,7 @@ for(const version of [1,2])test(`v${version} samples retain legacy rendering wit
 test('current recordings display decoded native arguments alongside raw bits', async t => {
   const {logSummary,logRows}=availableReadFixture();
   const h=await setup(false,{...logSummary,version:9},logRows);
-  t.after(()=>h.dom.window.close());
+  h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   await openFixture(h);
   assert.match(h.$('queries').textContent,/work_id · 55/);
   assert.match(h.$('queries').textContent,/Raw argument bits.*18446744073709551615/);
@@ -339,7 +355,7 @@ test('extended observations label command evidence and transition masks separate
     {query: 203, name: 'input_previous_buttons', provenance: 'game_consumed_input'}
   ];
   const h = await setup(false, logSummary, logRows);
-  t.after(() => h.dom.window.close());
+  h.$('native-reads').open = true; t.after(() => h.dom.window.close());
   h.$('library').value = 'abc';
   h.$('library').dispatchEvent(new h.dom.window.Event('change'));
   await h.flush();
@@ -351,7 +367,7 @@ test('extended observations label command evidence and transition masks separate
 
 test('v4 available reads show typed values, raw precision, provenance and scoped coverage safely',async t=>{
   const {logSummary,logRows}=availableReadFixture();
-  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  const h=await setup(false,logSummary,logRows);h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   const text=h.$('queries').textContent;
   for(const value of ['<work_float>','query 20','source native','timestamp 0 µs','object 0','update 18446744073709551615','Typed value (f32): 3.5','Typed value (u64): 0','Typed value (bool): false','Raw argument bits (u64, no inferred semantics): 18446744073709551615, 0, 0, 0, 0'])assert.ok(text.includes(value),value);
@@ -384,7 +400,7 @@ test('v4 missing values and coverage remain unavailable, not fabricated zeros',a
   logRows[0].queries[0].value=null;logRows[0].queries[0].raw_value='18446744073709551615';
   logRows[0].controllers[0].verified_current=null;logRows[0].controllers[0].physical=null;
   logRows[0].capture_coverage=null;logRows[1].queries=[];logRows[1].controllers=[];
-  const h=await setup(false,logSummary,logRows);t.after(()=>h.dom.window.close());
+  const h=await setup(false,logSummary,logRows);h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('queries').querySelector('.query-value').textContent,/Typed value \(f32\): unavailable/);
   assert.match(h.$('queries').textContent,/raw value bits 18446744073709551615/);
@@ -495,7 +511,7 @@ test('v5 losses retain unknown ranges, evidence values and export data', async t
   const loss = {reason: 1, name: 'callback contention', domain: 1, count: '2', generation: '7', from_update: '1', to_update: '2', from_time_us: null, to_time_us: null, count_lower_bound: true, queries: 0, controllers: 0};
   const enriched = rows.map(row => ({...row, losses: [loss], queries: [{query: 38, name: 'reserved_launch_x', value_type: 'f32', value: -3.5, raw_value: '3227516928', args: ['55','0','0','0','0'], object: 42, update: row.update, time_us: String(row.time_us), source: 'native'}]}));
   const current = {...summary, version: 5, coverage: {loss_observations: 3, loss_reasons: 1, loss_domains: 1, loss_details_incomplete: true}};
-  const h = await setup(false, current, enriched);t.after(() => h.dom.window.close());
+  const h = await setup(false, current, enriched);h.$('native-reads').open = true; t.after(() => h.dom.window.close());
   h.$('library').value = 'abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('losses').textContent, /callback contention/);
   assert.match(h.$('losses').textContent, /lower bound/);
@@ -536,7 +552,7 @@ test('v8 associated controller packets show their separate post-map timestamp', 
 test('v6 copied geometry retains availability provenance and bounded scope safely',async t=>{
   const logRows = rows.map(row=>({...row,geometry:[{kind:'attack',availability:'available',coordinate_space:'local',source:'already_read_native',object:42,update:row.update,time_us:String(row.time_us),args:['0','0'],values:{node:'<unsafe>',radius:0}},
     {kind:'cliff',availability:'absent',coordinate_space:'world',values:null}],geometry_coverage:{scope:'Already-read details only',dropped:2,deduplicated:3,unavailable:1}}));
-  const h=await setup(false,{...summary,version:6},logRows);t.after(()=>h.dom.window.close());
+  const h=await setup(false,{...summary,version:6},logRows);h.$('native-reads').open = true; t.after(()=>h.dom.window.close());
   h.$('library').value='abc';h.$('library').dispatchEvent(new h.dom.window.Event('change'));await h.flush();
   assert.match(h.$('queries').textContent,/attack geometry.*local coordinates/);
   assert.match(h.$('queries').textContent,/cliff geometry.*absent/);
@@ -723,7 +739,10 @@ test("playhead and event filters use separate page requests", async t => {
   h.$("library").value = "abc";
   h.$("library").dispatchEvent(new h.dom.window.Event("change"));
   await h.flush();
-  assert.ok(h.$('fighter-details').open && h.$('native-reads').open);
+  assert.ok(h.$('fighter-details').open && !h.$('native-reads').open);
+  h.$('native-reads').open = true;
+  h.$('native-reads').dispatchEvent(new h.dom.window.Event('toggle'));
+  assert.match(h.$('queries').textContent, /No available queries recorded/);
   assert.ok(h.$("timeline").querySelector("#controller"));
   const filter = h.dom.window.document.querySelector('#timeline [data-value="damage"]');
   filter.click();
@@ -870,7 +889,8 @@ test('Game Logger replays a scene-only timeline and clears fighter observations'
   h.$('tcp-file').onchange();await h.flush();
   assert.match(h.$('fighters').textContent,/No fighters observed/);
   assert.match(h.$('controller').textContent,/0x80000000/);
-  assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='Idle (nonbattle)'));
+  assert.match(h.$('scene-status').textContent, /Idle \(nonbattle\)/);
+  assert.ok(h.draws.some(d=>d.method==='fillText' && d.args[0]==='INTERMISSION'));
   assert.equal(h.$('play').disabled,false);
   h.$('events').querySelectorAll('button')[1].click();await h.flush();
   assert.match(h.$('scene-status').textContent,/Kirby Assist overlay: visible · Style/);
@@ -968,8 +988,8 @@ test('live burst keeps a continuous clock but cuts directly to results and mappe
   w.__battleTestEval('bufferLive({recent:window.batch}); renderArena(records.at(-1))');
   assert.equal(w.__battleTestEval('liveTime(performance.now())'),180000);
   const text = h.draws.filter(d=>d.method==='fillText').map(d=>d.args[0]);
-  assert.ok(text.some(s=>s.includes('0, 2')));
-  assert.ok(text.some(s=>s.includes('A  L  R3')));
+  assert.ok(text.some(s=>s.includes('TOP ENTRY  0 + 2')));
+  assert.ok(text.some(s=>s.includes('A L R3')));
 });
 
 test('KBTM preloads only new samples and discards obsolete responses after seeking', async t => {

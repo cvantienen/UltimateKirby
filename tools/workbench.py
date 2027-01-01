@@ -127,7 +127,7 @@ class Workbench:
 
 
     def upload_release(self, release, targets, *, verify=False, config_parts=None, backup=True, direct_ftp=None):
-        """Verify plugins first, then replace explicitly selected configuration files."""
+        """Verify and publish the plugins and selected configuration together per device."""
         if self.offline_smoke:
             raise RuntimeError('Offline smoke mode blocks device operations')
         if not targets or type(backup) is not bool:
@@ -160,15 +160,11 @@ class Workbench:
                 plan = plans.get(device.name)
                 if plan is not None:
                     print(f'{device.name}: {plan.source.label()} — {plan.description}')
-                    if device.name.startswith('ftp-'):
-                        return device.deploy_with_config(payloads, plan, backup=backup)
+                    return device.deploy_with_config(payloads, plan, backup=backup)
                 elif not verify:
                     print(f'{device.name}: Plugins only; fighter files and templates will not be replaced.')
                 snapshot = deployment.deploy(device, payloads, verify=verify, backup=backup)
-                result = {'backup': snapshot, 'verified': True}
-                if plan is not None:
-                    result['configuration'] = transfer.commit(plan, backup=backup)
-                return result
+                return {'backup': snapshot, 'verified': True}
             try:
                 self.history.perform('verify' if verify else 'upload',
                     {'version': release, 'build': 'Standard', 'target': device.name}, publish)

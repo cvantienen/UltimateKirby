@@ -1,7 +1,8 @@
 use super::*;
+use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::config::button_bindings::{Activation, Mode};
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::sequence_config::{Catalog, persist};
+use crate::sequence_config::{Catalog, toml_format::persist};
 fn setup(text: &str, kind: i32) -> (MenuPresets, MenuSelection) {
     let profiles = FighterProfiles::with_catalog(&Catalog::parse(text).unwrap());
     let p = profiles.profile(kind).unwrap().menu_options;
@@ -14,40 +15,59 @@ fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     m.input(b, p);
 }
 #[test]
-fn optional_native_modes_toggle_and_hold_bindings_release_as_expected() {
+fn fresh_button_defaults_only_assign_r3_and_leave_y_unconsumed_across_the_roster() {
     use crate::config::button_bindings::Builtin;
-    assert_eq!(
-        Catalog::parse("[kirby.y.spacing]\nbuiltin=auto_spacing_toggle\ndefault=true\n")
-            .unwrap_err(),
-        "line 2: unknown built-in button action"
-    );
-    let (p, mut m) = setup("", 6);
-    m.menu_hidden = true;
-    let slot = PresetSlot::Y;
-    m.choices[slot as usize] =
-        p.list(slot).options.len() + Builtin::LModeSwap.visible_template_offset().unwrap();
-    m.input(0, &p);
-    m.input(slot.button(), &p);
-    assert!(!m.auto_spacing_held());
-    m.input(MAPPER_L, &p);
-    assert!(m.auto_spacing_held());
-    m.input(0, &p);
-    assert!(!m.auto_spacing_held());
+
+    let catalog = Catalog::default();
+    let profiles = FighterProfiles::with_catalog(&catalog);
+    for profile in profiles.all_profiles() {
+        let presets = &profile.menu_options;
+        let mut menu = MenuSelection::new(presets);
+        menu.load_saved_recipes(presets, &catalog, profile.fighter_kind);
+        for slot in PresetSlot::BUTTONS {
+            let expected = if slot == PresetSlot::R3 { Builtin::LModeSwap } else { Builtin::Normal };
+            let choice = menu.choice(presets, slot, menu.choices[slot as usize]).unwrap();
+            assert_eq!(choice.id, expected.choice_id(), "{} {slot:?}", profile.name);
+        }
+        menu.menu_hidden = true;
+        menu.input(0, presets);
+        menu.capture_binding_input(MAPPER_Y, presets);
+        assert_eq!(menu.builtin_consumed & MAPPER_Y, 0, "{}", profile.name);
+        assert_eq!(menu.input(MAPPER_Y, presets) & MAPPER_Y, 0, "{}", profile.name);
+    }
 }
 
 #[test]
-fn only_lucinas_counter_hold_reserves_y_and_toggle_stays_retired() {
+fn only_verified_counter_holds_reserve_y_and_toggle_stays_retired() {
     use crate::config::button_bindings::Builtin;
     for profile in FighterProfiles::default().all_profiles() {
         let presets = &profile.menu_options;
-        for helper in [Builtin::Counter, Builtin::CounterToggle] {
-            let text = format!("[{}.y.old]\nbuiltin='{}'\ndefault=true\n", profile.name, helper.token());
+        let supported = profile.fighter_data().unwrap().counter_startup.is_some();
+        let mut initial = MenuSelection::new(presets);
+        initial.apply_fighter_bindings(presets, profile.fighter_kind);
+        initial.refresh_native_bindings(presets);
+        assert!(!initial.counter_bound());
+        for slot in PresetSlot::BUTTONS {
+            assert_eq!(initial.visible_choice_labels(presets, slot).iter().any(|&(i, _)|
+                initial.choice_builtin(presets, slot, i) == Some(Builtin::Counter)),
+                supported && slot == PresetSlot::Y, "{} {slot:?}", profile.name);
+        }
+        for token in ["counter_hold", "counter_toggle"] {
+            let helper = Builtin::from_token(token).unwrap();
+            if token == "counter_toggle" {
+                assert_eq!(helper.token(), "normal");
+            }
+            let text = format!("[{}.y.old]\nbuiltin='{}'\ndefault=true\n", profile.name, token);
             let saved = Catalog::parse_fighter_toml(&text, profile.name).unwrap();
             let mut menu = MenuSelection::new(presets);
             menu.load_saved_recipes(presets, &saved, profile.fighter_kind);
             let slot = PresetSlot::Y;
             let selected = menu.choices[slot as usize];
-            if profile.name == "lucina" && helper == Builtin::Counter {
+            menu.refresh_native_bindings(presets);
+            assert_eq!(menu.counter_bound(), supported && helper == Builtin::Counter);
+            assert_eq!(menu.visible_choice_labels(presets, slot).iter().filter(|&&(i, _)|
+                menu.choice_builtin(presets, slot, i) == Some(Builtin::Counter)).count(), usize::from(supported));
+            if supported && helper == Builtin::Counter {
                 assert_eq!(menu.choice_builtin(presets, slot, selected), Some(helper));
                 menu.menu_hidden = true;
                 menu.input(0, presets);
@@ -59,8 +79,7 @@ fn only_lucinas_counter_hold_reserves_y_and_toggle_stays_retired() {
                 continue;
             }
             assert_eq!(menu.choice_builtin(presets, slot, selected), Some(Builtin::Normal), "{}", profile.name);
-            assert!(menu.visible_choice_labels(presets, slot).iter().all(|&(i, _)|
-                menu.choice_builtin(presets, slot, i).is_none_or(Builtin::active)));
+            assert!(Builtin::ALL.iter().all(|b| b.token() != "counter_toggle"));
             menu.input(0, presets);
             assert_eq!(menu.input(MAPPER_Y, presets) & MAPPER_Y, 0, "{}", profile.name);
             assert_ne!(menu.native_buttons(MAPPER_Y) & MAPPER_Y, 0);
@@ -103,37 +122,30 @@ fn l3_and_up_default_to_normal_and_r3_swaps_l_without_starting_a_recipe() {
 }
 
 #[test]
-fn saved_turbo_binding_survives_reload_without_changing_identity() {
+fn saved_turbo_binding_restores_its_identity_and_routes_the_selected_button() {
     use crate::config::button_bindings::Builtin;
-    use crate::sequence_config::Sequence;
-    let saved = persist::update(
-        "",
-        6,
-        PresetSlot::Y,
-        "saved_turbo",
-        Sequence {
-            builtin: Some(Builtin::TurboTeabag),
-            ..Sequence::default()
-        },
-        true,
-    )
-    .unwrap();
-    let saved = persist::set_default(&saved, 6, PresetSlot::Y, "saved_turbo").unwrap();
-    let (p, mut m) = setup(&saved, 6);
-    m.load_saved_recipes(&p, &Catalog::parse(&saved).unwrap(), 6);
-    assert_eq!(
-        m.choice(&p, PresetSlot::Y, m.choices[PresetSlot::Y as usize])
-            .unwrap()
-            .id,
-        "saved_turbo"
-    );
-    m.input(0, &p);
-    assert_ne!(m.input(MAPPER_Y, &p) & MAPPER_Y, 0);
-    assert_ne!(
-        m.native_buttons(MAPPER_Y) & crate::manual_controls::TURBO_TRIGGER,
-        0
-    );
-    assert!(m.preview_slot.is_none());
+    use crate::sequence_config::{toml_format::persist, Sequence};
+
+    let binding = Sequence {
+        builtin: Some(Builtin::TurboTeabag),
+        ..Sequence::default()
+    };
+    for slot in [PresetSlot::Y, PresetSlot::L3] {
+        let saved = persist::update("", FIXTURE_KIND, slot, "saved_turbo", binding, true).unwrap();
+        let saved = persist::set_default(&saved, FIXTURE_KIND, slot, "saved_turbo").unwrap();
+        let catalog = Catalog::parse_toml(&saved).unwrap();
+        let profiles = FighterProfiles::with_catalog(&catalog);
+        let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+        let mut menu = MenuSelection::new(presets);
+        menu.load_saved_recipes(presets, &catalog, FIXTURE_KIND);
+        let choice = menu.choice(presets, slot, menu.choices[slot as usize]).unwrap();
+        assert_eq!(choice.id, "saved_turbo", "{slot:?}");
+        menu.input(0, presets);
+        let button = slot.button();
+        assert_ne!(menu.input(button, presets) & button, 0);
+        assert_ne!(menu.native_buttons(button) & crate::manual_controls::TURBO_TRIGGER, 0);
+        assert!(menu.preview_slot.is_none());
+    }
 }
 
 #[test]
@@ -154,6 +166,7 @@ fn supported_button_templates_resolve_uniquely_and_trump_runs_its_native_helper(
                     "universal_b_reverse",
                     Builtin::LedgeTrump.choice_id(),
                     Builtin::LModeSwap.choice_id(),
+                    Builtin::Counter.choice_id(),
                 ]
             );
             assert!(m.choice(&p, slot, base + slot.templates()).is_none());
@@ -176,7 +189,7 @@ fn supported_button_templates_resolve_uniquely_and_trump_runs_its_native_helper(
 
 #[test]
 fn idle_gameplay_reuses_button_roles_and_configuration_changes_refresh_them() {
-    let (p, mut m) = setup("[bowser.x.hop]\nstart_delay=0\nactions=short_hop\n", 15);
+    let (p, mut m) = setup(&format!("[{FIXTURE_NAME}.x.hop]\nstart_delay=0\nactions=short_hop\n"), FIXTURE_KIND);
     m.input_with_editing(0, &p, false);
     let first = m.binding_roles_rebuilds;
     for _ in 0..600 {
@@ -287,7 +300,7 @@ fn legacy_mode_keeps_unselected_recipes_available_without_binding_them() {
 }
 #[test]
 fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
-    let source = "[kirby.neutral.a]\nstart_delay=0\nactions=jab\n";
+    let source = "[kirby.neutral.a]\nstart_delay=0\nactions='jab'\n";
     for slot in PresetSlot::BUTTONS {
         let sequence = crate::sequence_config::Sequence {
             mode: Some(crate::config::button_bindings::ModeBinding {
@@ -306,12 +319,12 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
             Some("My mode"),
         )
         .unwrap();
-        let c = Catalog::parse(&saved).unwrap();
+        let c = Catalog::parse_toml(&saved).unwrap();
         assert_eq!(c.entries()[1].sequence, sequence);
         assert!(!c.entries()[1].default);
         let profiles = FighterProfiles::with_catalog(&c);
         profiles.validate().unwrap();
-        let actions = Catalog::parse("[kirby.x.actions]\nstart_delay=3\nactions=press:a:4\n")
+        let actions = Catalog::parse_toml("[kirby.x.actions]\nstart_delay=3\nactions='press:a:4'\n")
             .unwrap()
             .entries()[0]
             .sequence;
@@ -320,12 +333,12 @@ fn mode_and_sequence_save_round_trip_and_nondefault_restart_are_valid() {
         assert!(changed.contains("actions ="));
     }
     for bad in [
-        "[kirby.neutral.bad]\nmode=ledge_trump",
-        "[kirby.x.bad]\nmode=safe_spacing",
-        "[kirby.x.bad]\nmode=ledge_trump\nstart_delay=1",
-        "[kirby.x.bad]\nmode=ledge_trump\nstart_delay=0\nactions=grab",
+        "[kirby.neutral.bad]\nmode='ledge_trump'",
+        "[kirby.x.bad]\nmode='safe_spacing'",
+        "[kirby.x.bad]\nmode='ledge_trump'\nstart_delay=1",
+        "[kirby.x.bad]\nmode='ledge_trump'\nstart_delay=0\nactions='grab'",
     ] {
-        assert!(Catalog::parse(bad).is_err(), "{bad}");
+        assert!(Catalog::parse_toml(bad).is_err(), "{bad}");
     }
 }
 #[test]
@@ -405,20 +418,4 @@ fn ledge_trump_runs_only_when_selected_for_a_button() {
     assert!(mapped.ledge_trump_held());
     mapped.input(0, &p);
     assert!(!mapped.ledge_trump_held());
-}
-
-#[test]
-fn obsolete_defense_builtins_are_rejected_before_reload() {
-    for token in [
-        "auto_defense_hold",
-        "auto_defense_toggle",
-        "auto_spacing",
-        "auto_spacing_toggle",
-    ] {
-        let text = format!("[kirby.y.retired]\nbuiltin={token}\ndefault=true\n");
-        assert_eq!(
-            Catalog::parse(&text).unwrap_err(),
-            "line 2: unknown built-in button action"
-        );
-    }
 }

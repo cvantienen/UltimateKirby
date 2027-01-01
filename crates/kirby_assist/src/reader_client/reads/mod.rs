@@ -12,7 +12,7 @@ pub(super) use opponents::{
     combat_targets, grab_targets, nearest_ledge_opponent, posture_opponent, rule_targets,
     spacing_opponent_ranked, tracked_ledge_clock, RuleTargetQuery,
 };
-pub(super) use threats::incoming_fighter_assessment;
+pub(super) use threats::{incoming_counter_assessment, incoming_fighter_assessment};
 /// Tests axis-aligned absolute X/Y deltas against the supplied bounds.
 pub(super) fn within_observation_range(origin: [f32; 2], target: [f32; 2], limits: [f32; 2]) -> bool {
     (target[0] - origin[0]).abs() <= limits[0] && (target[1] - origin[1]).abs() <= limits[1]
@@ -34,6 +34,16 @@ pub(super) unsafe fn ground_support(
         return [false; 2];
     }
     let distance = (vx.abs() * 4.0 + 4.0).clamp(4.0, 16.0);
+    [-1., 1.].map(|direction| supported_path(object, position, direction, distance))
+}
+
+/// Include the time a queued walk can keep moving before a neutral report
+/// arrives. Never issue a walk beyond the bounded native ray budget.
+pub(super) unsafe fn spacing_support(
+    object: game::Handle, position: [f32; 2], vx: f32, delay: f32,
+) -> [bool; 2] {
+    if !(0.0..=12.).contains(&delay) || !vx.is_finite() { return [false; 2]; }
+    let distance = 4. + vx.abs() * (delay + 1.).max(4.);
     [-1., 1.].map(|direction| supported_path(object, position, direction, distance))
 }
 

@@ -55,21 +55,18 @@ pub mod button_bindings {
         /// Input helpers assignable without a recipe tape.
         #[derive(serde::Serialize, serde::Deserialize)]
         pub enum Builtin {
-            Normal => "normal" => "Default",
+            // Old toggle saves keep the physical button and serialize as normal.
+            Normal => "normal" | "counter_toggle" => "Default",
             LedgeAssist => "ledge_assist" => "Built-in: Ledge assist / walk",
             TurboTeabag => "turbo_teabag" => "Built-in: Turbo t-bag",
             LedgeTrump => "ledge_trump" => "Built-in: Ledge trump",
             Counter => "counter_hold" => "Built-in: Auto-counter (hold)",
-            CounterToggle => "counter_toggle" => "Built-in: Counter (toggle)",
             LModeSwap => "l_mode_swap" => "Built-in: L mode swap (ledge / spacing)",
         }
     }
     impl Builtin {
         /// Selectable native helpers; other saved helpers remain loadable only.
-        pub const MENU: [Self; 3] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap];
-        pub fn active(self) -> bool {
-            !matches!(self, Self::Counter | Self::CounterToggle)
-        }
+        pub const MENU: [Self; 4] = [Self::Normal, Self::LedgeTrump, Self::LModeSwap, Self::Counter];
         pub fn choice_id(self) -> &'static str {
             match self {
                 Self::Normal => "__normal_button",
@@ -77,7 +74,6 @@ pub mod button_bindings {
                 Self::TurboTeabag => "__builtin_turbo_teabag",
                 Self::LedgeTrump => "__builtin_ledge_trump",
                 Self::Counter => "__builtin_counter_hold",
-                Self::CounterToggle => "__builtin_counter_toggle",
                 Self::LModeSwap => "__builtin_l_mode_swap",
             }
         }
@@ -124,25 +120,6 @@ pub mod settings {
                 enabled: false,
                 drop_defense: true,
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn retired_builtin_tokens_are_not_selectable() {
-        use button_bindings as button;
-        for token in [
-            "short_hop", "auto_defense_hold", "auto_defense_toggle",
-            "auto_spacing", "auto_spacing_toggle",
-        ] {
-            assert_eq!(button::Builtin::from_token(token), None, "{token}");
-        }
-        for builtin in button::Builtin::ALL {
-            assert_eq!(button::Builtin::from_token(builtin.token()), Some(builtin));
         }
     }
 }

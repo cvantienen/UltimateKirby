@@ -1,5 +1,6 @@
 //! File configuration over the existing grab/backup admission and delivery paths.
 use super::*;
+use crate::assistance::reaction_rules::{first_ground_transition, starts_direct_up_b};
 use crate::config::settings::AssistSettings;
 use crate::sequence_config::Sequence;
 use crate::shared::native_input::{MAPPER_B, MAPPER_ZR, SEQUENCE_GRAB_BUTTONS};
@@ -37,7 +38,10 @@ impl AutomaticLimits {
 }
 impl AutomaticConfig<'_> {
     pub fn limits(self, close: f32) -> AutomaticLimits {
-        let close = self.shield_grab.map_or(close, |sequence| sequence.reaction.max);
+        let close = self.shield_grab.map_or(close, |sequence| {
+            let configured = sequence.reaction.max;
+            if close.is_finite() && close > 0. { configured.min(close) } else { configured }
+        });
         AutomaticLimits {
             close,
             shield_height: self.shield_grab.map_or(0., |sequence| sequence.reaction.height),
@@ -46,19 +50,20 @@ impl AutomaticConfig<'_> {
         }
     }
 }
-fn backup_timing(sequence: &Sequence) -> Option<simple::Timing> {
-    let [action] = sequence.actions() else { return None };
-    let (buttons, stick, right, frames) = action.held_input()?;
-    if sequence.start_delay != 0
+/// Only an immediate, single Up-B press uses the bounded delivery fast path.
+fn direct_up_b_timing(sequence: &Sequence, kind: i32) -> Option<simple::Timing> {
+    if sequence.len != 1
+        || !starts_direct_up_b(sequence)
         || f32::from(sequence.timeout) < crate::assistance::move_input::ACCEPTANCE_TIMEOUT
-        || frames == 0
-        || buttons != MAPPER_B
-        || stick != [0., 1.]
-        || right != [0.; 2]
     {
         return None;
     }
-    Some(simple::Timing { delivery: frames, timeout: sequence.timeout, startup: None })
+    let (.., delivery) = sequence.actions()[0].held_input()?;
+    Some(simple::Timing {
+        delivery,
+        timeout: sequence.timeout,
+        startup: crate::assistance::opening::up_b_startup(kind),
+    })
 }
 
 /// One automatic sample's facts, shared by the steps below.
@@ -170,7 +175,7 @@ impl OutOfShield {
         self.revalidate_grab_wait(&facts);
         // Delivered Up-B owns an input-free receipt, not a new shield tail.
         // Process native confirmation or cancellation even after shield ends.
-        if self.configured_response && self.response.up_b_delivery_started() {
+        if self.configured_response && (self.configured_contact.is_none() || self.response.up_b_delivery_started()) {
             return self.continue_response(&facts);
         }
         if self.shield_up_b.receipt_pending() {
@@ -184,8 +189,10 @@ impl OutOfShield {
 
     fn sample_guard_lock(&mut self, facts: &ShieldSample) -> Option<ControllerOutput> {
         let guard_status = super::shield_action_status(facts.shield.status, facts.context.shield_stun_frames);
-        let threatened =
-            facts.shield.threatened || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
+        let threatened = facts.shield.threatened || facts.context.shield_threat
+            || facts.shield.stopped || facts.context.stopped
+            || facts.context.shield_stun_frames.is_some_and(|frames| frames > 0)
+            || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
         let eligible = facts.allowed
             && facts.shielded
             && facts.context.gameplay
@@ -195,12 +202,9 @@ impl OutOfShield {
         if eligible && threatened && self.configured_response && !self.simple.delivery_pending() {
             self.cancel_pending();
         }
-        // The auto-shield policy owns any explicit release delay. An OOS
-        // watcher must not add its own six frames or suppress the first
-        // actionable grab, jump or manual report after shieldstun.
-        let locked = facts.shield.stopped || facts.context.stopped
-            || facts.context.shield_stun_frames.is_some_and(|frames| frames > 0);
-        self.guard_locked = eligible && (threatened || self.guard_locked && locked);
+        // Shieldstun and hitstop can begin before the first observed hit.
+        let waiting = facts.context.shield_hit && !facts.shield.shield_ready;
+        self.guard_locked = eligible && (threatened || waiting);
         if self.guard_locked && !self.simple.delivery_pending() && !self.configured_response {
             self.simple.cancel();
             self.shield_up_b.cancel();
@@ -341,7 +345,7 @@ impl OutOfShield {
         }
         if grab.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             if let Some(sequence) = facts.config.shield_grab {
-                return Some(self.commit_configured(*sequence, facts, false));
+                return Some(self.commit_configured(*sequence, facts, false, facts.locked(self.simple.target)));
             }
         }
         Some(grab)
@@ -349,31 +353,50 @@ impl OutOfShield {
 
     fn sample_backup(&mut self, facts: &ShieldSample) -> ControllerOutput {
         let Some(sequence) = facts.config.backup else { return ControllerOutput::NONE };
-        let pending = self.shield_up_b.receipt_pending();
-        let facts = &facts.admitted(pending, true);
-        let mut shield = facts.shield;
-        // For an ordinary recipe, use the special's target checks but never send the placeholder B.
-        if !pending && !crate::assistance::reaction_rules::starts_direct_up_b(sequence) {
-            shield.can_up_special = shield.shield_ready && (shield.can_grab || shield.can_jump || shield.can_up_special);
+        if let Some(timing) = direct_up_b_timing(sequence, facts.shield.kind) {
+            let pending = self.shield_up_b.receipt_pending();
+            let admitted = facts.admitted(pending, true);
+            return self.shield_up_b.sample(
+                facts.allowed && (pending || facts.shielded),
+                facts.shield,
+                facts.context,
+                admitted.targets,
+                admitted.follow,
+                facts.limits.backup,
+                facts.limits.backup_height,
+                timing,
+            );
         }
-        let direct = backup_timing(sequence);
-        let mut timing = direct.unwrap_or_else(simple::Timing::fallback);
-        let contact = Contact::recipe(sequence, shield.kind, facts.startup, facts.context.sequence_input_delay);
-        timing.startup = contact.startup.map(|startup| contact.setup + startup);
-        let output = self.shield_up_b.sample(
-            facts.allowed && (pending || facts.shielded),
-            shield,
-            facts.context,
-            facts.targets,
-            facts.follow,
-            facts.limits.backup,
-            facts.limits.backup_height,
-            timing,
-        );
-        if !pending && direct.is_none() && output.requested & MAPPER_B != 0 {
-            return self.commit_configured(*sequence, facts, true);
+
+        // A changed recipe cannot inherit an in-flight special or its locked target.
+        if self.shield_up_b.target.is_some() {
+            let sent = self.shield_up_b.receipt_pending();
+            self.shield_up_b.cancel();
+            if sent {
+                return ControllerOutput::NONE;
+            }
         }
-        output
+        let shield = facts.shield;
+        use crate::fighters::native_states::transition_terms::*;
+        let ready = match first_ground_transition(sequence) {
+            Some(CONT_SPECIAL_HI) => shield.can_up_special,
+            Some(CONT_ATTACK_HI4_START) => shield.can_up_smash,
+            Some(CONT_JUMP_SQUAT_BUTTON) => shield.can_jump,
+            Some(CONT_CATCH) => shield.can_grab,
+            // Other recipes start by dropping shield or performing setup.
+            _ => shield.can_grab || shield.can_jump,
+        };
+        if !facts.allowed || !facts.shielded || !facts.context.gameplay
+            || !simple::shield_ready(shield, facts.context) || !ready
+        {
+            return ControllerOutput::NONE;
+        }
+        // Resolve setup and contact against each live opponent. A conditional
+        // action can already be satisfied for one target and still block another.
+        let enemy = nearest_enemy(shield.position[0], &facts.targets, facts.follow, |enemy| {
+            facts.reachable(facts.contact(sequence, enemy), enemy, true, 0., false)
+        });
+        self.commit_configured(*sequence, facts, true, enemy)
     }
 
     fn cancel_output(&mut self) -> ControllerOutput {
@@ -381,25 +404,26 @@ impl OutOfShield {
         ControllerOutput::NONE
     }
 
-    fn commit_configured(&mut self, sequence: Sequence, facts: &ShieldSample, backup: bool) -> ControllerOutput {
-        let id = if backup { self.shield_up_b.target } else { self.simple.target };
-        let Some(enemy) = facts.locked(id) else {
+    fn commit_configured(
+        &mut self,
+        sequence: Sequence,
+        facts: &ShieldSample,
+        backup: bool,
+        enemy: Option<Opponent>,
+    ) -> ControllerOutput {
+        let Some(enemy) = enemy else {
             return self.cancel_output();
         };
         let contact = facts.contact(&sequence, enemy);
         if !facts.reachable(contact, enemy, backup, 0., false) {
             return self.cancel_output();
         }
-        // Grab readiness already authorized an ordinary configured response;
-        // direct Up-B additionally keeps its specific native readiness gate.
+        // Backup admission checked its own transition. A custom grab override
+        // that starts with Up-B also needs native special permission.
         let mut context = facts.context;
-        context.can_act =
-            facts.shield.can_up_special || !crate::assistance::reaction_rules::starts_direct_up_b(&sequence);
+        context.can_act = backup || !starts_direct_up_b(&sequence) || facts.shield.can_up_special;
         if !self.response.start_sequence(sequence, context, enemy) {
             return self.cancel_output();
-        }
-        if backup {
-            self.shield_up_b.cancel();
         }
         self.configured_contact = Some(contact);
         self.configured_response = true;

@@ -134,7 +134,7 @@ fn settings_navigation_adjustment_reset_and_undo_never_start_actions() {
     tap(&mut m, DPAD_DOWN);
     tap(&mut m, DPAD_RIGHT);
     assert_eq!(m.appearance.scale, 105);
-    assert!(m.menu_actions().is_empty());
+    assert_eq!(m.menu_actions(), ["Save settings"]);
     tap(&mut m, MENU_L3);
     assert!(!m.save_settings_requested, "simultaneous stick clicks must not save");
     m.input(0, &p);
@@ -266,7 +266,6 @@ fn appearance_shows_all_fields_and_preserves_their_values() {
     m.appearance_row = 6;
     m.input(MAPPER_L, &p);
     m.input(MAPPER_L | DPAD_RIGHT, &p);
-    assert_eq!(m.appearance.position_x, 90);
     assert_eq!(m.appearance.position_x, 90);
     assert_eq!(m.appearance_panel().body.len(), MenuSelection::APPEARANCE_ROWS);
 }

@@ -49,6 +49,7 @@ pub(super) enum NamePicker {
 pub(super) struct Catalog {
     pub drafts: BTreeMap<(usize, usize), Draft>,
     pub mode: Mode,
+    pub pending_names: BTreeMap<(usize, usize), Mode>,
     pub revision: u64,
     pub assist: bool,
     rename_hold: HoldRepeat,
@@ -142,10 +143,10 @@ impl Catalog {
                 let count = if self.assist { 4 } else { 5 };
                 *selected = (*selected).min(count - 1);
                 if pressed & DPAD_DOWN != 0 {
-                    *selected = (*selected + 1) % count;
+                    *selected = cycle(*selected, count, true);
                 }
                 if pressed & DPAD_UP != 0 {
-                    *selected = (*selected + count - 1) % count;
+                    *selected = cycle(*selected, count, false);
                 }
                 if pressed & A != 0 {
                     match *selected {
@@ -202,8 +203,7 @@ impl Catalog {
                     } else if pad != 0 && *picker == NamePicker::Terms {
                         let current = String::from_utf8_lossy(text);
                         let index = match NAME_TERMS.iter().position(|term| *term == current) {
-                            Some(index) if pad == DPAD_DOWN => (index + 1) % NAME_TERMS.len(),
-                            Some(index) => (index + NAME_TERMS.len() - 1) % NAME_TERMS.len(),
+                            Some(index) => cycle(index, NAME_TERMS.len(), pad == DPAD_DOWN),
                             None if pad == DPAD_DOWN => 0,
                             None => NAME_TERMS.len() - 1,
                         };
@@ -212,11 +212,7 @@ impl Catalog {
                         *cursor = 0;
                     } else if pad != 0 {
                         let i = ALPHABET.iter().position(|b| *b == text[*cursor]).unwrap_or(0);
-                        let value = ALPHABET[if pad == DPAD_DOWN {
-                            (i + 1) % ALPHABET.len()
-                        } else {
-                            (i + ALPHABET.len() - 1) % ALPHABET.len()
-                        }];
+                        let value = ALPHABET[cycle(i, ALPHABET.len(), pad == DPAD_DOWN)];
                         let end = next_character(text, *cursor);
                         text.splice(*cursor..end, [value]);
                     }

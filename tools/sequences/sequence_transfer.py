@@ -10,7 +10,7 @@ from collections.abc import Mapping
 import re
 import switch_mcp
 from sequence_sources import MAX_BYTES, RESERVED_FIGHTER_IDS, read_config, valid_fighter_id, write_generated
-from sequence_validation import validate_document
+from sequence_validation import validate_catalog
 from workbench_history import digest
 
 ACTIVE = '/ultimate/kirby_assist'
@@ -109,11 +109,33 @@ def read_file(endpoint, name):
         return None
 
 
-def validate_file(name, data):
-    owner = None if name == 'templates.toml' else PurePosixPath(name).stem
-    if owner is not None and not valid_fighter_id(owner):
-        raise ValueError('Invalid fighter filename')
-    validate_document(data, owner)
+def validate_projection(endpoint, selected):
+    """Include retained documents in preflight, never in the write set."""
+    root = endpoint
+    if not folder(root):
+        path = PurePosixPath(endpoint.path)
+        if path.name == 'templates.toml':
+            directory = path.parent
+        elif path.parent.name == 'fighters':
+            directory = path.parent.parent
+        else:
+            # Standalone local editor file outside an installation.
+            validate_catalog(selected)
+            return
+        root = Endpoint(endpoint.kind, str(directory), endpoint.device)
+    projected = dict(selected)
+    try:
+        existing = file_names(root)
+    except RuntimeError:
+        if not root.device or not root.device.missing(root.path + '/fighters'):
+            raise
+        # A fresh installation can still have a templates file.
+        existing = [] if root.device.missing(root.path + '/templates.toml') else ['templates.toml']
+    owners = {PurePosixPath(name).name for name in selected}
+    for name in existing:
+        if PurePosixPath(name).name not in owners:
+            projected[name] = read_file(root, name)
+    validate_catalog(projected)
 
 
 def read(endpoint):
@@ -208,9 +230,9 @@ def prepare_many(source, destinations, fighter=None, *, parts=None):
     for name, data in files.items():
         if data is None:
             raise ValueError('Source file is missing: ' + name)
-        validate_file(name, data)
     plans = []
     for destination in destinations:
+        validate_projection(destination, files)
         originals = read_files(destination, files)
         changed = sum(raw != originals[name] for name, raw in files.items())
         plans.append(FolderPlan(source, destination, fighter, files, originals,
@@ -235,7 +257,6 @@ def commit_many(plans, backup):
     for name, raw in first.source_files.items():
         if current[name] != raw:
             raise RuntimeError('Source changed after preview: ' + name)
-        validate_file(name, raw)
     for plan in plans:
         if plan.source != first.source or plan.source_files != first.source_files:
             raise ValueError('All destinations must share the same previewed source')
@@ -243,6 +264,7 @@ def commit_many(plans, backup):
         for name, original in plan.originals.items():
             if latest[name] != original:
                 raise RuntimeError('Destination changed after preview: ' + plan.destination.label() + ' / ' + name)
+        validate_projection(plan.destination, plan.source_files)
     local_originals = {}
     for index, plan in enumerate(plans, 1):
         changed = plan.changes()

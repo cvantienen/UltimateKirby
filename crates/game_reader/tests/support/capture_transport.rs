@@ -10,6 +10,10 @@ thread_local! {
     pub static ENDS: RefCell<Vec<(u64, u64, Option<u8>)>> = const { RefCell::new(Vec::new()) };
 }
 
+fn mapper_stamp(tick: u32) -> crate::recording::FrameStamp {
+    crate::recording::FrameStamp { tick, from_mapper: true, completed: std::time::Instant::now() }
+}
+
 #[test]
 fn worker_only_collapses_bit_identical_geometry_at_the_same_time() {
     use crate::{
@@ -45,7 +49,8 @@ fn worker_only_collapses_bit_identical_geometry_at_the_same_time() {
         geometry: &geometry,
         ..Default::default()
     };
-    recorder::publish(1, &sample, 3, true, &[], details);
+    recorder::stage(1, &sample, mapper_stamp(3), &[], details);
+    recorder::flush(1);
     let bytes = LAST_FRAME.take();
     let n = bytes.len();
     assert_eq!(
@@ -72,7 +77,8 @@ fn optional_observations_do_not_count_as_critical_read_failures() {
     let mut details = Details::default();
     details.coverage.unavailable_queries = 18;
     details.geometry_coverage.unavailable = 7;
-    recorder::publish(1, &sample, 3, true, &[], details);
+    recorder::stage(1, &sample, mapper_stamp(3), &[], details);
+    recorder::flush(1);
     let bytes = LAST_FRAME.take();
     assert_eq!(FAILURES.get(), 0);
     assert_eq!(u64::from_le_bytes(bytes[232..240].try_into().unwrap()), 18);
@@ -82,7 +88,8 @@ fn optional_observations_do_not_count_as_critical_read_failures() {
     );
     sample.stage_id = None;
     sample.roster_ids[0] = Some(1);
-    recorder::publish(1, &sample, 4, true, &[], details);
+    recorder::stage(1, &sample, mapper_stamp(4), &[], details);
+    recorder::flush(1);
     assert_eq!(FAILURES.get(), 2);
 }
 

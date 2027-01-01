@@ -7,7 +7,6 @@ use kirby_assist_core::assistance::grab_handoff::GrabHandoff;
 use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::assistance::controller::action_owner::{Intent, Owner};
 use kirby_assist_core::shared::native_input::*;
@@ -27,14 +26,6 @@ fn enemy(frame: f32) -> Opponent {
         vulnerable: true,
         ..support::timed_opponent(frame, [10., 0.])
     }
-}
-fn sequence(actions: &str) -> Sequence {
-    Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n"
-    ))
-    .unwrap()
-    .entries()[0]
-        .sequence
 }
 use crate::support;
 use support::{fixture_presets as presets, fixture_settings as settings};
@@ -149,7 +140,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
                 }
             };
             let mut response = Response::default();
-            assert!(response.start_sequence(sequence(actions), c(0.), enemy(0.)));
+            assert!(response.start_sequence(support::reaction_sequence("auto_roll:40:12", actions), c(0.), enemy(0.)));
             assert_eq!(
                 response
                     .sample(true, settings(), c(0.), Some(enemy(0.)))
@@ -160,7 +151,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
                 response.sample(true, settings(), next, Some(enemy(1.))),
                 ControllerOutput::default()
             );
-            let rules = support::auto_react_rules(sequence(actions));
+            let rules = support::auto_react_rules(support::reaction_sequence("auto_roll:40:12", actions));
             let targets = |frame| {
                 let mut t = [None; 8];
                 t[0] = Some(Target {
@@ -196,7 +187,7 @@ fn delayed_automatic_grab_and_up_b_cancel_in_jump_startup_or_air() {
 }
 #[test]
 fn literal_manual_tapes_retain_their_explicit_airborne_specials() {
-    let mut tape = InputTimeline::new(sequence("wait:1,up_special:4"), enemy(0.));
+    let mut tape = InputTimeline::new(support::reaction_sequence("auto_roll:40:12", "wait:1,up_special:4"), enemy(0.));
     tape.sample(settings(), c(0.), Some(enemy(0.)), None, 0.);
     let out = tape.sample(
         settings(),
@@ -212,9 +203,9 @@ fn literal_manual_tapes_retain_their_explicit_airborne_specials() {
 }
 #[test]
 fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation() {
-    let s = sequence("up_special:4,drift:opponent:1:69");
+    let s = support::reaction_sequence("auto_roll:40:12", crate::support::UP_B_WITH_DRIFT);
     let mut response = Response::default();
-    assert!(response.start_up_b(s, c(0.), enemy(0.)));
+    assert!(response.start_sequence(s, c(0.), enemy(0.)));
     assert!(!response.up_b_delivery_started());
     response.sample(true, settings(), c(0.), Some(enemy(0.)));
     response.attempted_up_special(0, 2);
@@ -224,7 +215,7 @@ fn up_b_tracking_protection_requires_a_delivered_packet_or_native_confirmation()
     response.mapped_up_special(1, 2);
     assert!(response.up_b_delivery_started());
     let mut native = Response::default();
-    native.start_up_b(s, c(0.), enemy(0.));
+    native.start_sequence(s, c(0.), enemy(0.));
     native.sample(
         true,
         settings(),
@@ -305,10 +296,6 @@ fn native_grab_receipt_expires_only_after_actual_progress_or_scope_loss() {
     assert!(h.pending());
     h.observe_native(false, None);
     assert!(!h.pending());
-}
-#[test]
-fn retired_rule_control_is_rejected_instead_of_reserving_manual_jump() {
-    assert!(Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.rule]\nstart_delay=0\nreaction=roll:any:0:20:12:any:1:toggle_x\nactions=jab:4\n")).is_err());
 }
 #[test]
 fn duplicate_receipts_cannot_spend_the_four_packet_grab_budget() {

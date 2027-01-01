@@ -16,7 +16,7 @@ Post-shieldstun grab startup uses the fighter chart. The Trainer entries use [Sq
 | [Fighter overrides](reference/fighter-overrides.csv) | Explicit values supplied by each fighter file |
 | [Fighter facts](reference/fighter-facts.csv) | Baseline stats, inclusive animation-frame spans, landing lag, and approximate grab reach |
 
-The recipe and override tables omit both counter bindings (including Lucina’s Y hold) and retired counter/reflector settings. Manual down-special recipes remain listed, even when named Counter. Compare with your installed TOML before assuming a default or override. Native frame data describes animations, while recipe durations describe input. Separate active spans preserve multihit gaps. Blank entries indicate unavailable reference data.
+The recipe table includes saved hold-to-counter bindings. The tables omit retired counter toggles and reflector settings. Manual down-special recipes remain listed, even when named Counter. Compare with your installed TOML before assuming a default or override. Native frame data describes animations, while recipe durations describe input. Separate active spans preserve multihit gaps. Blank entries indicate unavailable reference data.
 
 ## Code organization
 
@@ -27,14 +27,16 @@ The recipe and override tables omit both counter bindings (including Lucina’s 
 
 ## Shared helpers and fighter settings
 
-- **Spacing and shield grabs** use the same rules for every fighter. Native reach, timing and saved settings can differ; there are no fighter-name shortcuts.
-- **Idle crouch** is available to everyone and starts off. **Tilt turning** is configurable in every profile. Only Kirby and Lucina default to turning for down tilt. Forward and up default off; explicit profile values override those defaults.
+- **Spacing and shield grabs** use the same rules for every fighter. Native reach, timing and saved settings can differ. A single tilt tap uses the first or light hit when unambiguous. Distance and equipment variants need additional evidence.
+- **Shield backups** use the current fighter’s saved recipe. Immediate up smashes, jump attacks and up specials each require their own native permission. A missing backup leaves the player in control if a grab is unavailable.
+- **Up-special drift** comes from the saved controller sequence. The current fighter’s native recovery states confirm the move. A change to an unrelated state ends the response. Ordinary throws remain manual.
+- **Idle crouch** is available to everyone and starts off. **Tilt turning** is configurable in every profile. All turn directions start off. The included Kirby and Lucina profiles explicitly enable down tilt. Lucina also enables up tilt.
 - **Kirby only:** `fighters/kirby.rs` handles confirmed side-/down-tilt trips and first-hit forward-air follow-ups. Follow-ups retain their press/release through duplicate native frames; changed trip-target facts can cancel a follow-up but cannot advance another smash flick.
-- **Lucina** supports [hold-to-counter](ASSISTS.md) with a saved `counter_hold` binding on Y. Counter toggle and automatic reflectors are retired. You can still assign a manual `down_special` recipe.
+- **[Hold to counter](ASSISTS.md)** is available on Y for Incineroar (frame 3), Lucario and Little Mac (5), Marth and Lucina (6), Palutena, Shulk and Corrin (7), Roy, Chrom, Greninja and Bayonetta (8), and Ike (9). These are defensive startup frames before input delay. Only Lucina ships with the binding selected. Counter toggle and automatic reflectors are retired. You can still assign a manual `down_special` recipe.
 
 ## Fighter-specific notes
 
-- **Bowser** uses saved drift and grab responses. Ordinary native throws remain manual. **Luigi** and **Captain Falcon** have separate grab references and profile keys.
+- **Luigi** and **Captain Falcon** have separate grab references and profile keys.
 - **Samus and Dark Samus** have independent profiles. Check airborne state before R when writing tether inputs and account for missile travel.
 - **K. Rool and Isabelle** keep separate body-hit and projectile assumptions. Disconnected active spans, slingshot travel, and offstage movement matter when calibrating their recipes.
 - **Sonic, Pac-Man, Little Mac, and Ness** need explicit actions and conditions for charge, resource, projectile, or recovery behavior. Check ground state before choosing a grounded attack or jump response.

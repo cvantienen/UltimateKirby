@@ -1,5 +1,5 @@
 //! In-match handoff regressions: final release delivery and incapacitation.
-use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
+use crate::support::FIXTURE_KIND;
 use crate::support;
 
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
@@ -9,7 +9,6 @@ use kirby_assist_core::shared::observations::gameplay::{
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
 use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::assistance::reaction_rules::Engine;
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
@@ -23,21 +22,9 @@ fn enemy(frame: f32) -> Opponent {
         ..support::timed_opponent(frame, [20., 0.])
     }
 }
-fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
-    Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
-    ))
-    .unwrap()
-    .entries()[0]
-        .sequence
-}
 #[test]
 fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_polls() {
-    let cat = Catalog::parse(
-        &format!("[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:30:10\nactions=up_special:1\n"),
-    )
-    .unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence("auto_roll:30:10", "up_special:1"));
     let mut engine = Engine::default();
     let mut owner = ActionOwnership::new();
     for frame in 0..=1 {
@@ -117,7 +104,7 @@ fn finished_auto_react_keeps_its_neutral_release_owned_through_duplicate_mapper_
     );
 }
 #[test]
-fn only_native_safety_can_preempt_a_committed_final_release() {
+fn committed_final_release_cannot_be_preempted() {
     for next in [Owner::Safety, Owner::Ledge] {
         let mut owner = ActionOwnership::new();
         let release = Intent::input_sequence(Owner::AutoReact, SEQUENCE_BUTTONS);
@@ -138,11 +125,7 @@ fn only_native_safety_can_preempt_a_committed_final_release() {
                     }
                 ]
             ),
-            Some(if next == Owner::Safety {
-                next
-            } else {
-                Owner::AutoReact
-            })
+            Some(Owner::AutoReact)
         );
     }
 }
@@ -165,7 +148,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         kirby_assist_core::fighters::native_states::status::REBIRTH,
     ] {
         for actions in ["up_special:4,drift:opponent:1:65", "hold_until_manual:b:0:0"] {
-            let mut tape = InputTimeline::new(sequence(actions), enemy(0.));
+            let mut tape = InputTimeline::new(support::roll_getup(actions), enemy(0.));
             assert_ne!(
                 tape.sample(
                     AssistSettings::default(),
@@ -205,7 +188,7 @@ fn knockdown_and_rebound_cancel_existing_inputs_but_getups_and_specials_do_not()
         kirby_assist_core::fighters::native_states::status::OTTOTTO_WAIT,
         kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
     ] {
-        let mut tape = InputTimeline::new(sequence("up_special:4"), enemy(0.));
+        let mut tape = InputTimeline::new(support::roll_getup("up_special:4"), enemy(0.));
         tape.sample(
             AssistSettings::default(),
             context(0., 0),
@@ -243,7 +226,7 @@ fn grounded_damage_interrupts_a_fixed_automatic_grab() {
     ] {
         let mut assist = OutOfShield::new();
         let mut native = Context {
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             ..support::shield_context(
                 FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::status::GUARD,

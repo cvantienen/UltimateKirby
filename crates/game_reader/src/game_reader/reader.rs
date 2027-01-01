@@ -27,7 +27,6 @@ const CONTACT_MASKS: [u32; 4] = [0x8, 0x2, 0x4, 0x1];
 #[derive(Clone, Copy)]
 struct Frame {
     callback: u64,
-    tick: Option<u32>,
     sample: MatchSample,
 }
 
@@ -59,14 +58,24 @@ impl Reader {
         RECENT.with(|slot| *slot.borrow_mut() = None);
     }
 
+    // An unverified clock permits a single callback only, never cross-poll reuse.
+    fn tick_current(&self) -> bool {
+        self.tick.is_none() || super::frame_clock::counter() == self.tick
+    }
+
     /// Both consumers run in synchronous game callbacks. A controller index
     /// requests the human player's view. A recorder requests the entire roster.
     pub unsafe fn read(&mut self, index: Option<i32>) -> Option<MatchSample> {
-        if self.tick.is_some() && super::frame_clock::counter() != self.tick {
+        if !self.tick_current() {
             Self::clear();
             return None;
         }
         if observations::recording_active() != Some(true) {
+            Self::clear();
+            return None;
+        }
+        let mode = super::scene::current();
+        if index.is_some() && mode.is_some_and(|m| m.spectator_only()) {
             Self::clear();
             return None;
         }
@@ -90,14 +99,11 @@ impl Reader {
         let stage = game::stage_id();
         let stage_id = (stage >= 0).then_some(stage);
         let training = game::is_training_mode();
-        #[cfg(not(test))]
-        let mode = super::scene::current();
 
         let previous = RECENT.with(|slot| {
             slot.borrow().as_ref().filter(|frame| {
-                #[cfg(not(test))]
                 if frame.sample.context.mode != mode { return false; }
-                (frame.callback == self.callback || self.tick.is_some() && frame.tick == self.tick)
+                (frame.callback == self.callback || self.tick.is_some() && frame.sample.context.tick == self.tick)
                     && stage_id.is_some() && frame.sample.stage_id == stage_id
                     && frame.sample.context.training == training
                     && frame.sample.context.entries == roster.entries
@@ -108,7 +114,7 @@ impl Reader {
         let reusable = previous.and_then(|mut frame| {
             for (id, fighter) in ids.iter().zip(&mut frame.sample.fighters) {
                 if id.is_none() { continue; }
-                if fighter.as_ref().is_none_or(|f| {
+                if fighter.as_mut().is_none_or(|f| {
                     !timing_matches(f) || (frame.callback != self.callback && !can_reuse_pose(f))
                 }) {
                     Self::clear();
@@ -131,7 +137,7 @@ impl Reader {
                 sample.context = super::sampling::MatchContext {
                     unresolved_entries: missing,
                     entries: roster.entries,
-                    #[cfg(not(test))]
+                    tick: self.tick,
                     mode,
                     training,
                     slow_rate: game::slow_rate(),
@@ -173,17 +179,16 @@ impl Reader {
             }
         }
         let active = observations::recording_active() == Some(true);
-        #[cfg(not(test))]
         let active = active && super::scene::current() == mode;
         let active = active && game::is_training_mode() == training;
         let same_stage = active && game::stage_id() == stage;
-        if !same_stage || self.tick.is_some() && super::frame_clock::counter() != self.tick {
+        if !same_stage || !self.tick_current() {
             Self::clear();
             return None;
         }
         if cacheable {
             RECENT.with(|slot| *slot.borrow_mut() = Some(Frame {
-                callback: self.callback, tick: self.tick, sample,
+                callback: self.callback, sample,
             }));
         }
         if let Some(local) = local {
@@ -264,17 +269,6 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
     let scale = read!(scale, object);
     let motion_end = read!(motion_end_frame, object);
     let active_attacks = objects::attack_mask(object);
-    use super::sampling::{fields, TransitionWords, FIRST_TERM, TERM_COUNT};
-    let mut words = TransitionWords::default();
-    for index in 0..TERM_COUNT {
-        if read!(transition_enabled, object, FIRST_TERM + index as i32) {
-            words[index / 64] |= 1 << (index % 64);
-        }
-    }
-    let mut character = [0; fields::WIDTH];
-    for (index, &(_, key)) in fields::character(kind).iter().enumerate() {
-        character[index] = work_bits(object, key);
-    }
     let inputs = super::sampling::InputHistory {
         buttons: read!(input_buttons, object),
         previous_buttons: read!(input_previous_buttons, object),
@@ -314,12 +308,7 @@ pub(crate) unsafe fn read_fighter(id: u32) -> Option<FighterSample> {
             .then_some(JumpCounts { used: jumps_used, maximum: jumps_maximum }),
         ground_contact,
         hit_status: (0..=3).contains(&hit_status).then_some(hit_status),
-        transitions: OBSERVED_TRANSITIONS.map(|term| {
-            let index = (term - FIRST_TERM) as usize;
-            words[index / 64] & (1 << (index % 64)) != 0
-        }),
-        transition_words: Some(words),
-        character: Some(character),
+        transitions: OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term)),
         ..identity.additional
     };
     if position_z.is_finite() && scale.is_finite() && scale > 0.
@@ -420,11 +409,14 @@ unsafe fn additional_surfaces(facts: &mut AdditionalFighterFacts, object: *mut g
 
 /// A later callback may observe a new attack or input during the same tick.
 /// Retain same-callback sharing without rescanning all slots on every query.
-unsafe fn can_reuse_pose(f: &FighterSample) -> bool {
+unsafe fn can_reuse_pose(f: &mut FighterSample) -> bool {
     if !f.has_recording_pose() { return false; }
     let Some(object) = objects::accessor(f.id) else { return false };
     let Some(input) = f.additional.inputs else { return false };
-    game::facing(object) == f.facing
+    // Input permissions can change even when the pose and motion frame are frozen.
+    f.additional.transitions = OBSERVED_TRANSITIONS.map(|term| read!(transition_enabled, object, term));
+    [game::is_link(object, 0), game::is_link(object, 2)] == f.capture_links
+        && game::facing(object) == f.facing
         && CONTACT_MASKS.into_iter().zip(f.additional.ground_contact)
             .all(|(mask, touched)| game::ground_touch(object, mask) == touched)
         && game::input_triggers(object) == input.triggers
@@ -574,6 +566,20 @@ pub(crate) fn with_current<T>(read: impl FnOnce(&MatchSample, Instant) -> T) -> 
     })
 }
 
+/// A fresh wall-clock timestamp alone cannot authorize a report across a scene or tick change.
+/// Copy the fence before making native calls so reentry never borrows the lease twice.
+pub(crate) unsafe fn mapper_scene_current() -> bool {
+    let Some((stage, training, mode, tick)) = with_current(|sample, _| {
+        (sample.stage_id, sample.context.training, sample.context.mode, sample.context.tick)
+    }) else { return false };
+    observations::battle_menu_ready_go() == Some(true)
+        && stage == Some(game::stage_id())
+        && training == game::is_training_mode()
+        && mode == super::scene::current()
+        && !mode.is_some_and(|m| m.spectator_only())
+        && tick.is_none_or(|t| super::frame_clock::counter() == Some(t))
+}
+
 /// Copy one fighter or the lease identity without copying the full roster.
 pub(crate) fn current_fighter(id: u32) -> Option<FighterSample> {
     with_current(|sample, now| sample.fighter(id, now)).flatten()
@@ -708,29 +714,43 @@ pub unsafe fn fighter_kind(id: u32) -> i32 {
 }
 
 
+// Preserve the scene through temporary route loss, including death and rebirth.
+// A scene change can occur without an intervening idle callback.
 struct Publication {
     generation: u64,
     update: u64,
+    scene: Option<super::sampling::BattleScene>,
+    // Only the host harness queries the last publication. Live consumers use
+    // the synchronous lease and do not need another copy of the full roster.
+    #[cfg(test)]
     latest: Option<MatchSample>,
 }
 
 impl Publication {
     const fn new() -> Self {
-        Self { generation: 0, update: 0, latest: None }
-    }
-
-    fn suspend(&mut self) { self.latest = None; }
-
-    fn invalidate(&mut self) {
-        self.suspend();
-        self.generation = self.generation.wrapping_add(1);
+        Self {
+            generation: 0,
+            update: 0,
+            scene: None,
+            #[cfg(test)]
+            latest: None,
+        }
     }
 
     fn publish(&mut self, mut sample: MatchSample) -> MatchSample {
+        if let Some((scene, changed)) = sample.battle_scene(self.scene) {
+            self.scene = Some(scene);
+            if changed {
+                self.generation = self.generation.wrapping_add(1);
+            }
+        }
         self.update = self.update.wrapping_add(1);
         sample.generation = self.generation;
         sample.update = self.update;
-        self.latest = Some(sample);
+        #[cfg(test)]
+        {
+            self.latest = Some(sample);
+        }
         sample
     }
 }
@@ -740,8 +760,8 @@ use crate::live::controller;
 thread_local! {
     static SAMPLER: RefCell<Publication> = const { RefCell::new(Publication::new()) };
     static REVISION: Cell<u64> = const { Cell::new(0) };
-    static PUBLISHED_REVISION: Cell<u64> = const { Cell::new(0) };
 }
+
 pub(crate) unsafe fn sample_mapper(
     wrapper: *mut std::ffi::c_void, index: i32, reader: &mut Reader,
 ) -> Option<MatchSample> {
@@ -773,12 +793,19 @@ pub(crate) unsafe fn sample_mapper(
         suspend();
         return None;
     }
+    // The player selection can change on the settings thread during a read.
+    if crate::live::PLAYER.load(std::sync::atomic::Ordering::Acquire) != player {
+        invalidate();
+        return None;
+    }
     if REVISION.with(Cell::get) != revision {
         return None;
     }
-    let sample = SAMPLER.with(|sampler| sampler.borrow_mut().publish(sample));
-    PUBLISHED_REVISION.with(|value| value.set(revision));
-    (REVISION.with(Cell::get) == revision).then_some(sample)
+    if !reader.tick_current() {
+        suspend();
+        return None;
+    }
+    Some(SAMPLER.with(|sampler| sampler.borrow_mut().publish(sample)))
 }
 
 /// Re-establishes capture admission after the native mapper has returned.
@@ -803,34 +830,30 @@ pub(crate) unsafe fn capture_current(sample: &MatchSample, index: i32) -> bool {
 /// Copied lifecycle fence only: this never samples additional fighters.
 #[cfg(test)]
 pub(crate) fn packet_fence() -> Option<(u64, u64, Instant)> {
-    let revision = REVISION.with(Cell::get);
-    let fence = SAMPLER.with(|sampler| {
-        sampler.borrow().latest.as_ref().map(|latest| (latest.generation, revision, latest.captured))
-    })?;
-    (PUBLISHED_REVISION.with(Cell::get) == revision
-        && REVISION.with(Cell::get) == revision).then_some(fence)
+    SAMPLER.with_borrow(|sampler| {
+        let latest = sampler.latest.as_ref()?;
+        Some((latest.generation, REVISION.get(), latest.captured))
+    })
 }
 
 fn suspend() {
-    REVISION.with(|revision| revision.set(revision.get().wrapping_add(1)));
-    SAMPLER.with(|sampler| sampler.borrow_mut().suspend());
+    REVISION.set(REVISION.get().wrapping_add(1));
+    #[cfg(test)]
+    SAMPLER.with_borrow_mut(|sampler| sampler.latest = None);
 }
 
 pub fn invalidate() {
     Reader::clear();
-    REVISION.with(|revision| revision.set(revision.get().wrapping_add(1)));
-    SAMPLER.with(|sampler| sampler.borrow_mut().invalidate());
+    suspend();
+    SAMPLER.with_borrow_mut(|sampler| {
+        sampler.scene = None;
+        sampler.generation = sampler.generation.wrapping_add(1);
+    });
 }
 
+#[cfg(test)]
 pub fn latest() -> Option<MatchSample> {
-    let revision = PUBLISHED_REVISION.with(Cell::get);
-    if REVISION.with(Cell::get) != revision { return None; }
-    let sample = SAMPLER.with(|sampler| sampler.borrow().latest)?;
+    let sample = SAMPLER.with_borrow(|sampler| sampler.latest)?;
     let fighter = sample.fighter(sample.local, Instant::now())?;
-    if matches!(fighter.status, game_reader_api::fighters::native_states::status::DEAD
-        | game_reader_api::fighters::native_states::status::REBIRTH) {
-        return None;
-    }
-    (REVISION.with(Cell::get) == revision).then_some(sample)
+    fighter.has_combat_state().then_some(sample)
 }
-

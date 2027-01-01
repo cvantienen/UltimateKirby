@@ -75,7 +75,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     frame: &OverlayFrame,
     menu_ready_go: Option<bool>,
     menu_training_mode: bool,
-) -> Option<(u32, bool)> {
+) -> Option<(u32, u32, bool)> {
     let Ok(mut state) = STATE.try_lock() else {
         return None;
     };
@@ -95,6 +95,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     run_settings_menu(&mut state, frame, policy_buttons, menu_training_mode, kind);
     let battle = state.presentation.menu_battle_active;
     let menu = state.presentation.settings_menu.as_mut()?;
+    let navigation = menu.navigation_consumed();
     let reset = menu.take_assistance_reset();
     if menu.assistance_off() || reset {
         let reserved = menu.consumed;
@@ -102,11 +103,11 @@ pub(super) unsafe fn update_mapper_menu_and_input(
             state.interrupt_report();
             attack_sources::clear();
         }
-        return Some((reserved, false));
+        return Some((reserved, navigation, false));
     }
     let reserved = kirby_assist_core::shared::native_input::menu_button_reservation(
         battle, menu.consumed, menu.builtin_consumed,
-    );
+    ) | navigation;
     let layout = frame.config.control_layout;
     let manual = layout.unreserved_buttons(frame.physical.held, reserved);
     let [x, y] = frame.physical_stick;
@@ -118,7 +119,7 @@ pub(super) unsafe fn update_mapper_menu_and_input(
     {
         apply_menu_modes(&mut state);
     }
-    Some((reserved, true))
+    Some((reserved, navigation, true))
 }
 
 /// Records this poll's physical input, advances the local scheduling tick and
@@ -189,8 +190,7 @@ pub(super) fn run_settings_menu(
     if changed && state.presentation.menu_battle_active && has_fighter && !bindings_blocked {
         state.cancel_manual_tools();
     }
-    // L remains an assist trigger; Up remains available to bindings
-    // diagonals. Menu-consumed sides/Down never reach tools.
+    // Only unreserved physical controls reach gameplay tools.
     state.delivery.raw_buttons = match state.presentation.settings_menu.as_ref() {
         Some(menu) => {
             menu.display_battle(state.presentation.menu_battle_active);
@@ -318,22 +318,12 @@ pub(super) mod standalone_menu {
             }
             track_menu_battle(&mut state, index, true, menu_ready_go);
             let battle_active = state.presentation.menu_battle_active;
-            // Arena lobbies and spectators can report Ready-Go without a local fighter.
-            // Observe the selected pad for presentation only; never reserve native input.
-            if menu_ready_go == Some(true) && !training && !battle_active {
-                let menu = state.presentation.settings_menu
-                    .get_or_insert_with(settings_menu::SettingsMenu::default);
-                menu.input(settings_menu::MenuInput::from_controller(config, physical.held, false));
-                menu.display_battle(false);
-                return None;
-            }
-            let local_fighter_current = local_route_current(&state, index);
-            let fighter_kind =
-                local_fighter_current.then_some(state.presentation.menu_fighter_kind).flatten();
-            // This fallback cannot deliver a sequence. Never arm a press using
-            // the previous observation when the current poll was not admitted.
+            // A retained menu can outlive its fighter, including when a player
+            // starts watching the next round without an idle callback.
+            let presentation_only = !training && menu_ready_go != Some(false);
+            let local_fighter_current = !presentation_only && local_route_current(&state, index);
             let input = settings_menu::MenuInput {
-                fighter_kind,
+                fighter_kind: local_fighter_current.then_some(state.presentation.menu_fighter_kind).flatten(),
                 ..settings_menu::MenuInput::from_controller(config, physical.held, training)
             };
             let local_fighter_available =
@@ -349,12 +339,15 @@ pub(super) mod standalone_menu {
                 menu.consumed
             };
             menu.display_battle(battle_active);
+            if presentation_only {
+                return None;
+            }
             if menu.assistance_off() {
                 menu_consumed
             } else {
                 kirby_assist_core::shared::native_input::menu_button_reservation(
                     battle_active, menu_consumed, menu.builtin_consumed,
-                )
+                ) | menu.navigation_consumed()
             }
         };
         controller::consume_menu_input(controller, consumed)
@@ -374,7 +367,7 @@ pub(super) mod standalone_menu {
     pub(in crate::live::mapper) fn pass_monitor_chord(config: &Config, physical: ButtonTrace) -> bool {
         if !kirby_assist_core::settings_menu::monitor_chord(
             config.control_layout.policy_buttons(physical.held),
-        ) {
+        ) || training::menu_owns_navigation(physical.held) {
             return false;
         }
         if let Ok(mut state) = STATE.try_lock() {

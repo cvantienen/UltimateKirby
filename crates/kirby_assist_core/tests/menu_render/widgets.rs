@@ -1,9 +1,9 @@
 #[test]
 fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     use kirby_assist_core::fighters::fighter_tuning::{AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT};
-    use kirby_assist_core::sequence_config::persist;
+    use kirby_assist_core::sequence_config::toml_format::persist;
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     m.begin_match();
     input(&mut m, p, 0, false);
@@ -11,6 +11,9 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
     input(&mut m, p, 0, false);
     direct_command(&mut m, p, "Assist settings", false);
     assert!(m.modes_menu);
+    let runtime = kirby_assist_core::live_input::LiveConfig::default();
+    assert_eq!(m.damage_sticks(), [runtime.auto_di.enabled, runtime.auto_sdi]);
+    m.set_damage_defaults([false; 2]);
     assert_eq!(m.damage_sticks(), [false; 2]);
     let before = view::build(p, &m, false, 0).unwrap();
     for row in [MenuRow::AutoDi, MenuRow::AutoSdi] {
@@ -54,15 +57,14 @@ fn damage_toggles_are_independent_persisted_and_invalidate_cached_rows() {
         [false, true],
         "saved OFF overrides startup ON"
     );
-    let source = "[universal.settings]\nauto_di=true\n[bowser.neutral.keep]\nstart_delay=0\nactions=grab:4\n";
-    let saved = persist::update_tuning(source, 15, m.tuning).unwrap();
-    assert!(saved.contains("[universal.settings]\nauto_di=true"));
-    assert!(saved.contains("[bowser.neutral.keep]\nstart_delay=0\nactions=grab:4"));
-    let parsed = Catalog::parse(&saved).unwrap();
-    let tuning = parsed.tuning.get(&15).unwrap();
+    let source = format!("[{}.neutral.keep]\nstart_delay=0\nactions='grab:4'\n", support::FIXTURE_NAME);
+    let saved = persist::update_tuning(&source, FIXTURE_KIND, m.tuning).unwrap();
+    let parsed = Catalog::parse_toml(&saved).unwrap();
+    assert_eq!(parsed.entries(), Catalog::parse_toml(&source).unwrap().entries());
+    let tuning = parsed.tuning.get(&FIXTURE_KIND).unwrap();
     assert_eq!(tuning.0[AUTO_DI_DEFAULT], Some(0.));
     assert_eq!(tuning.0[AUTO_SDI_DEFAULT], Some(1.));
-    assert!(Catalog::parse("[bowser.settings]\nauto_di_default=1\n").is_err());
+    assert!(Catalog::parse_toml(&format!("[{}.settings]\nauto_di_default=1\n", support::FIXTURE_NAME)).is_err());
 }
 
 #[test]
@@ -112,7 +114,7 @@ fn custom_widgets_register_terminal_cursor_before_ending_native_containers() {
 #[test]
 fn native_controls_follow_controller_state_without_a_second_input_owner() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     for category in [4, MenuSelection::APPEARANCE_CATEGORY] {
@@ -138,7 +140,7 @@ fn native_controls_follow_controller_state_without_a_second_input_owner() {
 #[test]
 fn typed_rows_do_not_duplicate_text_fragments() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let snapshot = view::build(profile, &menu, false, 0).unwrap();
@@ -261,7 +263,7 @@ fn wrapped_choice_values_do_not_add_an_empty_control_above_the_text() {
 #[test]
 fn studio_and_property_tables_prioritize_content_and_values() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(0);
     menu.menu_action_cursor = None;
@@ -377,7 +379,7 @@ fn fighter_settings_use_cached_choices_without_mutating_defaults() {
     use kirby_assist_core::fighters::fighter_tuning;
     use kirby_assist_core::fighters::fighter_tuning::Tuning;
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(3);
@@ -448,7 +450,7 @@ fn fighter_settings_use_cached_choices_without_mutating_defaults() {
 #[test]
 fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(2);
@@ -467,7 +469,7 @@ fn assistance_page_keeps_toggles_separate_and_renders_compact_controls() {
 #[test]
 fn short_pages_shrink_without_changing_saved_height_or_width() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -491,7 +493,7 @@ fn short_pages_shrink_without_changing_saved_height_or_width() {
 #[test]
 fn telemetry_page_shrinks_without_mutating_saved_geometry() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
@@ -508,9 +510,9 @@ fn telemetry_page_shrinks_without_mutating_saved_geometry() {
 }
 
 #[test]
-fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
+fn saved_geometry_is_preserved_when_usable_and_adaptive_layout_stays_on_screen() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     for (width, height) in [(240, 360), (420, 360), (1200, 680)] {
@@ -528,8 +530,15 @@ fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
                 render_default(&snapshot, 1280.0, 720.0);
                 TRACE.with(|t| {
                     let t = t.borrow();
-                    assert_eq!(t.window_size[0], width as f32);
-                    assert!(t.window_size[1] > 0. && t.window_size[1] <= height as f32);
+                    if width >= 420 {
+                        assert_eq!(t.window_size[0], width as f32);
+                        assert!(t.window_size[1] <= height as f32);
+                    } else {
+                        assert!(t.window_size[0] >= width as f32);
+                    }
+                    let frame = t.finished.iter().find(|r| r.name == "##saved_options").unwrap();
+                    assert!(frame.y <= frame.height + 1., "page {category}, picker {picker}");
+                    assert!(t.position[0] >= 0. && t.position[1] >= 0.);
                     assert!(t.position[0] + t.window_size[0] <= 1280.0);
                     assert!(t.position[1] + t.window_size[1] <= 720.0);
                     assert_eq!(t.flags & bindings::ImGuiWindowFlags_AlwaysAutoResize, 0);
@@ -542,17 +551,51 @@ fn saved_geometry_is_exact_on_every_page_and_clamped_inside_canvas() {
 }
 
 #[test]
+fn long_status_never_crowds_out_the_focused_command_or_page() {
+    let profiles = profiles();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
+    let mut menu = MenuSelection::new(&p.menu_options);
+    menu.menu_hidden = false;
+    menu.set_training_category(0);
+    menu.menu_action_cursor = Some(0);
+    menu.appearance.width = 240;
+    menu.appearance.height = 360;
+    menu.appearance.text_size = 24;
+    for scale in [50, 100, 200] {
+        menu.appearance.scale = scale;
+        let mut snapshot = view::build(p, &menu, false, 0).unwrap();
+        for detail in ["long path ".repeat(50), "a\r\nb\n".repeat(25)] {
+            snapshot.status = Some(std::ffi::CString::new(format!("Save failed: {detail}")).unwrap());
+            for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
+                render_default(&snapshot, width, height);
+                TRACE.with(|t| {
+                    let t = t.borrow();
+                    let frame = t.finished.iter().find(|r| r.name == "##saved_options").unwrap();
+                    let page = t.finished.iter().find(|r| r.name == "##workspace").unwrap();
+                    assert!(page.height >= menu.appearance.font_size(height) * 2.);
+                    assert!(frame.y <= frame.height + 1.);
+                    assert!(t.text.iter().any(|s| s.starts_with("Save failed") && !s.contains(['\r', '\n'])));
+                    assert!(t.text.iter().any(|s| s == snapshot.commands[0].to_str().unwrap()));
+                });
+            }
+        }
+    }
+}
+
+#[test]
 fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
         menu.set_training_category(category as u8);
-        {
+        for (panel_width, panel_height) in [(480, 560), (240, 360), (240, 680), (1200, 360)] {
+            menu.appearance.width = panel_width;
+            menu.appearance.height = panel_height;
             for (width, height) in [(640.0, 360.0), (1280.0, 720.0), (1920.0, 1080.0)] {
-                for scale in [50, 200] {
-                    for text in [12, 24] {
+                for scale in [50, 100, 200] {
+                    for text in [12, 17, 24] {
                         menu.appearance.scale = scale;
                         menu.appearance.text_size = text;
                         let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -567,6 +610,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                         }
                         TRACE.with(|t| {
                             let t = t.borrow();
+                            assert!(t.window_size[0] <= width && t.window_size[1] <= height);
                             assert!(
                                 t.smallest_font >= menu.appearance.font_size(height) - 0.001,
                                 "unreadable font {} category {category}",
@@ -579,7 +623,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
                                 .unwrap();
                             assert!(
                                 frame.y <= frame.height + 1.0,
-                                "frame overflow category {category}: {} > {}",
+                                "frame overflow category {category} at {width}x{height}, panel {panel_width}x{panel_height}, scale {scale}, text {text}: {} > {}",
                                 frame.y,
                                 frame.height
                             );
@@ -619,7 +663,7 @@ fn measured_workspace_keeps_controller_focus_and_frame_inside_extreme_panels() {
 #[test]
 fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_content() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -749,7 +793,7 @@ fn real_editor_and_library_routes_keep_focus_visible_without_mutating_cached_con
 #[test]
 fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_controls() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let menu = MenuSelection::new(&p.menu_options);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
     snapshot.details=(0..50).map(|_| view::Detail {
@@ -771,7 +815,7 @@ fn overflowing_static_context_is_disclosed_without_shrinking_or_claiming_scroll_
 #[test]
 fn oversized_unfocused_form_discloses_unreachable_text_at_readable_size() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let menu = MenuSelection::new(&p.menu_options);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
     snapshot.mode = 2;

@@ -101,7 +101,7 @@ fn interrupting_an_active_response_does_not_restart_it_and_new_grab_rearms() {
             .requested,
         0
     );
-    assert!(!t.reserves_response(Some(getup)));
+    assert!(!t.needs_response_observation());
     assert_eq!(t.action_name(), "await_new_ledge_visit");
     let hang = Opponent {
         cliff_position: Some([-10.0, 0.0]),

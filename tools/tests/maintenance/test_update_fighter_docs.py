@@ -51,7 +51,7 @@ class FighterDocsTests(unittest.TestCase):
             "counter": {"name": "Counter", "actions": "down_special:4"},
         }}
         rows = list(docs.recipe_rows(("Lucina", "lucina", 22), document))
-        self.assertEqual([(row[4], row[-1]) for row in rows], [("counter", "down_special:4")])
+        self.assertEqual([(row[4], row[-1]) for row in rows], [("hold", ""), ("counter", "down_special:4")])
 
     def test_outputs_preserve_authored_notes_and_emit_current_download_tables(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:

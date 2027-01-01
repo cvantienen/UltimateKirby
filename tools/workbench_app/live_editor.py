@@ -89,7 +89,7 @@ class LiveEditor:
             host = private_ipv4(data.get('host'))
             token = data.get('token')
             if not isinstance(token, str) or not re.fullmatch('[0-9a-fA-F]{12}', token):
-                raise ValueError('Enter the 12-character pairing code shown on the TCP page')
+                raise ValueError('Enter the 12-character pairing code shown on the Connections page')
             require_direct_lan_route(host)
             self._close()
             try:
@@ -102,7 +102,7 @@ class LiveEditor:
                 self.peer.settimeout(20)
             except (OSError, ValueError, RuntimeError):
                 self._close()
-                raise RuntimeError('Pairing failed. Check the current code and enable Live Editor on the TCP page.') from None
+                raise RuntimeError('Pairing failed. Check the current code and enable Live Editor on the Connections page.') from None
             self.host = host
             self.session = secrets.token_hex(16)
             return dict(self.state(), session=self.session)

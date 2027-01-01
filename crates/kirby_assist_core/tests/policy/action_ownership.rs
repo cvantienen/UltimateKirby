@@ -173,7 +173,7 @@ fn safety_overlap_replays_button_ownership_from_the_selected_phase() {
 }
 
 #[test]
-fn delivered_sequences_survive_mode_changes_but_not_safety_or_grab_avoidance() {
+fn delivered_sequences_survive_mode_changes_and_new_defense() {
     use Owner::*;
     for owner in [Ledge, OutOfShield, AutoReact, OptionRead, Trip, Fair, Trump] {
         for interrupt in [Safety, GrabDodge] {
@@ -185,7 +185,9 @@ fn delivered_sequences_survive_mode_changes_but_not_safety_or_grab_avoidance() {
             for competitor in [OutOfShield, OptionRead, AutoReact, Defense, Spacing] {
                 assert_eq!(control.select(true, &[tape, intent(competitor, true)]), Some(owner));
             }
-            assert_eq!(control.select(true, &[tape, intent(interrupt, true)]), Some(interrupt));
+            assert_eq!(control.select(true, &[tape, intent(interrupt, true)]), Some(owner));
+            assert!(control.protected(owner));
+            assert_eq!(control.select(true, &[intent(interrupt, true)]), Some(interrupt));
             assert!(!control.protected(owner));
         }
     }
@@ -198,7 +200,9 @@ fn l_modes_preempt_unsubmitted_scripts_switch_cleanly_and_preserve_safety() {
             Owner::Trip, Owner::Fair, Owner::Trump, Owner::Ledge, Owner::Spacing, Owner::Safety] {
             let mut control = ActionOwnership::new();
             control.select(true, &[intent(previous, true)]);
-            let retained = matches!(previous, Owner::GrabDodge | Owner::Safety);
+            let retained = matches!(previous, Owner::GrabDodge | Owner::Safety)
+                || mode == Owner::Spacing && matches!(previous,
+                    Owner::AutoReact | Owner::OptionRead | Owner::OutOfShield | Owner::Trip | Owner::Fair);
             assert_eq!(control.set_l_mode_hold(Some(mode)), (previous != mode && !retained).then_some(previous));
             assert_eq!(control.allows(mode), !retained);
             control.release(previous);
@@ -235,7 +239,7 @@ fn held_spacing_reserves_modes_even_without_an_attack_packet() {
 
 #[test]
 fn native_survival_preempts_reactions_without_acknowledging_losing_tech() {
-    use kirby_assist_core::assistance::controller::action_owner::safety_output;
+    use kirby_assist_core::assistance::controller::action_owner::safety_output_with_deadline;
     use kirby_assist_core::assistance::survival::tech_input::TechOutput;
     for (mash, di, sdi) in [
         (Some([1., 0.]), None, None),
@@ -247,7 +251,7 @@ fn native_survival_preempts_reactions_without_acknowledging_losing_tech() {
         assert_eq!(control.select(true, &[reaction]), Some(Owner::AutoReact));
         assert!(control.allows(Owner::Safety));
         let tech = TechOutput { press: di.is_some(), ..Default::default() };
-        let (output, receipt) = safety_output(tech, mash, di, sdi);
+        let (output, receipt) = safety_output_with_deadline(tech, mash, di, sdi, false);
         assert_eq!(output.stick, mash.or(di).or(sdi));
         assert!(receipt.is_none());
         assert_eq!(control.select(true, &[reaction, intent(Owner::Safety, false)]),
@@ -260,7 +264,7 @@ fn native_survival_preempts_reactions_without_acknowledging_losing_tech() {
     let reaction = intent(Owner::AutoReact, true);
     control.select(true, &[reaction]);
     let tech = TechOutput { press: true, ..Default::default() };
-    let (_, receipt) = safety_output(tech, None, None, None);
+    let (_, receipt) = safety_output_with_deadline(tech, None, None, None, false);
     assert!(receipt.unwrap().press);
     assert_eq!(control.select(true, &[reaction, intent(Owner::Safety, false)]),
         Some(Owner::Safety));
@@ -302,7 +306,9 @@ fn committed_actions_keep_control_through_release_frames_and_passive_competitors
     for owner in [
         Owner::Ledge,
         Owner::AutoReact,
-        Owner::Fair,
+        Owner::GrabDodge,
+        Owner::OutOfShield,
+        Owner::OptionRead,
         Owner::Fair,
         Owner::Trip,
     ] {
@@ -329,9 +335,14 @@ fn committed_actions_keep_control_through_release_frames_and_passive_competitors
     }
 }
 #[test]
-fn native_safety_preempts_committed_reactions_and_scope_still_cancels() {
+fn safety_can_preempt_a_selected_reaction_before_its_first_delivery() {
     let mut control = ActionOwnership::new();
-    control.select(true, &[intent(Owner::AutoReact, true)]);
+    let reaction = intent(Owner::AutoReact, true);
+    let idle = Intent::passive(Owner::Safety, false);
+    assert_eq!(control.select(true, &[reaction]), Some(Owner::AutoReact));
+    assert_eq!(control.select(true, &[reaction, idle]), Some(Owner::AutoReact));
+    assert_eq!(control.select(true, &[reaction, intent(Owner::Safety, false)]), Some(Owner::Safety));
+    assert_eq!(control.select(true, &[reaction, idle]), Some(Owner::AutoReact));
     assert!(!control.allows(Owner::Ledge));
     assert!(!control.allows(Owner::Defense));
     assert_eq!(
@@ -354,48 +365,11 @@ fn native_safety_preempts_committed_reactions_and_scope_still_cancels() {
             &[intent(Owner::Trip, true), intent(Owner::Safety, false)]
         ),
         Some(Owner::Safety),
-        "native safety must preempt an active auto reaction"
+        "the pending trip follow-up has not sent any inputs"
     );
     assert_eq!(control.select(false, &[intent(Owner::Trip, true)]), None);
     assert!(control.allows(Owner::Ledge));
 }
-#[test]
-fn safety_preemption_respects_presence_and_releases_the_old_reservation() {
-    for committed in [false, true] {
-        let mut control = ActionOwnership::new();
-        let tape = intent(Owner::AutoReact, true);
-        control.select(true, &[tape]);
-        control.acknowledge_action(Owner::AutoReact);
-        control.set_ledge_priority(true);
-        control.set_automatic_suspended(true);
-        assert!(control.allows(Owner::Safety));
-        assert_eq!(
-            control.select(
-                true,
-                &[
-                    tape,
-                    Intent {
-                        owner: Owner::Safety,
-                        present: false,
-                        committed,
-                    }
-                ]
-            ),
-            Some(Owner::AutoReact)
-        );
-        assert_eq!(
-            control.select(true, &[tape, intent(Owner::Safety, committed)]),
-            Some(Owner::Safety)
-        );
-        assert_eq!(control.current_owner(), committed.then_some(Owner::Safety));
-        assert_eq!(control.select(true, &[tape]), None);
-        assert_eq!(
-            control.select(false, &[intent(Owner::Safety, committed)]),
-            None
-        );
-    }
-}
-
 #[test]
 fn explicit_manual_tools_yield_to_auto_react_and_confirmed_followups() {
     let manual = Owner::Trump;
@@ -530,19 +504,9 @@ fn priority_reads_interrupt_only_lower_ranked_tapes() {
 }
 #[test]
 fn posture_is_last_even_while_other_modes_are_only_preparing() {
-    for other in [
-        Owner::Safety,
-        Owner::OptionRead,
-        Owner::Trip,
-        Owner::Fair,
-        Owner::Fair,
-        Owner::Trump,
-        Owner::Ledge,
-        Owner::AutoReact,
-        Owner::Defense,
-        Owner::Turbo,
-    ] {
+    for other in Owner::ALL.into_iter().filter(|&owner| owner != Owner::Posture) {
         let mut control = ActionOwnership::new();
+        control.set_counter_watch(true);
         assert_eq!(
             control.select(true, &[intent(Owner::Posture, false)]),
             Some(Owner::Posture)
@@ -649,7 +613,7 @@ fn held_mode_resolution_preserves_spacing_and_custom_preview_precedence() {
         for ledge in [false, true] {
             for custom in [false, true] {
                 for reserved in [false, true] {
-                    let modes = HeldModes::resolve(None,
+                    let modes = HeldModes::resolve_controller(false, false,
                         spacing, ledge, custom, reserved);
                     let ledge_active = ledge && (!spacing || custom);
                     let expected_owner = if custom { None }
@@ -683,7 +647,7 @@ fn tilt_interrupts_only_passive_spacing_and_priority_is_order_independent() {
     assert!(!ActionOwnership::spacing_requested(true, output));
     output.controller.owned = MAPPER_A;
     output.attack = true;
-    assert!(!ActionOwnership::spacing_requested(true, output));
+    assert!(ActionOwnership::spacing_requested(true, output));
     output.attack = false;
     assert!(ActionOwnership::spacing_requested(true, output));
     assert_eq!(control.select(true, &[intent(Owner::Posture, false)]), Some(Owner::Posture));
@@ -712,7 +676,9 @@ fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
         let mut handoff = GrabHandoff::default();
         let mut control = ActionOwnership::new();
         let mut requests = [intent(owner, true), intent(Owner::Posture, false)];
-        handoff.observe(true, status::WAIT, situation::GROUND);
+        handoff.observe_native(true, Some(kirby_assist_core::shared::observations::gameplay::GameplayContext {
+            status: status::WAIT, situation: situation::GROUND, ..Default::default()
+        }));
         handoff.restrict(&mut requests);
         let winner = control.select(true, &requests);
         assert_eq!(winner, Some(owner));
@@ -727,7 +693,9 @@ fn scripted_grabs_from_neutral_keep_their_owner_and_block_competing_inputs() {
         handoff.mapped(1, winner, true, true, true);
         assert_eq!(handoff.restrict(&mut requests), 1 << Owner::Posture as u8);
         assert!(requests[0].present && !requests[1].present);
-        handoff.observe(true, status::CATCH, situation::GROUND);
+        handoff.observe_native(true, Some(kirby_assist_core::shared::observations::gameplay::GameplayContext {
+            status: status::CATCH, situation: situation::GROUND, ..Default::default()
+        }));
         assert!(!handoff.pending());
     }
 }
@@ -745,7 +713,7 @@ fn micro_steps_never_lock_reactions_or_share_a_guard_packet() {
         assert_eq!(control.select(true, &[step]), Some(Owner::Spacing));
         assert_eq!(control.current_owner(), None);
         let reaction = intent(owner, owner != Owner::Defense && owner != Owner::Safety);
-        let expected = if matches!(owner, Owner::Defense | Owner::GrabDodge | Owner::Safety) { owner } else { Owner::Spacing };
+        let expected = if owner == Owner::OutOfShield { Owner::Spacing } else { owner };
         assert_eq!(control.select(true, &[reaction, step]), Some(expected));
         let [ledge, blocked] = control.movement_intents(MovementProposals {
             auto_guarding: true, ledge_active: true, ..request
@@ -766,25 +734,29 @@ fn movement_override_distinguishes_steering_from_c_stick_and_rearms_on_neutral()
 }
 
 #[test]
-fn held_mode_cannot_promote_a_dodge_to_an_unrelated_punish() {
+fn spacing_yields_through_confirmed_dodge_followup_then_resumes() {
     let mut owner = ActionOwnership::new();
     owner.set_l_mode_hold(Some(Owner::Spacing));
     owner.select(true, &[intent(Owner::GrabDodge, true)]);
-    assert!(!owner.handoff(Owner::GrabDodge, Owner::OptionRead));
-    assert_eq!(owner.current_owner(), None);
+    assert!(owner.handoff(Owner::GrabDodge, Owner::OptionRead));
+    assert_eq!(owner.current_owner(), Some(Owner::OptionRead));
+    assert!(!owner.allows(Owner::Spacing));
+    owner.release(Owner::OptionRead);
     assert!(owner.allows(Owner::Spacing));
 }
 
 #[test]
-fn held_modes_keep_defense_but_block_new_offense_until_released() {
+fn spacing_yields_to_reactions_while_dedicated_ledge_playback_reserves_offense() {
     use Owner::*;
     for mode in [Spacing, Ledge] {
         let mut control = ActionOwnership::new();
         control.set_l_mode_hold(Some(mode));
+        control.set_shielding(true);
         for owner in [GrabDodge, Defense, Safety] { assert!(control.allows(owner)); }
         for owner in [AutoReact, OptionRead, OutOfShield, Trip, Fair] {
-            assert!(!control.allows(owner));
-            assert_eq!(control.select(true, &[intent(owner, true)]), None);
+            assert_eq!(control.allows(owner), mode == Spacing);
+            assert_eq!(control.select(true, &[intent(owner, true)]), (mode == Spacing).then_some(owner));
+            control.release(owner);
         }
         control.set_l_mode_hold(None);
         assert!(control.allows(AutoReact));
@@ -794,7 +766,7 @@ fn held_modes_keep_defense_but_block_new_offense_until_released() {
 #[test]
 fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() {
     use kirby_assist_core::assistance::controller::mode_rules::HeldModes;
-    let modes = HeldModes::resolve_committed_ledge(true, None,
+    let modes = HeldModes::resolve_controller(true, false,
         true, false, true, false);
     assert!(modes.ledge_active);
     assert!(!modes.spacing_active);
@@ -806,7 +778,7 @@ fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() 
     assert_eq!(ownership.select(true, &[intent(Owner::Ledge, true),
         intent(Owner::Spacing, true), intent(Owner::Trip, true)]), Some(Owner::Ledge));
     ownership.release(Owner::Ledge);
-    let released = HeldModes::resolve_committed_ledge(false, None, false, false, false, false);
+    let released = HeldModes::resolve_controller(false, false, false, false, false, false);
     assert!(!released.ledge_active);
     ownership.set_l_mode_hold(released.l_owner);
     ownership.set_automatic_suspended(released.automatic_suspended);
@@ -814,20 +786,36 @@ fn committed_ledge_mode_survives_release_and_competing_holds_until_completion() 
 }
 
 #[test]
-fn every_fresh_pair_has_one_winner_in_either_order() {
+fn every_subset_of_fresh_actions_has_the_same_winner_in_both_orders() {
     use Owner::*;
-    let order = [Safety, GrabDodge, Defense, OutOfShield, OptionRead, AutoReact,
-        Trip, Fair, Trump, Ledge, Spacing, Turbo, Posture];
-    for (index, &higher) in order.iter().enumerate() {
-        for &lower in &order[index + 1..] {
-            for pair in [[higher, lower], [lower, higher]] {
+    // Exercise all 16,384 subsets with an incoming attack and with just
+    // a shield tail. The expected order is independent of production ranks.
+    for incoming in [false, true] {
+        let mut order = [Safety, GrabDodge, Counter, Defense, OutOfShield, OptionRead, AutoReact,
+            Trip, Fair, Trump, Ledge, Spacing, Turbo, Posture];
+        if !incoming { order[3..=8].rotate_left(1); }
+        assert_eq!(order.len(), Owner::ALL.len());
+        assert!(Owner::ALL.iter().all(|owner| order.contains(owner)));
+        for subset in 0u16..1 << order.len() {
+            let mut inputs = Owner::ALL.map(|owner| Intent::passive(owner, false));
+            let mut mask = 0u16;
+            for (index, input) in inputs.iter_mut().enumerate() {
+                if subset & (1 << index) == 0 { continue; }
+                input.present = true;
+                input.committed = !matches!(input.owner, Safety | Defense | Counter | Turbo | Posture);
+                mask |= 1 << input.owner as u8;
+            }
+            let expected = order.iter().copied().find(|&owner| mask & (1 << owner as u8) != 0);
+            for _ in 0..2 {
                 let mut control = ActionOwnership::new();
-                control.set_guard_threat(true);
-                let proposals = pair.map(|owner| intent(owner, false));
-                let (winner, admitted) = control.select_with_mask(true, &proposals);
-                assert_eq!(admitted, (1 << higher as u8) | (1 << lower as u8));
-                assert_eq!(winner, Some(higher), "{pair:?}");
-                assert_eq!(control.current_owner(), None);
+                control.set_guard_threat(incoming);
+                control.set_counter_watch(true);
+                let (winner, admitted) = control.select_with_mask(true, &inputs);
+                assert_eq!(admitted, mask);
+                assert_eq!(winner, expected, "incoming={incoming}, mask={mask:#06x}");
+                assert_eq!(control.current_owner(), winner.filter(|&owner|
+                    inputs.iter().any(|i| i.owner == owner && i.committed)));
+                inputs.reverse();
             }
         }
     }
@@ -847,7 +835,8 @@ fn incoming_guard_beats_ordinary_followups_but_a_tail_only_blocks_movement() {
         control.acknowledge_action(other);
         control.set_guard_threat(true);
         assert_eq!(control.select(true, &[shield, punish]), Some(other));
-        assert_eq!(control.select(true, &[shield, punish, intent(Owner::Safety, false)]), Some(Owner::Safety));
+        assert_eq!(control.select(true, &[shield, punish, intent(Owner::Safety, false)]), Some(other));
+        assert_eq!(control.select(true, &[shield, intent(Owner::Safety, false)]), Some(Owner::Safety));
         assert_eq!(control.current_owner(), None);
     }
 }
@@ -857,16 +846,13 @@ fn grab_wait_blocks_new_inputs() {
     let mut control = ActionOwnership::new();
     control.set_l_mode_hold(Some(Owner::Spacing));
     control.set_grab_wait(true);
-    for owner in [Owner::Spacing, Owner::Ledge, Owner::AutoReact, Owner::GrabDodge,
-        Owner::Trip, Owner::OutOfShield, Owner::Posture, Owner::Turbo] {
-        assert!(!control.allows(owner));
+    for owner in Owner::ALL {
+        assert_eq!(control.allows(owner), matches!(owner, Owner::Safety | Owner::Defense), "{owner:?}");
     }
-    assert!(control.allows(Owner::Safety));
-    assert!(control.allows(Owner::Defense));
     control.set_grab_wait(false);
-    assert!(!control.allows(Owner::AutoReact));
-    control.set_l_mode_hold(None);
     assert!(control.allows(Owner::AutoReact));
+    assert_eq!(control.select(true, &[intent(Owner::Spacing, true), intent(Owner::AutoReact, true)]),
+        Some(Owner::AutoReact));
 }
 
 #[test]

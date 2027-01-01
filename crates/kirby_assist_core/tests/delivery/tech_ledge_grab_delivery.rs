@@ -1,4 +1,5 @@
 //! Actual ledge recipe, delayed native Grab, and tech/mapper handoff regressions.
+use crate::support::grounded_context;
 use crate::support::FIXTURE_NAME;
 use crate::mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_guard};
@@ -13,12 +14,7 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::sequence_config::{Action, Catalog, RangeCheck};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput, TechOutput};
-fn c(status: i32, frame: f32) -> GameplayContext {
-    GameplayContext {
-        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
-        ..support::held_context(frame, status)
-    }
-}
+
 fn enemy(x: f32, frame: f32) -> Opponent {
     Opponent {
         status: kirby_assist_core::fighters::native_states::status::CLIFF_ATTACK,
@@ -51,10 +47,10 @@ fn tc(frame: f32, previous_guard: bool) -> TechContext {
 }
 #[test]
 fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
-    let mut seq = Catalog::parse(&format!(
+    let mut seq = Catalog::parse_toml(&format!(
         "[{}.attack.shield_grab]\nstart_delay=0\ntimeout=3600\nspatial_timeout=60\n\
-         actions=shield_until_block:90,if_facing_opponent,range:25,facing_input:r:0:0:4,\
-         else_facing,opponent_input:b:1:0:4,end_facing\n",
+         actions='shield_until_block:90,if_facing_opponent,range:25,facing_input:r:0:0:4,\
+         else_facing,opponent_input:b:1:0:4,end_facing'\n",
         support::FIXTURE_NAME
     )).unwrap().entries()[0].sequence;
     let settings = support::fixture_settings();
@@ -72,7 +68,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     ] {
         authored.sample(
             settings,
-            c(status, frame),
+            grounded_context(status, frame),
             Some(enemy(30., frame)),
             anchor,
             1.,
@@ -82,7 +78,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
         authored
             .sample(
                 settings,
-                c(kirby_assist_core::fighters::native_states::GUARD, 2.),
+                grounded_context(kirby_assist_core::fighters::native_states::GUARD, 2.),
                 Some(enemy(30., 2.)),
                 anchor,
                 1.
@@ -99,7 +95,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::fighters::native_states::GUARD, 0.),
+            grounded_context(kirby_assist_core::fighters::native_states::GUARD, 0.),
             Some(enemy(30., 0.)),
             anchor,
             1.
@@ -110,7 +106,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
+            grounded_context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 1.),
             Some(enemy(30., 1.)),
             anchor,
             1.
@@ -122,7 +118,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::fighters::native_states::GUARD, 2.),
+            grounded_context(kirby_assist_core::fighters::native_states::GUARD, 2.),
             Some(enemy(30., 2.)),
             anchor,
             1.
@@ -132,7 +128,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     );
     let out = t.sample(
         settings,
-        c(kirby_assist_core::fighters::native_states::GUARD, 3.),
+        grounded_context(kirby_assist_core::fighters::native_states::GUARD, 3.),
         Some(enemy(1., 3.)),
         anchor,
         1.,
@@ -142,7 +138,7 @@ fn shield_getup_attack_grab_waits_only_with_explicit_fighter_range() {
     assert_eq!(
         t.sample(
             settings,
-            c(kirby_assist_core::fighters::native_states::CATCH, 4.),
+            grounded_context(kirby_assist_core::fighters::native_states::CATCH, 4.),
             Some(enemy(1., 4.)),
             anchor,
             1.
@@ -164,20 +160,20 @@ fn all_direct_literal_grab_forms_preserve_shield_without_a_drop_frame() {
         "controller_input:r:0:0:0:0:4",
     ] {
         let source = format!(
-            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=shield_until_block:90,{action}\n"
+            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions='shield_until_block:90,{action}'\n"
         );
-        let cat = Catalog::parse(&source).unwrap();
+        let cat = Catalog::parse_toml(&source).unwrap();
         let mut t = InputTimeline::new(cat.entries()[0].sequence, enemy(5., 0.));
         t.sample(
             AssistSettings::default(),
-            c(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 0.),
+            grounded_context(kirby_assist_core::fighters::native_states::GUARD_DAMAGE, 0.),
             Some(enemy(5., 0.)),
             Some([50., 0.]),
             1.,
         );
         let out = t.sample(
             AssistSettings::default(),
-            GameplayContext { can_grab: true, ..c(kirby_assist_core::fighters::native_states::GUARD, 1.) },
+            GameplayContext { can_grab: true, ..grounded_context(kirby_assist_core::fighters::native_states::GUARD, 1.) },
             Some(enemy(5., 1.)),
             Some([50., 0.]),
             1.,
@@ -195,7 +191,7 @@ fn every_grab_owner_blocks_other_punishes_and_its_own_up_b_until_native_receipt(
         Owner::Trump,
     ] {
         let mut h = GrabHandoff::default();
-        h.observe(true, 0, 0);
+        h.observe_native(true, Some(grounded_context(0, 0.)));
         h.mapped(0, Some(owner), true, true, true);
         assert!(h.pending());
         assert!(h.permits(Some(owner), packet(MAPPER_R | MAPPER_ZR, 0.), Some([0.; 2])));
@@ -222,46 +218,33 @@ fn every_grab_owner_blocks_other_punishes_and_its_own_up_b_until_native_receipt(
                 assert!(!intents[0].present);
             }
         }
-        h.observe(true, 0x37, 0);
+        h.observe_native(true, Some(grounded_context(0x37, 0.)));
         assert!(!h.pending());
     }
 }
 #[test]
-fn grab_receipts_expire_without_poll_duplication_hangs_or_rearming_the_same_hold() {
-    let mut h = GrabHandoff::default();
-    h.mapped(0, Some(Owner::Ledge), true, true, true);
-    h.observe(true, -1, 0); // A menu change temporarily invalidated copied facts.
-    assert!(
-        h.pending(),
-        "missing fresh facts must not forget delivered R"
-    );
-    for _ in 0..100 {
-        h.mapped(0, Some(Owner::Ledge), true, true, true);
-        h.observe(true, 0, 0);
-        assert!(h.pending());
+fn grab_expiry_requires_native_progress_and_a_new_mapped_edge_to_rearm() {
+    let mut wait = GrabHandoff::new();
+    wait.observe_native(true, Some(grounded_context(0, 0.)));
+    wait.mapped(0, Some(Owner::Ledge), true, true, true);
+    for tick in 1..100 {
+        wait.mapped(tick, Some(Owner::Ledge), true, true, true);
+        wait.observe_native(true, None);
+        wait.observe_native(true, Some(grounded_context(0, 0.)));
+        assert!(wait.pending());
     }
-    for tick in 1..24 {
-        h.mapped(tick, None, false, false, true);
+    for frame in 1..=24 {
+        wait.observe_native(true, Some(grounded_context(0, frame as f32)));
+        wait.mapped(100 + frame, Some(Owner::Ledge), true, true, true);
+        assert_eq!(wait.pending(), frame < 24);
     }
-    h.observe(true, 0, 0);
-    assert!(!h.pending());
-    h.mapped(24, Some(Owner::AutoReact), true, true, true);
-    assert!(h.pending());
-    h.observe(true, 0x49, 2);
-    assert!(
-        !h.pending(),
-        "damage/tech never waits behind a Grab receipt"
-    );
-    let mut held = GrabHandoff::default();
-    for tick in 0..30 {
-        held.observe(true, 0, 0);
-        held.mapped(tick, Some(Owner::Ledge), true, true, true);
-    }
-    assert!(
-        !held.pending(),
-        "continuous rejected Grab cannot restart the watchdog forever"
-    );
+    wait.mapped(125, None, false, false, true);
+    wait.mapped(126, Some(Owner::AutoReact), true, true, true);
+    assert!(wait.pending());
+    wait.observe_native(true, Some(grounded_context(kirby_assist_core::fighters::native_states::status::DAMAGE, 0.)));
+    assert!(!wait.pending());
 }
+
 #[test]
 fn first_grab_packet_never_contains_synthetic_throw_directions_or_extra_attacks() {
     let out = GrabHandoff::grab_packet(packet(MAPPER_R | MAPPER_B | MAPPER_A | MAPPER_ZR, 1.));
@@ -270,7 +253,7 @@ fn first_grab_packet_never_contains_synthetic_throw_directions_or_extra_attacks(
     // Native manual throws are outside the receipt: no physical input is rewritten.
     let mut h = GrabHandoff::default();
     h.mapped(0, None, false, true, true);
-    h.observe(true, 0x3e, 0);
+    h.observe_native(true, Some(grounded_context(0x3e, 0.)));
     assert!(!h.pending());
     assert!(h.permits(None, ControllerOutput::default(), None));
 }
@@ -362,8 +345,8 @@ fn tech_release_clears_guard_hold_and_catch_aliases_without_changing_attack_or_j
 #[test]
 fn delayed_native_grab_cannot_reach_a_ledge_side_b_or_up_b_after_the_r_pulse() {
     for next in ["up_special:4", "side_special:4"] {
-        let cat = Catalog::parse(&format!(
-            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=input:r:0:0:4,{next}\n"
+        let cat = Catalog::parse_toml(&format!(
+            "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions='input:r:0:0:4,{next}'\n"
         ))
         .unwrap();
         let mut tape = Some(InputTimeline::new(cat.entries()[0].sequence, enemy(5., 0.)));
@@ -378,7 +361,7 @@ fn delayed_native_grab_cannot_reach_a_ledge_side_b_or_up_b_after_the_r_pulse() {
             };
             let out = tape.as_mut().unwrap().sample(
                 AssistSettings::default(),
-                c(status, tick as f32),
+                grounded_context(status, tick as f32),
                 Some(enemy(5., tick as f32)),
                 None,
                 0.,
@@ -400,9 +383,9 @@ fn delayed_native_grab_cannot_reach_a_ledge_side_b_or_up_b_after_the_r_pulse() {
             }
             receipt.mapped(tick, Some(Owner::Ledge), tick < 4, tick < 4, true);
         }
-        for tick in 9..33 {
+        for tick in 9..=33 {
             receipt.mapped(tick, None, false, false, true);
-            receipt.observe(true, 0x1c, 0);
+            receipt.observe_native(true, Some(grounded_context(0x1c, tick as f32)));
         }
         assert!(!receipt.pending());
         assert!(tape.is_none(), "aborted follow-up cannot resume later");

@@ -119,6 +119,7 @@ const SequenceEditor = (() => {
       : ["check", "enemy_" + c.measure + c.comparison, c.limit, c.wait].join(":");
   }
   let settingsSchema = [],
+    counterStartup = null,
     presets = [],
     localTemplates = {},
     canonical = new Map(),
@@ -192,6 +193,7 @@ const SequenceEditor = (() => {
   }
   function load(result) {
     settingsSchema = result.settings || [];
+    counterStartup = result.counter_startup ?? null;
     presets = result.presets || [];
     localTemplates = result.templates || {};
     canonical = new Map(
@@ -427,6 +429,12 @@ const SequenceEditor = (() => {
     const groups = sections(draft()).filter((section) => !sequences.some((t) => t.id === section.id));
     const tableId = `${editorFighter}.settings`;
     const settings = groups.find(group => group.id === tableId);
+    if (counterStartup) {
+      const saved = groups.some(group => group.id.startsWith(editorFighter + ".y.") &&
+        read(group.body, "builtin", null) === "counter_hold" && read(group.body, "default", false));
+      const binding = saved ? "Saved on Y." : "Assign it to Y in the game menu.";
+      host.append(el("p", `Hold to counter activates on frame ${counterStartup}. ${binding}`));
+    }
     const inherited = settingsSchema.filter(({key}) => !property(key).test(settings?.body || ""));
     if (inherited.length) {
       const panel = el("details");

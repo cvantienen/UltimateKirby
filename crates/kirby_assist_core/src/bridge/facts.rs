@@ -11,6 +11,50 @@ use crate::bridge::serde;
 use crate::manual_controls::ManualContext;
 use crate::shared::observations::gameplay::{GameplayContext, NativeFighterPose};
 
+/// Resolve a known target in a partial roster. Without a target, require a complete duel.
+pub fn opponent_id(
+    roster: &game_reader_api::objects::FightersInGame,
+    unresolved: u64,
+    local: u32,
+    target: Option<u32>,
+) -> Option<u32> {
+    let unique = |id| roster.iter().filter(|&&slot| slot == Some(id)).count() == 1;
+    if !unique(local) {
+        return None;
+    }
+    if let Some(id) = target {
+        return (id != local && unique(id)).then_some(id);
+    }
+    let mut others = roster.iter().flatten().copied().filter(|&id| id != local);
+    let id = others.next()?;
+    (unresolved == 0 && others.next().is_none()).then_some(id)
+}
+
+/// Only a stable enemy motion may advance a pending grab's timeout.
+pub fn opponent_clock(own: &game_reader_api::Actor, enemy: &game_reader_api::Actor) -> Option<Opponent> {
+    use crate::shared::observations::gameplay::MotionTiming;
+    if own.id == enemy.id
+        || own.team == enemy.team
+        || [own, enemy].iter().any(|actor| {
+            actor.present != 1 || !actor.stable_combat_pose() || actor.stopped_value() || actor.team == u64::MAX
+        })
+        || !crate::shared::timing::clock_known(enemy.motion, enemy.frame, enemy.rate)
+    {
+        return None;
+    }
+    Some(Opponent {
+        id: enemy.id,
+        status: enemy.status,
+        motion: Some(MotionTiming {
+            kind: enemy.motion,
+            frame: enemy.frame,
+            rate: enemy.rate,
+            remaining: None,
+        }),
+        ..Opponent::default()
+    })
+}
+
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 #[serde(crate = "crate::bridge::serde")]
 pub struct TechObservation {
@@ -59,7 +103,7 @@ pub struct CapturedFacts {
     /// Whether dodge-response conditions were satisfied.
     pub dodge_response_ready: bool,
     /// Spot-dodge context and bounded candidate target array.
-    pub spot_observation: Option<([f32; 2], spot_dodge::Context, spot_dodge::GrabTargets)>,
+    pub spot_observation: Option<(spot_dodge::Context, spot_dodge::GrabTargets)>,
     /// Damage-stop, launch, and survival geometry facts.
     pub damage: DamageFacts,
     /// Optional out-of-shield response context.
@@ -148,6 +192,9 @@ pub struct ObservationNeeds {
     pub observe_spacing: bool,
     pub observe_guard: bool,
     pub observe_counter: bool,
+    /// Learn first-active geometry only while the current fighter has the binding.
+    #[serde(default)]
+    pub learn_counter: bool,
 }
 /// Copied policy decisions and thresholds shared with one observation pass.
 #[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
@@ -193,20 +240,23 @@ pub struct ObservationPolicySnapshot {
     pub analysis_settings: crate::config::fighter::Tuning,
     /// Time/distance limits for the three automatic sequences.
     pub automatic_limits: [Option<(f32, f32)>; 3],
-    /// Whether dodge rules can directly issue up-special.
-    pub dodge_direct_up_b: bool,
+    /// Only the saved follow-up may request a transition after a dodge.
+    #[serde(default)]
+    pub dodge_start: Option<crate::assistance::reaction_rules::SimpleStart>,
     /// Whether any enabled policy requests an up-special observation.
     pub want_up_special: bool,
-    /// Whether ordinary backup rules are available.
-    pub ordinary_backup: bool,
+    /// A custom grab opening with Up-B needs both the grab opportunity and Up-B.
+    #[serde(default)]
+    pub shield_grab_up_special: bool,
+    /// First input of the current fighter's shield backup, if configured.
+    #[serde(default)]
+    pub backup_start: Option<crate::assistance::reaction_rules::SimpleStart>,
     /// Whether native policy inputs indicate shielding.
     pub self_shielded: bool,
     pub damage_geometry: Option<(u32, u64, Option<auto_di::BlastZone>)>,
     pub guard_clock_source: Option<u32>,
     pub grab_handoff_pending: bool,
     pub grab_handoff_target: Option<u32>,
-    pub floor_history:
-        crate::assistance::survival::tech_prediction::FloorMotionHistory,
     pub auto_tech_enabled: bool,
     pub fair_pending: bool,
 }

@@ -52,27 +52,21 @@ impl CaptureContext<'_> {
 
 pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
     let Request {
-        generation,
-        update,
-        local: object_id,
+        snapshot: baseline,
         index,
         config,
         needs,
-        mut policy,
+        policy,
         flags,
         tracked,
         preview,
         observe_hit,
     } = request;
-    let (baseline, local_status, fighter_kind) = game::with_current(|sample, now| {
-        let fighter = sample.fighter(sample.local, now)?;
-        let same_sample =
-            (sample.generation, sample.update, sample.local) == (generation, update, object_id);
-        (fighter.stable_combat_pose() && same_sample).then_some((
-            sample.stamp(),
-            fighter.status,
-            fighter.kind,
-        ))
+    let object_id = baseline.local;
+    let (local_status, fighter_kind) = game::with_current(|sample, now| {
+        if sample.index != index || sample.identity() != baseline { return None; }
+        let fighter = sample.fighter(object_id, now)?;
+        fighter.stable_combat_pose().then_some((fighter.status, fighter.kind))
     })??;
     let object = observations::local_accessor(object_id, index)?;
     let reads = frame::FrameReads::default();
@@ -84,9 +78,7 @@ pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
         &reads,
         object,
         own.native.stopped,
-        &config,
         policy.auto_tech_enabled,
-        &mut policy.floor_history,
     );
     let capture = CaptureContext {
         spatial: std::cell::Cell::new(None),
@@ -105,7 +97,7 @@ pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
         tech_obs,
     };
     let collected = collect_observations(&capture);
-    let counter = counter_frame(&capture, &collected.ledge);
+    let counter = counter_frame(&capture, &collected);
     if !game::complete() {
         return None;
     }
@@ -121,7 +113,7 @@ pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
         } else {
             None
         };
-        (sample.stamp(), opponent)
+        (sample.identity(), opponent)
     }) else {
         return None;
     };
@@ -135,7 +127,6 @@ pub(super) unsafe fn collect(request: Request) -> Option<CaptureResult> {
         facts: collected,
         own,
         tech_obs,
-        floor_history: capture.policy.floor_history,
         grab_clock_opponent,
         guard_clock,
     };
@@ -180,25 +171,13 @@ unsafe fn observe_tech_state(
     reads: &frame::FrameReads,
     object: game::Handle,
     stopped: bool,
-    config: &CaptureOptions,
     auto_tech_enabled: bool,
-    floor_history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechObservation {
     // Hitstop freezes native action progress. It differs from cancellation:
     // keep remembered cooldowns/plans while withholding new mash/tech requests.
     let clatter_remaining = game::clatter_time(object, 0);
     let clatter = clatter_remaining.is_finite() && clatter_remaining > 0.0;
-    let input_delay =
-        f32::from(config.sequence_input_delay_frames).max(tech::TECH_INPUT_DELAY_FRAMES);
-    let assessment = assess_tech(
-        reads,
-        object,
-        auto_tech_enabled,
-        (config.lookahead + input_delay).min(120.0),
-        input_delay,
-        stopped,
-        floor_history,
-    );
+    let assessment = assess_tech(reads, object, auto_tech_enabled, stopped);
     let tech = !clatter && assessment.contact_in.is_some();
     let (native_guard, reaction_remaining) = tech::input_feedback(object, assessment.status);
     TechObservation {

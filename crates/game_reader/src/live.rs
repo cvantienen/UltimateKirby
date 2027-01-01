@@ -65,25 +65,12 @@ unsafe extern "C" fn exchange(
             if !game::controller_capture::report_assisted(input) { return 0; }
         }
         api::STATUS => {
-            let t = game::transport::status();
-            return bridge::encode(
-                &api::Status {
-                    reader: ENABLED.load(Ordering::Acquire),
-                    body: game::hurtboxes::verified(),
-                    enabled: t.enabled,
-                    connected: t.connected,
-                    error: t.error,
-                    frames: t.frames,
-                    dropped: t.dropped,
-                    read_failures: t.read_failures,
-                    queued: t.queued,
-                    bytes: t.bytes,
-                    fps: t.fps,
-                    bytes_per_sec: t.bytes_per_sec,
-                },
-                output,
-            )
-            .unwrap_or(0);
+            let status = api::Status {
+                reader: ENABLED.load(Ordering::Acquire),
+                body: game::hurtboxes::verified(),
+                ..game::transport::status()
+            };
+            return bridge::encode(&status, output).unwrap_or(0);
         }
         api::READER | api::TCP | api::TRACK => {
             let Some(on) = bridge::decode::<bool>(input) else {
@@ -94,7 +81,6 @@ unsafe extern "C" fn exchange(
                     ENABLED.store(on, Ordering::Release);
                     if !on {
                         attack_sources::clear();
-                        INTRO.store(false, Ordering::Release);
                     }
                 }
                 api::TCP => game::transport::set_enabled(on),
@@ -138,9 +124,8 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>, consume_in
         changing: -1,
         ..Default::default()
     };
-    if consume_intro && !ENABLED.load(Ordering::Acquire) {
-        return b;
-    }
+    // Scene state must outlive combat sampling for the master switch and Training handoff.
+    // map_controls already suppresses the combat sample when sampling is disabled.
     unsafe {
         b.ready = observations::battle_menu_ready_go()
             .or_else(|| {
@@ -149,69 +134,77 @@ fn baseline(index: i32, sample: Option<&game::sampling::MatchSample>, consume_in
             .map_or(-1, i8::from);
         b.training = u8::from(game::is_training_mode());
     }
-    b.intro = u8::from(if consume_intro { INTRO.swap(false, Ordering::AcqRel) } else { INTRO.load(Ordering::Acquire) });
-    if let Some(s) = sample {
-        if let Some(f) = s
-            .fighter(s.local, std::time::Instant::now())
-            .filter(|f| f.has_combat_state())
-        {
-            b.stage = s.stage_id.unwrap_or(-1);
-            b.verified_layout = game::verified_layout().into();
-            b.unresolved = s.context.unresolved_entries;
-            b.roster = s.roster_ids.map(|id| id.unwrap_or(u32::MAX));
-            for (out, actor) in b.actors.iter_mut().zip(&s.fighters) {
-                let Some(actor) = actor else { continue };
-                out.present = 1;
-                out.id = actor.id;
-                out.kind = actor.kind;
-                out.status = actor.status;
-                out.situation = actor.situation;
-                out.entry = actor.additional.entry_id.unwrap_or(-1);
-                if actor.stable_combat_pose() {
-                    out.pose_valid = 1;
-                    out.team = actor.team;
-                    out.previous_status = actor.previous_status;
-                    out.stopped = actor.stopped.into();
-                    out.links = actor.capture_links.map(u8::from);
-                    out.scale = actor.additional.scale.unwrap_or(f32::NAN);
-                    out.motion_end = actor.additional.motion_end.unwrap_or(f32::NAN);
-                    out.shield = actor
-                        .additional
-                        .shield
-                        .map_or([f32::NAN; 2], |v| [v.current, v.maximum]);
-                    out.motion = actor.motion;
-                    out.frame = actor.frame;
-                    out.rate = actor.rate;
-                    out.position = actor.position;
-                    out.velocity = actor.velocity;
-                    out.facing = actor.facing;
-                    out.damage = actor.damage;
-                }
-            }
-            b.sampled = 1;
-            b.generation = s.generation;
-            b.update = s.update;
-            b.local = f.id;
-            b.scale = f.additional.scale.unwrap_or(f32::NAN);
-            b.motion = f.motion;
-            b.capture_link = f.capture_links.contains(&true).into();
-            b.status = f.status;
-            b.kind = f.kind;
-            b.age_us = s.captured.elapsed().as_micros() as u64;
-            b.situation = f.situation;
-            b.stopped = f.stopped.into();
-            b.captured = (f.capture || f.capture_links.contains(&true)).into();
-            b.changing = f.additional.readiness.status_changing.map_or(-1, i8::from);
-            b.has_next = f.additional.readiness.next_status.is_some().into();
-            b.next_status = f.additional.readiness.next_status.unwrap_or_default();
+    b.intro = u8::from(if consume_intro {
+        INTRO.swap(false, Ordering::AcqRel)
+    } else {
+        INTRO.load(Ordering::Acquire)
+    });
+    let Some(s) = sample else { return b };
+    // A scene transition after acquisition revokes both observers and Assist.
+    if b.ready != 1 || b.training != u8::from(s.context.training)
+        || s.stage_id != Some(unsafe { game::stage_id() })
+        || s.context.mode != game::scene::current()
+    {
+        return b;
+    }
+    let Some(f) = s.fighter(s.local, std::time::Instant::now()).filter(|f| f.has_combat_state()) else {
+        return b;
+    };
+    b.stage = s.stage_id.unwrap_or(-1);
+    b.verified_layout = game::verified_layout().into();
+    b.unresolved = s.context.unresolved_entries;
+    b.roster = s.roster_ids.map(|id| id.unwrap_or(u32::MAX));
+    for (out, actor) in b.actors.iter_mut().zip(&s.fighters) {
+        let Some(actor) = actor else { continue };
+        out.present = 1;
+        out.id = actor.id;
+        out.kind = actor.kind;
+        out.status = actor.status;
+        out.situation = actor.situation;
+        out.entry = actor.additional.entry_id.unwrap_or(-1);
+        if actor.stable_combat_pose() {
+            out.pose_valid = 1;
+            out.team = actor.team;
+            out.previous_status = actor.previous_status;
+            out.stopped = actor.stopped.into();
+            out.links = actor.capture_links.map(u8::from);
+            out.scale = actor.additional.scale.unwrap_or(f32::NAN);
+            out.motion_end = actor.additional.motion_end.unwrap_or(f32::NAN);
+            out.shield = actor
+                .additional
+                .shield
+                .map_or([f32::NAN; 2], |v| [v.current, v.maximum]);
+            out.motion = actor.motion;
+            out.frame = actor.frame;
+            out.rate = actor.rate;
+            out.position = actor.position;
+            out.velocity = actor.velocity;
+            out.facing = actor.facing;
+            out.damage = actor.damage;
         }
     }
+    b.sampled = 1;
+    b.generation = s.generation;
+    b.update = s.update;
+    b.local = f.id;
+    b.scale = f.additional.scale.unwrap_or(f32::NAN);
+    b.motion = f.motion;
+    b.capture_link = f.capture_links.contains(&true).into();
+    b.status = f.status;
+    b.kind = f.kind;
+    b.age_us = s.captured.elapsed().as_micros() as u64;
+    b.situation = f.situation;
+    b.stopped = f.stopped.into();
+    b.captured = (f.capture || f.capture_links.contains(&true)).into();
+    b.changing = f.additional.readiness.status_changing.map_or(-1, i8::from);
+    b.has_next = f.additional.readiness.next_status.is_some().into();
+    b.next_status = f.additional.readiness.next_status.unwrap_or_default();
     b
 }
 
 unsafe fn notify_observers(reader: &mut game::Reader, wrapper: *mut c_void, index: i32) {
     thread_local! {
-        static SCENE: std::cell::Cell<Option<(i32, bool)>> = const { std::cell::Cell::new(None) };
+        static SCENE: std::cell::Cell<Option<game::sampling::BattleScene>> = const { std::cell::Cell::new(None) };
         static GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
     if matches!(observations::battle_phase(), Some(observations::BattlePhase::Idle | observations::BattlePhase::Results)) {
@@ -219,15 +212,15 @@ unsafe fn notify_observers(reader: &mut game::Reader, wrapper: *mut c_void, inde
         return;
     }
     let Some(tick) = reader.tick else { return };
-    let Some(pad) = controller::local_controller(wrapper, index) else { return };
+    let Some((pad, _)) = controller::local_controller(wrapper, index) else { return };
     if controller::connected(pad) == 0 { return; }
     let Some(sample) = reader.read(Some(index)) else { return };
     let mut base = baseline(index, Some(&sample), false);
     if base.sampled == 0 || !game::verified_tick(tick) || !observations::valid_local_route(base.local, index) {
         return;
     }
-    let scene = Some((base.stage, sample.context.training));
-    if SCENE.replace(scene) != scene {
+    let Some((scene, changed)) = sample.battle_scene(SCENE.get()) else { return };
+    if SCENE.replace(Some(scene)).is_none() || changed {
         GENERATION.set(GENERATION.get().wrapping_add(1));
     }
     base.generation = GENERATION.get();
@@ -253,14 +246,7 @@ unsafe extern "C" fn invoke(ctx: *mut c_void) {
     if let Some(call) = m.call.take() {
         call(m.mappings, m.index, m.output, m.wrapper, m.arg);
         if !m.mapped.is_null() {
-            let mapped = controller::mapped_inputs(m.output);
-            *m.mapped = api::MappedInputs {
-                buttons: mapped.buttons,
-                left_x: mapped.left_x,
-                left_y: mapped.left_y,
-                right_x: mapped.right_x,
-                right_y: mapped.right_y,
-            };
+            *m.mapped = controller::mapped_inputs(m.output);
         }
     }
 }
@@ -304,16 +290,16 @@ unsafe fn map_controls(
             .filter(|_| enabled)
             .and_then(|r| game::sample_mapper(wrapper, index, r));
         let base = baseline(index, sample.as_ref(), true);
+        let sample = sample.filter(|_| base.sampled == 1);
         let _lease = game::SampleLease::install(sample);
-        let pad = controller::local_controller(wrapper, index).unwrap_or(std::ptr::null_mut());
+        let pad = controller::local_controller(wrapper, index).map_or(std::ptr::null_mut(), |(pad, _)| pad);
         let physical = pad
             .as_ref()
             .map(controller::Controller::report)
             .unwrap_or_default();
         let mut proposed = physical;
         let mut result = api::MappedInputs::default();
-        let mapped = if !output.is_null() && output.cast::<controller::MappedInputs>().is_aligned()
-        {
+        let mapped = if controller::valid_output(output) {
             std::ptr::addr_of_mut!(result)
         } else {
             std::ptr::null_mut()
@@ -350,7 +336,7 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     let callback_guard = controller::CallbackGuard::acquire(&COMMAND_CALLBACK);
     let flags = original!()(object, category);
     if callback_guard.is_none()
-        || (!game::recording_enabled() && !subscriber_active())
+        || (!game::recording_enabled() && SUBSCRIBER.get().is_none())
         || MAPPING_CALLBACK.load(Ordering::Acquire)
         || category != 0
         || !game::object_pointer_aligned(object)
@@ -367,13 +353,17 @@ unsafe fn observe_commands(object: *mut game::Object, category: i32) -> i32 {
     if game::recording_enabled() {
         game::recording_pulse(false, &mut game::Reader::new());
     }
-    if subscriber_active() && game::scene_status(object) == api::fighters::native_states::status::ENTRY {
+    if SUBSCRIBER.get().is_some() && game::scene_status(object) == api::fighters::native_states::status::ENTRY {
         INTRO.store(true, Ordering::Release);
     }
     flags
 }
 use game::game_command_flags;
 unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
+    game::init_counter();
+    if !game::verified_layout() {
+        return Err("Unsupported game version or unreadable frame counter");
+    }
     let start = getRegionAddress(Region::Text) as usize;
     let end = getRegionAddress(Region::Rodata) as usize;
     if start == 0 || end <= start {
@@ -393,7 +383,8 @@ unsafe fn resolve_battle_startup() -> Result<(), &'static str> {
             .as_ptr()
             .cast(),
     );
-    if result != 0 || slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned() {
+    if result != 0 || slot == 0 || !std::ptr::with_exposed_provenance::<usize>(slot).is_aligned()
+        || !game::readable(slot, size_of::<usize>()) {
         return Err("Fighter manager symbol missing or misaligned");
     }
     MANAGER_SLOT.store(slot, Ordering::Relaxed);
@@ -435,7 +426,6 @@ fn common(info: &skyline::nro::NroInfo<'_>) {
     if info.name != "common" || ONCE.swap(true, Ordering::AcqRel) {
         return;
     }
-    game::init_counter();
     game::scene::init();
     game::init_collision_readers();
     game::transport::set_enabled(crate::config::tcp_enabled());

@@ -1,7 +1,7 @@
 #[test]
 fn match_and_training_entry_points_share_layout_and_readable_text() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     input(&mut menu, profile, 0, false);
     menu.menu_hidden = false;
@@ -20,7 +20,7 @@ fn match_and_training_entry_points_share_layout_and_readable_text() {
 #[test]
 fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, false);
     input(&mut m, p, MAPPER_MINUS, false);
@@ -29,7 +29,6 @@ fn bounded_option_window_tracks_cursor_without_rebuilding_context() {
     assert!(snapshot.values.len() > 7);
     assert!(snapshot.row_context.is_empty());
     snapshot.mode = 0;
-    snapshot.actions_open = false;
     snapshot.focus = None;
     snapshot.body.clear();
     snapshot.row = snapshot.values.last().unwrap().row;
@@ -87,7 +86,7 @@ fn independent_battle_hud_draws_only_fixed_mode_text_and_balances_collapsed_wind
 #[test]
 fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     m.begin_match();
     input(&mut m, p, 0, false);
@@ -100,9 +99,9 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
         assert!(snapshot.navigation.is_some());
         assert_eq!(snapshot.training_category, category);
         assert!(snapshot.location.to_str().unwrap().contains(MenuSelection::TRAINING_CATEGORIES[category as usize]));
-        let shortcuts_only = category == MenuSelection::ASSISTANCE_CATEGORY || m.appearance_page();
+        let shortcuts_only = category == MenuSelection::ASSISTANCE_CATEGORY;
         assert_eq!(snapshot.commands.is_empty(), shortcuts_only || m.tuning_page);
-        assert_eq!(snapshot.action_bar.is_none(), shortcuts_only);
+        assert_eq!(snapshot.direct_control.is_some(), m.tuning_page);
     }
     input(&mut m, p, 0, true);
     let snapshot = view::build(p, &m, false, 0).unwrap();
@@ -112,7 +111,7 @@ fn unified_match_snapshots_use_full_layout_and_do_not_advertise_training_actions
 #[test]
 fn unified_menu_preserves_categories_choices_and_hud_across_scene_permissions() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.begin_match();
     input(&mut menu, p, 0, false);
@@ -150,7 +149,7 @@ fn unified_menu_preserves_categories_choices_and_hud_across_scene_permissions() 
 #[test]
 fn training_help_is_present_once_without_losing_controls() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, true);
     input(&mut m, p, MAPPER_MINUS, true);
@@ -166,7 +165,7 @@ fn training_help_is_present_once_without_losing_controls() {
         .iter()
         .any(|line| line.to_str().unwrap().starts_with("Help:")));
     assert!(snapshot.commands.is_empty());
-    assert!(snapshot.action_bar.is_none());
+    assert!(snapshot.direct_control.is_none());
     assert_eq!(snapshot.training_category, 2);
     assert!(snapshot.location.to_str().unwrap().contains("Assist"));
 }
@@ -174,7 +173,7 @@ fn training_help_is_present_once_without_losing_controls() {
 #[test]
 fn training_categories_publish_only_their_options_and_rebuild_without_mutation() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, true);
     input(&mut m, p, MAPPER_MINUS, true);
@@ -220,7 +219,7 @@ fn training_categories_publish_only_their_options_and_rebuild_without_mutation()
 #[test]
 fn row_navigation_reuses_text_but_page_mode_and_content_changes_invalidate_it() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, false);
     input(&mut m, p, MAPPER_MINUS, false);

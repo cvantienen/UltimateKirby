@@ -1,10 +1,11 @@
 use super::*;
+use crate::settings_menu::tests::FIXTURE_NAME;
 const AUTO: (usize, usize) = (crate::fighters::fighter_profiles::presets::PresetSlot::AutoReact as usize, 0);
 const SRC: (usize, usize) = (5, 0);
 const DST: (usize, usize) = (0, 0);
 fn recipe(a: &str) -> Sequence {
     crate::sequence_config::Catalog::parse(&format!(
-        "[bowser.attack.test]\nstart_delay=0\nactions={a}\n"
+        "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions={a}\n"
     ))
     .unwrap()
     .entries()[0]

@@ -4,7 +4,7 @@ use crate::support;
 
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::assistance::ledge_trap::InputTimeline;
-use kirby_assist_core::sequence_config::{Action, Catalog, Sequence, persist};
+use kirby_assist_core::sequence_config::{Action, Catalog, Sequence, toml_format::persist};
 use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_R, MAPPER_ZR};
 use kirby_assist_core::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 fn recipe(actions: &str) -> Sequence {
@@ -322,8 +322,8 @@ fn positioning_cancels_on_air_unsafe_floor_missing_ledge_or_timeout_without_foll
 }
 #[test]
 fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
-    let text=&format!("[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=run_to_ledge:12:0.8:1.5:8:240,if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n");
-    let first = Catalog::parse(text).unwrap();
+    let text=&format!("[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions='run_to_ledge:12:0.8:1.5:8:240,if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing'\n");
+    let first = Catalog::parse_toml(text).unwrap();
     let saved = persist::update(
         text,
         FIXTURE_KIND,
@@ -334,7 +334,7 @@ fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
     )
     .unwrap();
     assert_eq!(
-        Catalog::parse(&saved).unwrap().entries()[0].sequence,
+        Catalog::parse_toml(&saved).unwrap().entries()[0].sequence,
         first.entries()[0].sequence
     );
     for actions in [
@@ -348,8 +348,8 @@ fn new_tokens_roundtrip_and_reject_malformed_blocks_and_unsafe_parameters() {
         "run_to_ledge:12:1:1:6:0",
     ] {
         assert!(
-            Catalog::parse(&format!(
-                "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions={actions}\n"
+            Catalog::parse_toml(&format!(
+                "[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions='{actions}'\n"
             ))
             .is_err(),
             "{actions}"

@@ -23,7 +23,6 @@ pub mod combat_assist {
         last: Option<(u32, u64)>,
         last_flick: Option<u64>,
         output: Option<[f32; 2]>,
-        manual_control: bool,
     }
     impl SdiState {
         pub fn eligible(enabled: bool, ctx: SdiContext) -> bool {
@@ -101,30 +100,16 @@ pub mod combat_assist {
         /// Neutral flick gaps are owned too; physical movement cannot cancel an
         /// already selected damage response or leak into its later DI phase.
         pub fn sample_exclusive(&mut self, enabled: bool, ctx: SdiContext) -> Option<[f32; 2]> {
-            self.manual_control = false;
-            self.sample(enabled, ctx, [0.; 2])
-        }
-        pub fn sample_exclusive_with_geometry(
-            &mut self,
-            enabled: bool,
-            ctx: SdiContext,
-            geometry: Option<([f32; 2], crate::assistance::survival::auto_di::BlastZone)>,
-        ) -> Option<[f32; 2]> {
-            self.sample_exclusive_with_previous(enabled, ctx, geometry, [0.; 2])
-        }
-        pub fn sample(&mut self, enabled: bool, ctx: SdiContext, physical: [f32; 2]) -> Option<[f32; 2]> {
             // None means leave the player's stick alone. Some([0, 0]) deliberately
             // owns a neutral sample between flicks; those outputs are different.
-            if !Self::eligible(enabled, ctx) || !physical.iter().all(|axis| axis.is_finite()) {
+            if !Self::eligible(enabled, ctx) {
                 *self = Self::default();
                 return None;
             }
             if is_new_hit(self.last, ctx.object, ctx.remaining) {
-                self.manual_control = false;
                 self.last_flick = None;
                 self.output = None;
             }
-            self.manual_control |= stick_engaged(physical);
             let key = (ctx.object, ctx.remaining);
             if !ctx.outward.is_finite() || ctx.outward.abs() <= 0.5 {
                 self.last = Some(key);
@@ -152,9 +137,6 @@ pub mod combat_assist {
                 });
                 self.last = Some(key);
             }
-            if self.manual_control {
-                return None;
-            }
             self.output
         }
     }
@@ -165,7 +147,6 @@ pub mod combat_assist {
     }
 }
 pub mod tech_input;
-pub mod tech_prediction;
 
 /// Last hitstop frames, counted down to the native release, in which launch DI
 /// owns the stick; earlier frames belong to SDI.
@@ -180,7 +161,7 @@ pub fn launch_di_window(input_delay: f32) -> Option<u64> {
 
 /// Longest damage hitstop either DI response will track.
 pub(crate) const MAX_DAMAGE_STOP_DI_FRAMES: u64 = 120;
-/// Physical stick magnitude at which the player's own DI input takes priority.
+/// Threshold for releasing a previously deflected stick before an SDI flick.
 const PHYSICAL_STICK_DEFLECTION: f32 = 0.2;
 
 /// A new hit begins when the victim changes or its hitstop counter restarts upward.

@@ -61,14 +61,11 @@ pub(super) use presentation_cache::details;
 /// Fully owned, revision-tagged presentation data consumed by the draw callback.
 pub(super) struct Snapshot {
     pub(super) location: CString,
-    #[cfg(test)]
-    pub(super) actions_open: bool,
     pub(super) commands: Vec<CString>,
     pub(super) command_cursor: Option<usize>,
-    #[cfg(test)]
     pub(super) dropdown: Option<CString>,
     pub(super) command_heading: Option<CString>,
-    pub(super) action_bar: Option<&'static CStr>,
+    pub(super) direct_control: Option<&'static CStr>,
     pub(super) directions: &'static [&'static CStr],
     pub(super) shortcut: Option<&'static CStr>,
     pub(super) assistance_off: bool,
@@ -240,11 +237,7 @@ impl Snapshot {
             && self.appearance == selection.appearance
             && self.assistance_off == selection.assistance_off
             && self.status.as_ref().map(|status| status.to_bytes())
-                == if selection.appearance_page() || selection.tcp_page() {
-                    selection.appearance_status.as_deref()
-                } else {
-                    selection.save_status.as_deref()
-                }.map(str::as_bytes)
+                == status_line(selection).map(str::as_bytes)
             && self.buttons == selection.button_menu
             && self.modes == selection.modes_menu
             && (!self.modes || self.row == selection.row)
@@ -395,9 +388,7 @@ fn navigation_text(profile: &FighterProfile, selection: &MenuSelection, values: 
         "LEDGE TRAPS"
     };
     let name = profile.name;
-    let title = if selection.menu_action_cursor.is_some() {
-        "ACTIONS"
-    } else if selection.assist_rule_page() {
+    let title = if selection.assist_rule_page() {
         "ASSIST RULES"
     } else if selection.tuning_page {
         "FIGHTER SETTINGS"
@@ -423,13 +414,13 @@ fn direct_action(selection: &MenuSelection) -> Option<&'static CStr> {
     if selection.tuning_page && selection.tuning_row >= kirby_assist_core::config::fighter::COUNT {
         let section = selection.tuning_row - kirby_assist_core::config::fighter::COUNT;
         return Some(if selection.tuning_section_expanded(section) {
-            c"L+R3  Collapse section"
+            c"L+R3  Collapse"
         } else {
-            c"L+R3  Expand section"
+            c"L+R3  Expand"
         });
     }
-    if selection.appearance_page() && selection.appearance_row >= 12 {
-        return Some(if selection.appearance_row == 12 {
+    if selection.appearance_action_selected() {
+        return Some(if selection.appearance_row == MenuSelection::RESTORE_APPEARANCE {
             c"L+R3  Restore defaults"
         } else {
             c"L+R3  Undo appearance"
@@ -438,27 +429,68 @@ fn direct_action(selection: &MenuSelection) -> Option<&'static CStr> {
     None
 }
 
-fn toolbar(selection: &MenuSelection, direct: Option<&'static CStr>, has_commands: bool) -> (Option<&'static CStr>, &'static [&'static CStr]) {
-    if selection.menu_action_cursor.is_some() {
-        return (Some(c"L+R3 Confirm"), &[c"L+Left/Right Select", c"L+Down Back"]);
+fn status_line(selection: &MenuSelection) -> Option<&str> {
+    if selection.appearance_page() || selection.tcp_page() {
+        let notice = selection.appearance_status.as_deref();
+        return match notice {
+            Some(s) if s.starts_with("Save failed") || s.starts_with("Saving") || s.starts_with("Cannot")
+                || s.contains("unavailable") || s.contains("busy") => notice,
+            _ if selection.preferences_modified => Some("Unsaved preferences / Save in Menu settings"),
+            Some(s) if s.starts_with("Unsaved") || s.contains("unsaved") => None,
+            _ => notice,
+        };
     }
-    if direct.is_some() {
-        return (direct, &[c"L+Up/Down Row"]);
+    selection.save_status.as_deref().or_else(|| selection.has_edits().then_some("Unsaved fighter edits"))
+}
+
+fn command_help(selection: &MenuSelection, commands: &[CString]) -> Option<&'static str> {
+    if let Some(title) = selection.dropdown_title() {
+        return match title {
+            "Fighter" if selection.preferences_modified => Some("Save favorites in Menu settings"),
+            "Pages" => Some("Choose a page or press L+Down to stay here"),
+            "Confirm reset" => Some("Choose Cancel to keep your changes"),
+            _ => None,
+        };
     }
-    let directions: &[&CStr] = if selection.telemetry_page() {
+    let command = commands.get(selection.menu_action_cursor?)?.to_str().ok()?;
+    Some(match command {
+        "Navigate" => "Jump between steps or edit timing and rules",
+        "Edit steps" => "Insert, move, duplicate or delete a step",
+        "Clipboard" => "Copy inputs or load steps from another sequence",
+        "History" => "Undo, redo or restore saved steps",
+        "Sequence" => "Manage this sequence and its default assignment",
+        "Rule" => "Rename or delete this reaction rule",
+        "Save all edits" => "Save changes for this fighter only",
+        "Choose fighter" => "Browse favorites, recent fighters and the full roster",
+        "Changes" => "Compare current values with saved settings",
+        _ => return None,
+    })
+}
+
+fn navigation_hints(selection: &MenuSelection, direct: bool) -> &'static [&'static CStr] {
+    if selection.dropdown_title() == Some("Fighter") {
+        &[c"L+Left/Right Select", c"L+ZL/ZR Jump 8", c"L+L3 Favorite", c"L+Down Back"]
+    } else if selection.menu_action_cursor.is_some() {
+        &[c"L+Left/Right Select", c"L+Down Back"]
+    } else if direct {
+        &[c"L+Up/Down Row"]
+    } else if selection.telemetry_page() {
         &[c"L+Up/Down Scroll"]
+    } else if selection.editor_tool_title() == Some("Button combination") {
+        &[c"L+Up/Down Button", c"L+Left/Right Toggle"]
+    } else if selection.editor_picker_step().is_some() {
+        &[c"L+Up/Down Move", c"L+Left/Right Group"]
     } else if selection.managing() || selection.editor_tool_title().is_some() {
         &[c"L+D-pad Navigate"]
     } else if selection.assist_rule_page() && !selection.recipe_editing {
         &[c"L+Up/Down Rule"]
     } else if selection.recipe_editing || selection.appearance_page() || selection.tuning_page {
-        &[c"L+D-pad Move/Edit"]
+        &[c"L+D-pad Edit"]
     } else if selection.modes_menu && selection.row.slot().is_none() {
         &[c"L+Up/Down Row", c"L+Left/Right Toggle"]
     } else {
         &[c"L+Up/Down Row", c"L+Left/Right Cycle"]
-    };
-    (has_commands.then_some(c"L+R3  Actions"), directions)
+    }
 }
 
 /// Builds a revision-tagged snapshot, owning all text required by rendering.
@@ -488,11 +520,7 @@ pub(super) fn build(
         }
         panel
     };
-    let status_source = if selection.appearance_page() || selection.tcp_page() {
-        selection.appearance_status.as_deref()
-    } else {
-        selection.save_status.as_deref()
-    };
+    let status_source = status_line(selection);
     let status = status_source.map(text_cache::copy_text).transpose()?.flatten();
     let timing = if selection.recipe_editing && !selection.tuning_page {
         selection
@@ -510,11 +538,11 @@ pub(super) fn build(
     } else {
         let total: u32 = timing.iter().map(|(frames, _)| frames).sum();
         text_cache::copy_text(&format!(
-            "{} / {} inputs  |  {} scheduled frames{}",
+            "{} / {} inputs  |  {} frames{}",
             timing.len() - 1,
             kirby_assist_core::sequence_config::MAX_ACTIONS,
             total,
-            if timing.iter().any(|(_, variable)| *variable) { " + variable checks" } else { "" }
+            if timing.iter().any(|(_, variable)| *variable) { " + checks" } else { "" }
         ))?
     };
     #[cfg(test)]
@@ -630,17 +658,25 @@ pub(super) fn build(
         format!("{} / {name}{tool}", profile.name)
     } else {
         let page = MenuSelection::TRAINING_CATEGORIES[selection.current_page() as usize];
-        format!("{} / {page}", profile.name)
+        let position = MenuSelection::page_position(selection.current_page()) + 1;
+        format!("{position}/{}   {} / {page}", MenuSelection::PAGE_ORDER.len(), profile.name)
     };
     let location = text_cache::copy_text(&heading)?.ok_or("Invalid menu location")?;
     let training_category = selection.current_page();
     let test = selection.test_result.filter(|(slot, index, _, _)|
         selection.row.slot() == Some(*slot) && selection.choices[*slot as usize] == *index
             && !selection.tuning_page && !selection.appearance_page() && !selection.telemetry_page() && !selection.managing());
-    let summary = if let Some((_, _, step, reason)) = test {
+    let summary = if let Some(help) = command_help(selection, &commands) {
+        Some(help.to_owned())
+    } else if selection.has_pending_rename() && !selection.managing() && !selection.telemetry_page()
+        && !selection.appearance_page() && !selection.tuning_page {
+        Some("Rename paused / Reopen Rename to continue".into())
+    } else if let Some((_, _, step, reason)) = test {
         let reason = reason.replace('_', " ");
         Some(if step > 0 { format!("Last playback  /  Input {step}  /  {reason}") }
             else { format!("Last playback  /  {reason}") })
+    } else if selection.appearance_page() {
+        Some(format!("Controller P{}", selection.active_player + 1))
     } else if selection.tuning_page {
         let i = selection.tuning_row;
         use kirby_assist_core::config::fighter::{LABELS, COUNT};
@@ -652,9 +688,9 @@ pub(super) fn build(
     } else if !editor_workspace && selection.modes_menu {
         use MenuRow::*;
         let row = selection.row;
-        let origin = MenuSelection::tuning_toggle_index(row).map_or("Session", |i| {
-            if selection.tuning.0[i] != selection.saved_tuning.0[i] { "Unsaved" }
-            else if selection.tuning.0[i].is_some() { "Fighter override" } else { "Inherited" }
+        let origin = MenuSelection::tuning_toggle_index(row).map_or("Session only", |i| {
+            if selection.tuning.0[i] != selection.saved_tuning.0[i] { "Fighter / Unsaved" }
+            else if selection.tuning.0[i].is_some() { "Fighter / Saved" } else { "Fighter / Inherited" }
         });
         let status = match row {
             AutoMash if !auto_mash => "Disabled",
@@ -675,7 +711,7 @@ pub(super) fn build(
             if seq.builtin.is_some() { return Some("Built-in binding".into()); }
             let activation = if !slot.is_button() { "Ledge" } else if seq.while_held { "Hold" } else { "Press" };
             let count = seq.actions().iter().filter(|a| **a != kirby_assist_core::sequence_config::Action::Empty).count();
-            Some(format!("{activation}  /  {count} steps  /  Delay {}f  /  Timeout {}f", seq.start_delay, seq.timeout))
+            Some(format!("{activation}  /  {count} steps  /  Delay {}f", seq.start_delay))
         })
     } else if selection.recipe_editing && !selection.managing() && selection.editor_tool_title().is_none() {
         if selection.testing_sequence() { Some("Test running".into()) }
@@ -683,26 +719,23 @@ pub(super) fn build(
             selection.recipe_input_error(&profile.menu_options)
         } else { None }
     } else { None };
-    let (action_bar, directions) = toolbar(selection, direct, !commands.is_empty());
+    let directions = navigation_hints(selection, direct.is_some());
     Ok(Snapshot {
         summary: summary.as_deref().map(text_cache::copy_text).transpose()?.flatten(),
         location,
-        #[cfg(test)]
-        actions_open: selection.menu_action_cursor.is_some(),
         command_cursor: selection.menu_action_cursor,
         command_heading: selection.menu_action_cursor.map(|cursor| {
-            let title = selection.dropdown_title().unwrap_or("Actions");
-            CString::new(format!("{title}    {} / {}", cursor + 1, commands.len())).unwrap()
+            let title = selection.dropdown_title().map_or("L+R3 Confirm".into(), |title| format!("{title}  L+R3 Confirm"));
+            CString::new(format!("{title}   {} / {}", cursor + 1, commands.len())).unwrap()
         }),
-        #[cfg(test)]
         dropdown: selection.dropdown_title().map(|s| CString::new(s).unwrap()),
-        action_bar,
+        direct_control: direct,
         shortcut: if selection.menu_action_cursor.is_some() {
             None
         } else if selection.appearance_page() {
-            Some(c"L+L3  Save settings")
+            Some(c"L+L3 Save")
         } else if selection.assistance_switch_visible() {
-            Some(if selection.assistance_off { c"L+L3  All assists: OFF" } else { c"L+L3  All assists: ON" })
+            Some(if selection.assistance_off { c"L+L3 Assists OFF" } else { c"L+L3 Assists ON" })
         } else if selection.assistance_off {
             Some(c"All assists OFF")
         } else {

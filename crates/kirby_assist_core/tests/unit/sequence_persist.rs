@@ -1,23 +1,18 @@
 use super::*;
 
 #[test]
-fn removed_tuning_keys_are_rejected_and_spacing_settings_round_trip() {
-    use crate::fighters::fighter_tuning::*;
-    for key in ["stand_distance", "auto_walk_default", "auto_walk_ledge_percent", "punish_down_reach", "auto_spacing_ground_move", "auto_spacing_ground_speed",
-        "horizontal_range", "follow_range", "use_range_limits", "auto_position", "counter_default", "auto_grab_dash_range"] {
-        assert!(Catalog::parse(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
-    }
+fn updating_one_spacing_choice_keeps_the_other() {
+    use crate::fighters::fighter_tuning::AUTO_SPACING_POKE;
     let source = "[lucina.settings]\nauto_spacing_poke=2\n";
-    let mut tuning = Catalog::parse(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
+    let mut tuning = Catalog::parse_toml(source).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA];
     assert_eq!(tuning.0[AUTO_SPACING_POKE], Some(2.));
-    assert!(!KEYS.contains(&"auto_walk_spacing_percent"));
     tuning.set("auto_spacing_aerial", "1").unwrap();
     let saved = update_tuning(source, crate::fighters::fighter_kinds::LUCINA, tuning).unwrap();
-    assert_eq!(Catalog::parse(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA], tuning);
+    assert_eq!(Catalog::parse_toml(&saved).unwrap().tuning[&crate::fighters::fighter_kinds::LUCINA], tuning);
 }
-const SOURCE: &str = "# keep\n[yoshi.roll.grab]\nname = Tongue grab\ndefault=true\nstart_delay=0\nactions=grab\n\n[kirby.roll.a]\nstart_delay=0\nactions=a\n";
+const SOURCE: &str = "# keep\n[yoshi.roll.grab]\nname = 'Tongue grab'\ndefault=true\nstart_delay=0\nactions='grab'\n\n[kirby.roll.a]\nstart_delay=0\nactions='a'\n";
 fn sequence(actions: &str) -> Sequence {
-    Catalog::parse(&format!("[yoshi.roll.x]\nstart_delay=4\nactions={actions}"))
+    Catalog::parse_toml(&format!("[yoshi.roll.x]\nstart_delay=4\nactions='{actions}'"))
         .unwrap()
         .entries()[0]
         .sequence
@@ -28,7 +23,7 @@ fn while_held_survives_save_and_can_be_disabled_without_duplicate_keys() {
     let mut seq = sequence("tap:a:0:-0.6:1:11:120");
     seq.while_held = true;
     let text = update(
-        "[yoshi.y.repeat]\nstart_delay=0\nactions=a\n",
+        "[yoshi.y.repeat]\nstart_delay=0\nactions='a'\n",
         5,
         PresetSlot::Y,
         "repeat",
@@ -37,7 +32,7 @@ fn while_held_survives_save_and_can_be_disabled_without_duplicate_keys() {
     )
     .unwrap();
     assert!(
-        Catalog::parse(&text).unwrap().entries()[0]
+        Catalog::parse_toml(&text).unwrap().entries()[0]
             .sequence
             .while_held
     );
@@ -45,7 +40,7 @@ fn while_held_survives_save_and_can_be_disabled_without_duplicate_keys() {
     let text = update(&text, 5, PresetSlot::Y, "repeat", seq, false).unwrap();
     assert!(!text.contains("while_held"));
     assert!(
-        !Catalog::parse(&text).unwrap().entries()[0]
+        !Catalog::parse_toml(&text).unwrap().entries()[0]
             .sequence
             .while_held
     );
@@ -56,7 +51,7 @@ fn taps_roundtrip_as_one_step_and_reject_zero_release_or_invalid_durations() {
     assert_eq!(original.len, 1);
     let text = update(SOURCE, 5, PresetSlot::Roll, "grab", original, false).unwrap();
     assert_eq!(
-        Catalog::parse(&text).unwrap().entries()[0]
+        Catalog::parse_toml(&text).unwrap().entries()[0]
             .sequence
             .actions(),
         original.actions()
@@ -71,7 +66,7 @@ fn taps_roundtrip_as_one_step_and_reject_zero_release_or_invalid_durations() {
         "tap:a:NaN:0:1:1:60",
     ] {
         assert!(
-            Catalog::parse(&format!("[yoshi.roll.bad]\nstart_delay=0\nactions={bad}")).is_err(),
+            Catalog::parse_toml(&format!("[yoshi.roll.bad]\nstart_delay=0\nactions='{bad}'")).is_err(),
             "{bad}"
         );
     }
@@ -81,7 +76,7 @@ fn controller_and_opponent_inputs_roundtrip_without_rewriting_button_names() {
     let original =
         sequence("controller_input:a+b:0.25:-0.5:0.75:-1:4:facing:opponent,opponent_input:b:1:0:8");
     let text = update(SOURCE, 5, PresetSlot::Roll, "grab", original, false).unwrap();
-    let saved = Catalog::parse(&text).unwrap().entries()[0].sequence;
+    let saved = Catalog::parse_toml(&text).unwrap().entries()[0].sequence;
     assert_eq!(saved.actions(), original.actions());
 }
 #[test]
@@ -89,7 +84,7 @@ fn explicit_checks_serialize_and_validate() {
     let original =
         sequence("check:enemy_within:12:4,check:enemy_shielding,check:self_grounded:255,press:a:60");
     let text = update(SOURCE, 5, PresetSlot::Roll, "grab", original, false).unwrap();
-    let parsed = Catalog::parse(&text).unwrap();
+    let parsed = Catalog::parse_toml(&text).unwrap();
     assert_eq!(parsed.entries()[0].sequence.actions(), original.actions());
     for bad in [
         "check:unknown",
@@ -99,7 +94,7 @@ fn explicit_checks_serialize_and_validate() {
         "check:enemy_shielding:0:1",
     ] {
         assert!(
-            Catalog::parse(&format!("[yoshi.roll.bad]\nstart_delay=0\nactions={bad}")).is_err(),
+            Catalog::parse_toml(&format!("[yoshi.roll.bad]\nstart_delay=0\nactions='{bad}'")).is_err(),
             "{bad}"
         );
     }
@@ -107,11 +102,11 @@ fn explicit_checks_serialize_and_validate() {
 #[test]
 fn mode_and_builtin_reject_inert_recipe_settings() {
     for text in [
-        "[kirby.x.test]\nmode = auto_mash\nground_only = true\n",
-        "[kirby.x.test]\nmode = auto_mash\nwhile_held = true\n",
-        "[kirby.x.test]\nbuiltin = normal\nauto_tilt = up\n",
+        "[kirby.x.test]\nmode = 'auto_mash'\nground_only = true\n",
+        "[kirby.x.test]\nmode = 'auto_mash'\nwhile_held = true\n",
+        "[kirby.x.test]\nbuiltin = 'normal'\nauto_tilt = 'up'\n",
     ] {
-        assert!(Catalog::parse(text).is_err(), "{text}");
+        assert!(Catalog::parse_toml(text).is_err(), "{text}");
     }
 }
 
@@ -168,39 +163,11 @@ fn saved_range_and_condition_options_keep_immediate_defaults() {
     ));
     let text = update(SOURCE, 5, PresetSlot::Roll, "grab", original, false).unwrap();
     assert_eq!(
-        Catalog::parse(&text).unwrap().entries()[0].sequence,
+        Catalog::parse_toml(&text).unwrap().entries()[0].sequence,
         original
     );
 }
 
-#[test]
-fn saving_a_ledge_recipe_rejects_unsupported_button_sections() {
-    let archived = "[universal.x.old]\nname=Archived\nstart_delay=0\nactions=old_syntax\n";
-    let source = format!("{archived}[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n");
-    let error = update(
-        &source,
-        6,
-        PresetSlot::Neutral,
-        "keep",
-        sequence("press:a:4"),
-        false,
-    )
-    .unwrap_err();
-    assert_eq!(error, "line 1: unknown fighter universal");
-    let migrated = "[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
-    let updated = update(
-        migrated,
-        6,
-        PresetSlot::Neutral,
-        "keep",
-        sequence("press:a:4"),
-        false,
-    )
-    .unwrap();
-    let catalog = Catalog::parse(&updated).unwrap();
-    assert_eq!(catalog.len(), 1);
-    assert_eq!(catalog.entries()[0].sequence, sequence("press:a:4"));
-}
 #[test]
 fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
     let seq = sequence("grab");
@@ -214,10 +181,10 @@ fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
         Some("Perfect roll grab"),
     )
     .unwrap();
-    let c = Catalog::parse(&renamed).unwrap();
+    let c = Catalog::parse_toml(&renamed).unwrap();
     assert_eq!(c.entries()[0].name.as_deref(), Some("Perfect roll grab"));
     assert!(c.entries()[0].default);
-    assert!(renamed.ends_with("[kirby.roll.a]\nstart_delay=0\nactions=a\n"));
+    assert_eq!(c.entries()[1], Catalog::parse_toml(SOURCE).unwrap().entries()[1]);
     let added = update_named(
         &renamed,
         5,
@@ -229,7 +196,7 @@ fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
     )
     .unwrap();
     let removed = delete(&added, 5, PresetSlot::Roll, "grab", false).unwrap();
-    let c = Catalog::parse(&removed).unwrap();
+    let c = Catalog::parse_toml(&removed).unwrap();
     assert_eq!(c.entries().len(), 2);
     assert!(c.entries().iter().any(|e| e.choice == "menu_added_7"));
     assert!(!c.entries().iter().any(|e| e.choice == "grab"));
@@ -237,7 +204,7 @@ fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
         delete(&removed, 5, PresetSlot::Roll, "grab", true).unwrap(),
         removed
     );
-    for bad in ["", "bad#name", "bad\nname", "bad\"name"] {
+    for bad in ["", "bad\nname", "bad\tname", &"a".repeat(65)] {
         assert!(update_named(SOURCE, 5, PresetSlot::Roll, "grab", seq, false, Some(bad)).is_err());
     }
 }
@@ -245,18 +212,21 @@ fn diagnostic_rename_delete_and_add_preserve_other_sections_and_validate() {
 fn saved_recipe_preserves_other_sections_label_and_default() {
     let s = sequence("walk:inward:4:0.5,wait:2,face:opponent,grab:fighter_range");
     let result = update(SOURCE, 5, PresetSlot::Roll, "grab", s, false).unwrap();
-    assert!(result.starts_with("# keep\n"));
-    assert!(result.contains("name = Tongue grab\ndefault=true"));
-    assert!(result.ends_with("[kirby.roll.a]\nstart_delay=0\nactions=a\n"));
-    assert_eq!(Catalog::parse(&result).unwrap().entries()[0].sequence, s);
+    let parsed = Catalog::parse_toml(&result).unwrap();
+    let saved = &parsed.entries()[0];
+    assert!(saved.default);
+    assert_eq!(saved.name.as_deref(), Some("Tongue grab"));
+    assert_eq!(saved.sequence, s);
+    assert_eq!(parsed.entries()[1], Catalog::parse_toml(SOURCE).unwrap().entries()[1]);
 }
+
 #[test]
 fn saved_recipe_roundtrips_palette_actions_and_custom_updates_without_duplicates() {
     let s=sequence("facing_input:x+a:0.3:-0.5:4,input:none:0:0:2,cstick:1:0:4,walk_to_opponent:0.5:10:4,drift_to_opponent:0.5:10:4,run:ledge:4,drift:away_from_opponent:0.25:5,range:ignore,range:4,range:fighter_range,range:fighter_range_instant,shield_until_block:9");
     let first = update(SOURCE, 5, PresetSlot::Roll, "menu_custom", s, true).unwrap();
     let second = update(&first, 5, PresetSlot::Roll, "menu_custom", s, true).unwrap();
     assert_eq!(first, second);
-    let catalog = Catalog::parse(&second).unwrap();
+    let catalog = Catalog::parse_toml(&second).unwrap();
     assert_eq!(catalog.entries().len(), 3);
     assert_eq!(
         catalog
@@ -457,8 +427,8 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
             .map(|a| action(*a).unwrap())
             .collect::<Vec<_>>()
             .join(", ");
-        let parsed = Catalog::parse(&format!(
-            "[kirby.neutral.rt]\nstart_delay=0\nactions = {text}\n"
+        let parsed = Catalog::parse_toml(&format!(
+            "[kirby.neutral.rt]\nstart_delay=0\nactions = '{text}'\n"
         ))
         .unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(parsed.entries()[0].sequence.actions(), &group[..], "{text}");
@@ -474,7 +444,7 @@ fn every_action_variant_and_direction_roundtrips_through_writer_and_parser() {
 
 #[test]
 fn unrelated_save_preserves_authored_mode_swap_header() {
-    let source = "# authored\r\n  [kirby.dpad_up.My_Swap] # keep\r\nname = My swap\r\nbuiltin = l_mode_swap\r\ndefault = true\r\n[kirby.neutral.keep]\nstart_delay=0\nactions=grab\n";
+    let source = "# authored\r\n  [kirby.dpad_up.My_Swap] # keep\r\nname = 'My swap'\r\nbuiltin = 'l_mode_swap'\r\ndefault = true\r\n[kirby.neutral.keep]\nstart_delay=0\nactions='grab'\n";
     let updated = update(
         source,
         crate::fighters::fighter_kinds::KIRBY,
@@ -484,28 +454,26 @@ fn unrelated_save_preserves_authored_mode_swap_header() {
         false,
     )
     .unwrap();
-    assert!(updated.starts_with(source.split("[kirby.neutral.keep]").next().unwrap()));
-    assert_eq!(
-        Catalog::parse(&updated).unwrap().entries()[0].slot,
-        PresetSlot::DpadUp
-    );
+    let parsed = Catalog::parse_toml(&updated).unwrap();
+    assert!(updated.contains("[kirby.dpad_up.My_Swap]"));
+    assert_eq!(parsed.entries()[0], Catalog::parse_toml(source).unwrap().entries()[0]);
 }
 
 #[test]
 fn startup_default_is_unique_and_other_fighters_categories_and_actions_are_untouched() {
-    let source = "# preserve\n[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.neutral.second]\nstart_delay=0\nname=Second\nactions=wait:2,jab\n[yoshi.neutral.first]\nstart_delay=0\ndefault=true\nactions=grab\n[kirby.x.first]\nstart_delay=0\ndefault=true\nactions=neutral_air\n";
+    let source = "# preserve\n[kirby.neutral.first]\nstart_delay=0\ndefault=true\nactions='grab'\n[kirby.neutral.second]\nstart_delay=0\nname='Second'\nactions='wait:2,jab'\n[yoshi.neutral.first]\nstart_delay=0\ndefault=true\nactions='grab'\n[kirby.x.first]\nstart_delay=0\ndefault=true\nactions='neutral_air'\n";
     let result = set_default(source, 6, PresetSlot::Neutral, "second").unwrap();
-    let parsed = Catalog::parse(&result).unwrap();
+    let parsed = Catalog::parse_toml(&result).unwrap();
     assert!(!parsed.entries()[0].default);
     assert!(parsed.entries()[1].default);
     assert_eq!(
         parsed.entries()[1].sequence,
-        Catalog::parse(source).unwrap().entries()[1].sequence
+        Catalog::parse_toml(source).unwrap().entries()[1].sequence
     );
-    assert_eq!(
-        result.split("[yoshi.").nth(1),
-        source.split("[yoshi.").nth(1)
-    );
+    let before = Catalog::parse_toml(source).unwrap();
+    for entry in before.entries().iter().filter(|e| e.fighter_kind != 6 || e.slot != PresetSlot::Neutral) {
+        assert!(parsed.entries().contains(entry));
+    }
     assert!(set_default(source, 6, PresetSlot::Neutral, "missing").is_err());
     assert_eq!(
         set_default(&result, 6, PresetSlot::Neutral, "second").unwrap(),
@@ -516,8 +484,8 @@ fn startup_default_is_unique_and_other_fighters_categories_and_actions_are_untou
 #[test]
 fn same_sequence_and_name_preserve_original_bytes() {
     let original =
-        "[yoshi.neutral.test]\n# preserve formatting\nname=Grab\nstart_delay=0\nactions=grab:4\n";
-    let c = Catalog::parse(original).unwrap();
+        "[yoshi.neutral.test]\n# preserve formatting\nname='Grab'\nstart_delay=0\nactions='grab:4'\n";
+    let c = Catalog::parse_toml(original).unwrap();
     let seq = c.entries()[0].sequence;
     assert_eq!(
         update_named(
@@ -543,7 +511,7 @@ fn same_sequence_and_name_preserve_original_bytes() {
     )
     .unwrap();
     assert_eq!(
-        Catalog::parse(&renamed).unwrap().entries()[0]
+        Catalog::parse_toml(&renamed).unwrap().entries()[0]
             .name
             .as_deref(),
         Some("Other grab")

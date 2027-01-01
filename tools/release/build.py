@@ -233,7 +233,8 @@ No hardware or gameplay validation is implied.
 
 def copy_deployment(destination: Path) -> None:
     """Include only deployable TOMLs, never recordings or recovery files."""
-    from sequence_validation import validate_document
+    from sequence_validation import validate_catalog
+    from sequence_sources import read_config
     source = ROOT / "deployment/ultimate/kirby_assist"
     fighters = source / "fighters"
     if (source.is_symlink() or fighters.is_symlink()
@@ -243,12 +244,14 @@ def copy_deployment(destination: Path) -> None:
     paths = sorted(fighters.glob("*.toml"))
     if templates.exists() or templates.is_symlink():
         paths.insert(0, templates)
+    files = {}
     for path in paths:
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"Deployment configuration must be a regular file: {path}")
-        data = path.read_bytes()
-        validate_document(data, None if path == templates else path.stem)
-        target = destination / "ultimate/kirby_assist" / path.relative_to(source)
+        files[path.relative_to(source).as_posix()] = read_config(path)
+    validate_catalog(files)
+    for path, data in files.items():
+        target = destination / "ultimate/kirby_assist" / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         if target.read_bytes() != data:

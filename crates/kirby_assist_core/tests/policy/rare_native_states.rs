@@ -7,9 +7,8 @@ use kirby_assist_core::shared::native_input::MAPPER_B;
 use kirby_assist_core::fighters::native_states;
 use kirby_assist_core::shared::observations::observation::RosterSnapshot;
 use kirby_assist_core::assistance::reaction_rules::{
-    AutomaticObservationScope, automatic_target_available, automatic_up_b_status,
+    AutomaticObservationScope, automatic_target_available,
 };
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn ctx(status: i32, frame: f32) -> GameplayContext {
     GameplayContext {
@@ -18,11 +17,8 @@ fn ctx(status: i32, frame: f32) -> GameplayContext {
     }
 }
 fn tape() -> InputTimeline {
-    let c =
-        Catalog::parse(&format!("[{}.roll.test]\nstart_delay=0\nactions=up_special:4,drift:opponent:1:69\n", crate::support::FIXTURE_NAME))
-            .unwrap();
     InputTimeline::new(
-        c.entries()[0].sequence,
+        support::roll_getup(support::UP_B_WITH_DRIFT),
         Opponent {
             id: 2,
             ..Default::default()
@@ -205,103 +201,62 @@ fn stunned_opponents_remain_punishable_but_capture_and_scene_actors_are_not() {
         );
     }
 }
+// Private IDs overlap. Check each ID against every registered kind, including
+// fighters for which that number has no declared role.
 #[test]
-fn custom_status_numbers_cannot_borrow_another_fighters_up_b_identity() {
-    for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        assert!(automatic_up_b_status(
-            kind,
-            native_states::status::SPECIAL_HI,
-            0
-        ));
-        for status in [
-            kirby_assist_core::fighters::native_states::status::FINAL,
-            0x3ff,
-            0x7fffffff,
-        ] {
-            assert!(!automatic_up_b_status(
-                kind,
-                status,
-                kirby_assist_core::fighters::native_states::status::SPECIAL_HI
-            ));
+fn private_status_roles_gate_recovery_interruptions_and_targeting_per_fighter() {
+    use kirby_assist_core::assistance::reaction_rules::automatic_fighter_target_available;
+    use kirby_assist_core::fighters::{fighter_profiles::FighterProfiles, native_states::status};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let id = |text: &str| i32::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+    let kinds: BTreeMap<_, _> = include_str!("../../../game_reader_api/schema/fighter_kinds.tsv")
+        .lines().skip(1).map(|line| {
+            let mut fields = line.split('\t');
+            (fields.next().unwrap(), id(fields.next().unwrap()))
+        }).collect();
+    let mut roles = BTreeMap::new();
+    let mut states = BTreeSet::new();
+    for row in include_str!("../../../game_reader_api/schema/fighter_states.tsv").lines().skip(1) {
+        let mut fields = row.split('\t').skip(1);
+        let state = id(fields.next().unwrap());
+        let role = fields.next().unwrap();
+        if matches!(role, "shared" | "constant") { continue; }
+        assert!(matches!(role, "inactive" | "forced" | "recovery"));
+        states.insert(state);
+        for owner in fields.next().unwrap().split(',') {
+            assert!(roles.insert((kinds[owner], state), role).is_none(), "{row}");
         }
     }
-    for (kind, status) in [
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH,
-            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_HI_FALL,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::KIRBY,
-            kirby_assist_core::fighters::native_states::fighter_status::KIRBY_SPECIAL_HI2,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO,
-            kirby_assist_core::fighters::native_states::fighter_status::POPO_SPECIAL_HI_PARTNER,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA,
-            kirby_assist_core::fighters::native_states::fighter_status::POPO_SPECIAL_HI_PARTNER,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::OLIMAR,
-            kirby_assist_core::fighters::native_states::fighter_status::PIKMIN_SPECIAL_HI_WAIT,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_HI_JUMP,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighters::native_states::fighter_status::ELIGHT_SPECIAL_HI_ATTACK2,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::STEVE,
-            kirby_assist_core::fighters::native_states::fighter_status::PICKEL_SPECIAL_HI_GLIDING,
-        ),
-    ] {
-        assert!(automatic_up_b_status(
-            kind,
-            status,
-            kirby_assist_core::fighters::native_states::status::WAIT
-        ));
-    }
-    for (kind, status) in [
-        (
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighters::native_states::fighter_status::ELIGHT_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH,
-            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_SPECIAL_LW_WAIT_START,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_LW_G,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::OLIMAR,
-            kirby_assist_core::fighters::native_states::fighter_status::PIKMIN_FINAL_FLY,
-        ),
-    ] {
-        assert!(!automatic_up_b_status(
-            kind,
-            status,
-            kirby_assist_core::fighters::native_states::status::SPECIAL_HI
-        ));
+    assert!(!states.is_empty());
+    for profile in FighterProfiles::default().all_profiles() {
+        let kind = profile.fighter_kind;
+        assert!(native_states::up_special_status(kind, status::SPECIAL_HI));
+        for invalid in [status::FINAL, 0x3ff, i32::MAX] {
+            assert!(!native_states::up_special_status(kind, invalid));
+        }
+        for &state in &states {
+            let role = roles.get(&(kind, state)).copied();
+            assert_eq!(native_states::up_special_status(kind, state), role == Some("recovery"),
+                "{} {state:#x}", profile.name);
+            let interrupted = matches!(role, Some("forced" | "inactive"));
+            assert_eq!(native_states::fighter_sequence_interrupted(kind, state), interrupted,
+                "{} {state:#x}", profile.name);
+            assert_eq!(automatic_fighter_target_available(kind, state), role != Some("inactive"),
+                "{} {state:#x}", profile.name);
+            if interrupted {
+                let mut timeline = tape();
+                let settings = support::fighter_settings(kind);
+                let first = timeline.sample(settings, ctx(0, 0.), None, None, 0.);
+                assert_ne!(first.owned, 0);
+                let released = timeline.sample(settings, ctx(state, 1.), None, None, 0.);
+                assert_eq!(released.owned, 0, "{} {state:#x}", profile.name);
+                assert!(timeline.finished());
+            }
+        }
     }
 }
+
 #[test]
 fn sixteen_actor_roster_is_deduplicated_and_policy_candidates_stay_bounded_and_nearby() {
     let mut roster: FightersInGame = [None; 16];
@@ -342,72 +297,6 @@ fn sixteen_actor_roster_is_deduplicated_and_policy_candidates_stay_bounded_and_n
 }
 
 #[test]
-fn private_damage_and_swap_states_are_scoped_to_their_actual_native_fighter() {
-    for (kind, status) in [
-        (
-            kirby_assist_core::fighters::fighter_kinds::DIDDY_KONG,
-            kirby_assist_core::fighters::native_states::fighter_status::DIDDY_SPECIAL_HI_CHARGE_DAMAGE,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::DIDDY_KONG,
-            kirby_assist_core::fighters::native_states::fighter_status::DIDDY_SPECIAL_HI_UPPER_DAMAGE,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::GRENINJA,
-            kirby_assist_core::fighters::native_states::fighter_status::GEKKOUGA_SPECIAL_HI_WALL_DAMAGE,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER_JR,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPAJR_SPECIAL_HI_DAMAGE_END,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::SQUIRTLE,
-            kirby_assist_core::fighters::native_states::fighter_status::PZENIGAME_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::IVYSAUR,
-            kirby_assist_core::fighters::native_states::fighter_status::PFUSHIGISOU_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::CHARIZARD,
-            kirby_assist_core::fighters::native_states::fighter_status::PLIZARDON_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighters::native_states::fighter_status::ELIGHT_SPECIAL_LW_OUT,
-        ),
-    ] {
-        let mut t = tape();
-        let settings = AssistSettings {
-            fighter_kind: kind,
-            ..Default::default()
-        };
-        t.sample(settings, ctx(0, 0.), None, None, 0.);
-        let out = t.sample(settings, ctx(status, 1.), None, None, 0.);
-        assert_eq!(out.owned, 0);
-        assert!(t.finished());
-        assert!(!automatic_up_b_status(
-            kind,
-            status,
-            kirby_assist_core::fighters::native_states::status::SPECIAL_HI
-        ));
-    }
-    assert!(!native_states::fighter_sequence_interrupted(
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
-    ));
-    assert!(automatic_up_b_status(
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
-        native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-        0
-    ));
-}
-
-#[test]
 fn both_climbers_status_changes_survive_a_full_sixteen_actor_observation() {
     use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshotSized};
     let facts = ObservationSnapshotSized::<16>::default();
@@ -444,78 +333,10 @@ fn shared_climber_entry_never_invents_attacker_direction_from_iteration_order() 
 }
 
 #[test]
-fn final_phases_and_inactive_forms_cannot_masquerade_as_ordinary_grab_targets() {
-    use kirby_assist_core::assistance::reaction_rules::automatic_fighter_target_available;
-    for (kind, status) in [
-        (
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_FINAL_END,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MR_GAME_AND_WATCH,
-            kirby_assist_core::fighters::native_states::fighter_status::GAMEWATCH_FINAL_WAIT,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_POPO,
-            kirby_assist_core::fighters::native_states::fighter_status::POPO_FINAL_PARTNER,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::ICE_CLIMBERS_NANA,
-            kirby_assist_core::fighters::native_states::fighter_status::POPO_FINAL_PARTNER,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_FINAL_READY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::MYTHRA,
-            kirby_assist_core::fighters::native_states::fighter_status::ELIGHT_FINAL_SCENE03,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::SQUIRTLE,
-            kirby_assist_core::fighters::native_states::fighter_status::PZENIGAME_SPECIAL_LW_STANDBY,
-        ),
-        (
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_LW_STANDBY,
-        ),
-    ] {
-        assert!(!automatic_fighter_target_available(kind, status));
-        assert!(native_states::fighter_sequence_interrupted(kind, status));
-    }
-    assert!(
-        automatic_fighter_target_available(
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_LW_OUT
-        ),
-        "active swap-out recovery may be punished when native hit status is vulnerable"
-    );
-    assert!(
-        automatic_fighter_target_available(
-            kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
-        ),
-        "Bowser spin shares a swap form's number"
-    );
-    assert!(
-        automatic_fighter_target_available(
-            kirby_assist_core::fighters::fighter_kinds::PYRA,
-            kirby_assist_core::fighters::native_states::fighter_status::EFLAME_SPECIAL_HI_JUMP
-        ),
-        "Pyra Up-B is not another fighter's Final"
-    );
-}
-
-#[test]
 fn consumed_rolls_for_all_sixteen_actors_survive_candidate_pool_changes() {
     use kirby_assist_core::shared::observations::gameplay::{MotionTiming, ObservedOpponent as Target};
     use kirby_assist_core::assistance::reaction_rules::Engine;
-    let sequence = Catalog::parse(
-        &format!("[{}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=input:a:0:0:1\n", crate::support::FIXTURE_NAME),
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
+    let sequence = support::reaction_sequence("auto_roll:40:12", "input:a:0:0:1");
     let rules = support::auto_react_rules(sequence);
     let mut engine = Engine::default();
     let settings = AssistSettings {

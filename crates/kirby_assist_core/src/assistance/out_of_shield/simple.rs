@@ -226,11 +226,6 @@ pub(super) struct Timing {
     /// Catalog contact startup, independent of authored input delivery length.
     pub startup: Option<f32>,
 }
-impl Timing {
-    pub fn fallback() -> Self {
-        Self { delivery: 4, timeout: 120, startup: None }
-    }
-}
 #[derive(Default)]
 pub(super) struct ShieldUpB {
     pub(super) target: Option<u32>,

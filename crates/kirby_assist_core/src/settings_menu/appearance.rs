@@ -21,6 +21,7 @@ pub struct Appearance {
 pub struct MenuPreferences {
     pub appearance: Appearance,
     pub assistance_off: bool,
+    pub favorite_fighters: u128,
 }
 
 impl MenuPreferences {
@@ -33,7 +34,16 @@ impl MenuPreferences {
             Some(toml::Value::Boolean(enabled)) => !enabled,
             _ => return Err("menu.assistance_enabled must be true or false".into()),
         };
-        Ok(Self { appearance: appearance.validated(), assistance_off })
+        let mut favorite_fighters = 0;
+        if let Some(value) = menu.get("favorite_fighters") {
+            let ids = value.as_array().ok_or("Expected a list of favorite fighter IDs")?;
+            for id in ids {
+                let kind = id.as_integer().filter(|n| (0..128).contains(n))
+                    .ok_or("Invalid favorite fighter ID")?;
+                favorite_fighters |= 1u128 << kind;
+            }
+        }
+        Ok(Self { appearance: appearance.validated(), assistance_off, favorite_fighters })
     }
 
     pub fn update(self, source: &str) -> Result<String, String> {
@@ -43,6 +53,9 @@ impl MenuPreferences {
         let fields = toml::Table::try_from(self.appearance.validated()).map_err(|e| e.to_string())?;
         menu.extend(fields);
         menu.insert("assistance_enabled".into(), toml::Value::Boolean(!self.assistance_off));
+        let ids = (0..128).filter(|id| self.favorite_fighters & (1u128 << id) != 0)
+            .map(toml::Value::Integer).collect();
+        menu.insert("favorite_fighters".into(), toml::Value::Array(ids));
         toml::to_string_pretty(&document).map_err(|e| e.to_string())
     }
 }
@@ -112,10 +125,14 @@ impl Appearance {
         Some(Meter { label, value, min, max, step, unit })
     }
 
+    fn centered_offset(&self, row: usize) -> bool {
+        self.anchor == 4 && (6..=9).contains(&row)
+    }
+
     pub fn validated(mut self) -> Self {
         self.theme = self.theme.min(THEMES.len() as u8 - 1);
         self.anchor = self.anchor.min(ANCHORS.len() as u8 - 1);
-        for row in 1..12 {
+        for row in 1..MenuSelection::RESTORE_APPEARANCE {
             if let Some(Meter { value, min, max, .. }) = self.meter(row) {
                 *value = (*value).clamp(min, max);
             }
@@ -184,7 +201,13 @@ impl Appearance {
 
 impl MenuSelection {
     pub const APPEARANCE_CATEGORY: u8 = 4;
-    pub const APPEARANCE_ROWS: usize = 14;
+    pub const RESTORE_APPEARANCE: usize = 12;
+    const UNDO_APPEARANCE: usize = Self::RESTORE_APPEARANCE + 1;
+    pub const APPEARANCE_ROWS: usize = Self::UNDO_APPEARANCE + 1;
+
+    pub fn appearance_action_selected(&self) -> bool {
+        self.appearance_page() && self.appearance_row >= Self::RESTORE_APPEARANCE
+    }
 
     pub fn appearance_page(&self) -> bool {
         self.training_categories_active && self.training_category == Self::APPEARANCE_CATEGORY
@@ -216,12 +239,12 @@ impl MenuSelection {
                     };
                     (format!("{title}: {value}"), PanelWidget::Choice { label: label.into(), value: value.into() })
                 }
-                12 | 13 => {
-                    let label = if row == 12 { "Restore defaults" } else { "Undo appearance" };
+                Self::RESTORE_APPEARANCE | Self::UNDO_APPEARANCE => {
+                    let label = if row == Self::RESTORE_APPEARANCE { "Restore defaults" } else { "Undo appearance" };
                     (label.into(), PanelWidget::Action { label: label.into() })
                 }
                 _ => {
-                    let centered = appearance.anchor == 4 && (6..=9).contains(&row);
+                    let centered = appearance.centered_offset(row);
                     let Meter { label, value, min, max, unit, .. } = appearance.meter(row).unwrap();
                     let text = format!("{label}: {value}{}", if row == 2 { "" } else { unit });
                     let widget = if centered {
@@ -242,19 +265,19 @@ impl MenuSelection {
     }
 
     fn appearance_visible(&self, row: usize) -> bool {
-        row < Self::APPEARANCE_ROWS && !(self.appearance.anchor == 4 && (6..=9).contains(&row))
+        row < Self::APPEARANCE_ROWS && !self.appearance.centered_offset(row)
     }
 
     pub(super) fn apply_appearance_action(&mut self) {
         match self.appearance_row {
-            12 => {
+            Self::RESTORE_APPEARANCE => {
                 if self.appearance != Appearance::default() {
                     self.previous_appearance = Some(self.appearance);
                     self.appearance = Appearance::default();
                 }
                 self.appearance_status = Some("Defaults restored".into());
             }
-            13 => {
+            Self::UNDO_APPEARANCE => {
                 if let Some(old) = self.previous_appearance.take() {
                     self.appearance = old;
                     self.appearance_status = Some("Appearance restored".into());
@@ -279,7 +302,7 @@ impl MenuSelection {
                         self.appearance_row = next;
                     }
                 }
-                _ if self.appearance_row < 12 => self.adjust_appearance(pad == DPAD_RIGHT),
+                _ if self.appearance_row < Self::RESTORE_APPEARANCE => self.adjust_appearance(pad == DPAD_RIGHT),
                 _ => {}
             }
             self.content_changed();

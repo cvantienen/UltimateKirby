@@ -22,10 +22,13 @@ fn validate(toml_owner: &str, editor: bool) -> Result<(usize, usize), String> {
     profiles.validate()?;
     catalog.validate(&profiles)?;
     if editor {
-        use kirby_assist_core::sequence_config::persist::action;
+        use kirby_assist_core::sequence_config::toml_format::persist::action;
         use kirby_assist_core::config::fighter::{Tuning, HINTS, KEYS, LABELS, SECTIONS};
         if let Some(profile) = profiles.all_profiles().find(|p| p.name == toml_owner) {
-            let defaults = Tuning::values(profile.apply(Default::default()));
+            if let Some(startup) = profile.fighter_data().and_then(|data| data.counter_startup) {
+                println!("counter_startup\t{startup}");
+            }
+            let defaults = kirby_assist_core::config::fighter::Values::default();
             for (index, key) in KEYS.iter().enumerate() {
                 if !Tuning::editor_visible(profile.fighter_kind, index) { continue; }
                 let (min, max, step) = Tuning::bounds(index);
@@ -66,8 +69,36 @@ fn parse_document(source: &str, owner: &str) -> Result<Catalog, String> {
     }
 }
 
+/// Validate the complete projected installation before any files are replaced.
+fn validate_catalog(input: impl Read) -> Result<(), String> {
+    use kirby_assist_core::config::document::MAX_AGGREGATE_BYTES;
+    let documents: Vec<(String, String)> = serde_json::from_reader(input.take(8 * MAX_AGGREGATE_BYTES))
+        .map_err(|e| format!("Invalid catalog input: {e}"))?;
+    let profiles = FighterProfiles::default();
+    profiles.validate()?;
+    let mut catalog = Catalog::default();
+    let mut total = 0;
+    for (owner, source) in documents {
+        total += source.len() as u64;
+        if total > MAX_AGGREGATE_BYTES {
+            return Err(format!("Configuration exceeds 4 MiB at {owner}.toml"));
+        }
+        let document = parse_document(&source, &owner).map_err(|e| format!("{owner}.toml: {e}"))?;
+        document.validate(&profiles).map_err(|e| format!("{owner}.toml: {e}"))?;
+        catalog.merge(document).map_err(|e| format!("{owner}.toml: {e}"))?;
+    }
+    catalog.validate(&profiles)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--catalog"] {
+        if let Err(error) = validate_catalog(io::stdin().lock()) {
+            eprintln!("Invalid configuration: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let [flag, input, output] = args.as_slice() {
         if flag == "--migrate" {
             match migration::migrate(input.as_ref(), output.as_ref()) {

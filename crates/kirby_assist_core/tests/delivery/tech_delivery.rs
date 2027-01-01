@@ -2,7 +2,7 @@ use kirby_assist_core::fighters::native_states::{situation, status};
 use kirby_assist_core::assistance::survival::tech_input::native_contact_due;
 use crate::mapper_model;
 use mapper_model::{mapped_guard};
-use kirby_assist_core::assistance::controller::action_owner::{Owner, exclusive_output, safety_output_with_deadline};
+use kirby_assist_core::assistance::controller::action_owner::{Owner, winning_output, safety_output_with_deadline};
 use kirby_assist_core::shared::native_input::{MAPPED_GUARD, MAPPER_ZR};
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput, TechOutput};
 fn context() -> TechContext {
@@ -57,7 +57,7 @@ fn mapped_press_and_consumed_guard_release_remain_neutral_and_owned() {
             Some([1., 0.]),
             input.urgent_press(),
         );
-        let packet = exclusive_output(Some(Owner::Safety), true, packet);
+        let packet = winning_output(Some(Owner::Safety), false, packet);
         assert_eq!(packet.requested, MAPPER_ZR);
         assert_eq!(packet.stick, Some([0.; 2]));
         assert_eq!(mapped_guard(0, ack.unwrap()) & MAPPED_GUARD, MAPPED_GUARD);

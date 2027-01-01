@@ -47,6 +47,7 @@ pub(super) fn observation_needs(state: &State, config: &Config) -> ObservationNe
         observe_spacing: state.spacing_allowed(),
         observe_guard: menu.is_some_and(|menu| menu.auto_shield_active()),
         observe_counter: state.held_modes().counter_watch,
+        learn_counter: menu.is_some_and(|menu| menu.counter_bound()),
     }
 }
 
@@ -129,15 +130,10 @@ fn snapshot_observation_policy(
     let cached_rules = reactions.and_then(|menu| menu.automatic_rules());
     let ground_watch = cached_rules.and_then(|rules| rules.automatic_ground_watch(event_mask));
     let want_up_special = cached_rules.is_some_and(|rules| rules.automatic_needs_up_special(event_mask));
-    let ordinary_backup = grabs_enabled
-        && cached_rules.is_some_and(|rules| {
-            rules
-                .automatic_sequence(AutomaticEvent::ShieldBackup)
-                .is_some()
-                && !rules.automatic_needs_up_special(
-                    1 << AutomaticEvent::ShieldBackup.index(),
-                )
-        });
+    let backup_start = cached_rules.filter(|_| grabs_enabled)
+        .and_then(|rules| rules.automatic_start(AutomaticEvent::ShieldBackup));
+    let dodge_start = cached_rules.filter(|_| dodge_enabled)
+        .and_then(|rules| rules.automatic_start(AutomaticEvent::GrabDodged));
     let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
     let dodge = state.survival.spot_dodge.policy().filter(|_| dodge_enabled);
     let oos = state.survival.oos.policy();
@@ -194,17 +190,16 @@ fn snapshot_observation_policy(
         manual_input_epoch: state.delivery.action_owner.physical_inputs().epoch(),
         analysis_settings,
         automatic_limits: menu.map_or([None; 3], |menu| menu.automatic_limits()),
-        dodge_direct_up_b: menu
-            .and_then(|menu| menu.grab_dodge_sequence())
-            .is_none_or(kirby_assist_core::assistance::reaction_rules::starts_direct_up_b),
+        dodge_start,
         want_up_special,
-        ordinary_backup,
-        floor_history: state.survival.floor_history,
+        shield_grab_up_special: grabs_enabled && cached_rules.is_some_and(|rules|
+            rules.automatic_needs_up_special(1 << AutomaticEvent::ShieldGrab.index())),
+        backup_start,
         auto_tech_enabled: menu.map_or(config.controls.auto_tech, |m| m.auto_tech(config.controls.auto_tech)),
         fair_pending: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Fair))
             && state.combat.kirby.fair_pending(),
         damage_geometry: state.survival.damage_geometry,
-        self_shielded: state.delivery.action_owner.policy_inputs().shield_held()
+        self_shielded: state.delivery.action_owner.policy_shield_held()
             || kirby_assist_core::assistance::out_of_shield::shielding(native_status),
     }
 }

@@ -105,38 +105,109 @@ BODY
 mod fighters { pub mod native_states {
  pub const GUARD_ON:i32=28; pub const GUARD:i32=29; pub const GUARD_DAMAGE:i32=30;
  pub mod situation {pub const GROUND:i32=0;}
- pub mod transition_terms {pub const CONT_CATCH:i32=3;}
+ pub const ESCAPE:i32=31;
+ pub mod transition_terms {
+  pub const CONT_CATCH:i32=3;
+  pub const CONT_ATTACK_HI4_START:i32=4;
+  pub const CONT_SPECIAL_HI:i32=5;
+  pub const CONT_JUMP_SQUAT_BUTTON:i32=6;
+ }
  pub mod work_ids {pub const FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME:i32=1;}
 }}
 mod out_of_shield { POLICY }
 use fighters::native_states::{self,situation,transition_terms};
 use out_of_shield::{shield_action_status, ShieldReadiness};
 fn ground_jump_ready(_:())->bool{true}
-mod game {pub fn work_int(_:(),_:i32)->i32{crate::LOCKOUT.with(std::cell::Cell::get)}
- pub fn transition_enabled(_:(),_:i32)->bool{crate::CATCH.with(std::cell::Cell::get)}}
-thread_local!{static LOCKOUT:std::cell::Cell<i32>=const{std::cell::Cell::new(0)};static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};}
-struct Scope{acquire:bool}
+mod game {
+ pub fn work_int(_:(),_:i32)->i32{crate::LOCKOUT.with(std::cell::Cell::get)}
+ pub fn cancel_enabled(_:())->bool{true}
+ pub fn transition_enabled(_:(),term:i32)->bool{
+  match term {
+   crate::transition_terms::CONT_CATCH => crate::CATCH.with(std::cell::Cell::get),
+   crate::transition_terms::CONT_ATTACK_HI4_START => crate::SMASH.with(std::cell::Cell::get),
+   crate::transition_terms::CONT_JUMP_SQUAT_BUTTON => crate::JUMP_BUTTON.with(std::cell::Cell::get),
+   _ => panic!("unexpected transition read {term}"),
+  }
+ }
+}
+thread_local!{
+ static LOCKOUT:std::cell::Cell<i32>=const{std::cell::Cell::new(0)};
+ static CATCH:std::cell::Cell<bool>=const{std::cell::Cell::new(true)};
+ static SMASH:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+ static JUMP_BUTTON:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
+}
+#[derive(Clone,Copy)]struct Scope{acquire:bool,follow:bool}
 struct Flags{scope:Scope,capture_link:bool}
 #[derive(Clone,Copy)]struct Assessment{status:i32,situation:i32}
 struct Tech{assessment:Assessment}
 struct Pose{stopped:bool,shield_stun_frames:Option<i32>}
 struct Own{native:Pose}
-struct Policy{self_shielded:bool,oos_enabled:bool,oos_target:Option<i32>,ordinary_backup:bool}
+#[derive(Copy,Clone)]struct Start{ground_transition:Option<i32>}
+#[derive(Default)]struct Policy{
+ self_shielded:bool,oos_enabled:bool,oos_target:Option<i32>,backup_start:Option<Start>,shield_grab_up_special:bool,
+ grab_dodge_enabled:bool,dodge_follow:Option<u32>,dodge_start:Option<Start>,
+}
 struct CaptureContext{tech_obs:Tech,flags:Flags,own:Own,policy:Policy,object:()}
 impl CaptureContext { CLASSIFY }
 #[derive(Clone,Copy)]struct Target{vulnerable_in:Option<f32>}
-struct Context{can_act:bool}
-type RuleObservation=(Context,[Option<Target>;8],Option<Target>);
+#[derive(Default)]struct GameplayContext{can_act:bool,can_jump:bool,status:i32,stopped:bool,situation:i32}
+type RuleObservation=(GameplayContext,[Option<Target>;8],Option<Target>);
 COLLECT
-fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldReadiness {
- let capture=CaptureContext{
-   flags:Flags{scope:Scope{acquire:false},capture_link:false},
+fn sample(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->CaptureContext {
+ CaptureContext{
+   flags:Flags{scope:Scope{acquire:false,follow:true},capture_link:false},
    own:Own{native:Pose{stopped,shield_stun_frames}},
    tech_obs:Tech{assessment:Assessment{status:30,situation:0}},
-   policy:Policy{self_shielded:true,oos_enabled:true,oos_target:target.then_some(2),ordinary_backup:false},
+   policy:Policy{self_shielded:true,oos_enabled:true,oos_target:target.then_some(2),..Default::default()},
    object:(),
- };
- unsafe {collect_oos_readiness(&capture,None)}
+ }
+}
+fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldReadiness {
+ unsafe {collect_oos_readiness(&sample(shield_stun_frames,stopped,target),None)}
+}
+#[test]fn shared_special_transition_only_spends_a_matching_shield_response(){
+ let mut capture=sample(Some(0),false,true);
+ let mut obs=(GameplayContext{can_act:true,..Default::default()},[None;8],None);
+ CATCH.with(|v|v.set(false));
+ assert!(!unsafe{collect_oos_readiness(&capture,Some(&obs))}.ready());
+ capture.policy.backup_start=Some(Start{ground_transition:Some(transition_terms::CONT_SPECIAL_HI)});
+ assert!(unsafe{collect_oos_readiness(&capture,Some(&obs))}.can_up_special);
+ capture.policy.backup_start=None;
+ capture.policy.shield_grab_up_special=true;
+ assert!(!unsafe{collect_oos_readiness(&capture,Some(&obs))}.ready());
+ CATCH.with(|v|v.set(true));
+ assert!(unsafe{collect_oos_readiness(&capture,Some(&obs))}.can_grab);
+ obs.0.can_act=false;
+ assert!(!unsafe{collect_oos_readiness(&capture,Some(&obs))}.ready());
+}
+#[test]fn shield_smash_checks_its_own_permission_even_when_jump_is_available(){
+ let mut capture=sample(Some(0),false,true);
+ CATCH.with(|v|v.set(false));
+ capture.policy.backup_start=Some(Start{ground_transition:Some(transition_terms::CONT_ATTACK_HI4_START)});
+ assert!(!unsafe{collect_oos_readiness(&capture,None)}.ready());
+ SMASH.with(|v|v.set(true));
+ let facts=unsafe{collect_oos_readiness(&capture,None)};
+ assert!(facts.can_up_smash && !facts.can_jump && !facts.can_up_special);
+ capture.policy.backup_start=Some(Start{ground_transition:Some(transition_terms::CONT_JUMP_SQUAT_BUTTON)});
+ assert!(!unsafe{collect_oos_readiness(&capture,None)}.ready(), "stick jump alone cannot authorize X");
+ JUMP_BUTTON.with(|v|v.set(true));
+ let facts=unsafe{collect_oos_readiness(&capture,None)};
+ assert!(facts.can_jump && !facts.can_up_smash);
+}
+#[test]fn dodge_followup_obeys_the_configured_transition_and_loses_stale_permission(){
+ use transition_terms::*;
+ let mut capture=sample(Some(0),false,true);
+ capture.policy.grab_dodge_enabled=true;
+ capture.policy.dodge_follow=Some(2);
+ let mut obs=(GameplayContext{status:native_states::ESCAPE,can_act:true,..Default::default()},[None;8],None);
+ for (term,expected) in [(CONT_SPECIAL_HI,true),(CONT_ATTACK_HI4_START,false),(CONT_CATCH,true),(CONT_JUMP_SQUAT_BUTTON,false)]{
+  capture.policy.dodge_start=Some(Start{ground_transition:Some(term)});
+  assert_eq!(unsafe{collect_dodge_readiness(&capture,Some(&obs))},expected);
+ }
+ obs.0.can_jump=true;
+ assert!(unsafe{collect_dodge_readiness(&capture,Some(&obs))});
+ capture.policy.dodge_follow=None;
+ assert!(!unsafe{collect_dodge_readiness(&capture,Some(&obs))});
 }
 #[test]fn zero_stun_is_immediate_but_unknown_positive_and_stop_are_blocked(){
  assert!(readiness(Some(0),false,true).can_grab);
@@ -149,9 +220,10 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
  assert!(readiness(Some(0),false,false).no_target);
 }
 '''.replace('POLICY', section(policy, 'pub fn ground_grab_state(', 'fn can_be_vulnerable')
-                     + section(policy, 'pub fn automatic_grab_ready_with_shield(', '/// Shield grabs may punish'))
+                     + section(policy, 'pub fn standing_catch_ready(', '/// Shield grabs may punish'))
         harness = harness.replace('CLASSIFY', section(reader, 'unsafe fn standing_catch_ready(&self)', '\n}'))
-        harness = harness.replace('COLLECT', section(reader, 'unsafe fn collect_oos_readiness(', '\n}') + '\n}')
+        harness = harness.replace('COLLECT', section(reader, 'unsafe fn collect_dodge_readiness(', '/// Per-event readiness')
+                                  + section(reader, 'unsafe fn collect_oos_readiness(', '\n}') + '\n}')
         run_harness(harness)
 
     def test_battle_fallback_reserves_builtin_mode_buttons(self):
@@ -163,14 +235,17 @@ fn readiness(shield_stun_frames:Option<i32>,stopped:bool,target:bool)->ShieldRea
         harness = r'''
 mod kirby_assist_core { pub mod shared { pub mod native_input { RESERVATION }}}
 struct Menu { builtin_consumed: u32, off: bool }
-impl Menu { fn assistance_off(&self) -> bool { self.off } }
+impl Menu {
+ fn assistance_off(&self) -> bool { self.off }
+ fn navigation_consumed(&self) -> u32 { 8 }
+}
 fn consume(battle_active: bool, menu_consumed: u32, off: bool) -> u32 {
  let menu = Menu { builtin_consumed: 64, off }; BODY
 }
 #[test] fn fallback_keeps_mode_key_reserved_in_battle_only() {
- assert_eq!(consume(true, 0, false), 64);
- assert_eq!(consume(true, 1, false), 65);
- assert_eq!(consume(false, 65, false), 1);
+ assert_eq!(consume(true, 0, false), 64 | 8);
+ assert_eq!(consume(true, 1, false), 65 | 8);
+ assert_eq!(consume(false, 65, false), 1 | 8);
  assert_eq!(consume(true, 1, true), 1);
  assert_eq!(consume(false, 1, true), 1);
 }
@@ -289,7 +364,7 @@ fn sample(changing:bool, next:i32, previous:i32) -> NativeReadiness {
 #[derive(Default)] struct LedgeTrap { complete: bool }
 impl LedgeTrap {
  fn manual_after_response(&self) -> bool { self.complete }
- fn committed_input_pending(&self) -> bool { !self.complete }
+ fn file_timeline_active(&self) -> bool { !self.complete }
 }
 #[derive(Default)] struct Output { owned: u32, requested: u32, stick: Option<[f32; 2]> }
 #[derive(Default)] struct Ledge { trap: Option<LedgeTrap>, output: Output }
@@ -339,31 +414,35 @@ BODY
 
     def test_collection_requires_matching_sample_and_revalidated_route(self):
         source = 'crates/kirby_assist/src/reader_client/acquisition/mod.rs'
-        admission = section(source, '    let (baseline, local_status, fighter_kind)', '    let reads = frame::FrameReads')
+        admission = section(source, '    let object_id = baseline.local;', '    let reads = frame::FrameReads')
         validation = section(source, '    if current != baseline', '    let response = Response')
         harness = r'''
 use std::cell::Cell;
 struct Fighter {status:i32,kind:i32}
 impl Fighter {fn stable_combat_pose(&self)->bool {self.status==1}}
-struct Sample {generation:u64,update:u64,local:u32}
+#[derive(Clone,Copy,PartialEq)]
+struct SnapshotId {generation:u64,update:u64,local:u32}
+struct Sample {id:SnapshotId,index:i32}
 impl Sample {
- fn stamp(&self)->u64 {self.update}
+ fn identity(&self)->SnapshotId {self.id}
  fn fighter(&self,_:u32,_:())->Option<Fighter>{Some(Fighter{status:game::STATUS.get(),kind:0})}
 }
 mod game {
  use super::*;
  thread_local! {pub static STATUS:Cell<i32>=Cell::new(1);}
  pub fn with_current<T>(read:impl FnOnce(&Sample,())->T)->Option<T>{
-    Some(read(&Sample{generation:2,update:3,local:4},()))
+    Some(read(&Sample{id:SnapshotId{generation:2,update:3,local:4},index:0},()))
  }
  pub fn complete()->bool{true}
 }
 mod observations {
  use super::*;
  thread_local! {pub static ROUTE:Cell<u32>=Cell::new(4);}
- pub fn local_accessor(_:u32,index:i32)->Option<u32>{(index==0).then(|| ROUTE.get())}
+ pub fn local_accessor(_:u32,index:i32)->Option<u32>{assert_eq!(index,0); Some(ROUTE.get())}
 }
 fn collect(generation:u64,update:u64,object_id:u32,index:i32,current:u64,route:u32)->Option<()> {
+ let baseline=SnapshotId{generation,update,local:object_id};
+ let current=SnapshotId{update:current,..baseline};
  observations::ROUTE.set(4);
  ADMISSION
  observations::ROUTE.set(route);
@@ -384,7 +463,7 @@ fn collect(generation:u64,update:u64,object_id:u32,index:i32,current:u64,route:u
 
     def test_unavailable_observation_cannot_cancel_newer_publication(self):
         block = section('crates/kirby_assist/src/live/evaluate.rs', '    let Some((response, counter)) = result.filter(',
-                        '    policy.floor_history = response.floor_history;')
+                        '    let snapshot = decisions::BattleSnapshot {')
         capture = section('crates/kirby_assist/src/reader_client/acquisition/mod.rs', '    let collected = collect_observations(&capture);',
                           '    let incoming = collected.ledge.guard_assessment;')
         harness = r'''
@@ -402,7 +481,7 @@ mod game {
 }
 struct Collected { ledge: () }
 fn collect_observations(_: &()) -> Collected { Collected { ledge: () } }
-fn counter_frame(_: &(), _: &()) {}
+fn counter_frame(_: &(), _: &Collected) {}
 fn collect()->Option<()> { let capture=(); CAPTURE Some(collected.ledge) }
 #[derive(Debug,PartialEq)] enum Rejection { CaptureFailed }
 fn observe(sequence:u64, result:Option<((),())>) -> Result<(),Rejection> { let publication=Publication; BLOCK Ok(()) }
@@ -445,9 +524,70 @@ SAVED.with(|r|assert_eq!(r.get(),u32::from(record)));}}}
 '''.replace('BODY',body)
         run_harness(harness)
 
+    def test_final_mapper_recheck_rolls_back_on_route_or_lease_loss(self):
+        commit = section('crates/kirby_assist/src/live/mapper.rs',
+                         '    let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);\n    if prep.restore.is_some()',
+                         '\n}')
+        run_harness(r'''
+use std::sync::atomic::{AtomicBool, Ordering};
+static RUNTIME_ENABLED: AtomicBool = AtomicBool::new(true);
+static INTERRUPT_PENDING: AtomicBool = AtomicBool::new(false);
+static RESTORED: AtomicBool = AtomicBool::new(false);
+static ABANDONED: AtomicBool = AtomicBool::new(false);
+fn feature_activity_allowed() -> bool { true }
+mod game {
+    use super::*;
+    pub static VALID: AtomicBool = AtomicBool::new(true);
+    pub fn complete() -> bool { VALID.load(Ordering::Acquire) }
+    pub mod facts {
+        pub fn local_accessor(id:u32, index:i32) -> Option<u32> {
+            (id == 42 && index == 3).then_some(id)
+        }
+    }
+}
+#[derive(Clone,Copy)] struct Snapshot {local:u32}
+struct Prep {restore:Option<()>, snapshot:Option<Snapshot>, menu_consumed:u32}
+impl Prep {
+    fn restore_physical(&mut self) {
+        RESTORED.store(self.restore.take().is_some(), Ordering::Release);
+    }
+}
+struct Admission {controller:()}
+enum Poll {Pass, Menu(()), Assist((), Prep, ())}
+mod controller {pub fn consume_menu_input(_:(), mask:u32)->Option<()> {(mask != 0).then_some(())}}
+mod delivery {
+    use super::*;
+    pub fn abandon_mapper_overlay(_:i32, _:(), prep:&Prep, _:()) {
+        assert!(prep.restore.is_none());
+        ABANDONED.store(true, Ordering::Release);
+    }
+}
+fn commit(index:i32, mut prep:Prep) -> Poll {
+    let (ticket, slot, admission) = ((), (), Admission {controller:()});
+    COMMIT
+}
+#[test] fn only_the_current_route_can_commit() {
+    for (index, valid, local, enabled, admitted) in [
+        (3,true,Some(42),true,true), (2,true,Some(42),true,false),
+        (3,true,Some(7),true,false), (3,false,Some(42),true,false),
+        (3,true,None,true,false), (3,true,Some(42),false,false)
+    ] {
+        game::VALID.store(valid, Ordering::Release);
+        RUNTIME_ENABLED.store(enabled, Ordering::Release);
+        let prep=Prep {restore:Some(()),snapshot:local.map(|local|Snapshot{local}),menu_consumed:8};
+        let poll=commit(index, prep);
+        assert_eq!(matches!(poll,Poll::Assist(..)), admitted);
+        assert_eq!(matches!(poll,Poll::Pass), !admitted);
+        for flag in [&RESTORED, &ABANDONED, &INTERRUPT_PENDING] {
+            assert_eq!(flag.swap(false, Ordering::AcqRel), !admitted);
+        }
+    }
+}
+'''.replace('COMMIT', commit))
+
     def test_incomplete_capture_preserves_physical_mapping_before_overlay(self):
-        block = section('crates/kirby_assist/src/live/mapper.rs', '        if state.session_route.session.accepts(session_ticket)',
-                        '\n    } else {')
+        block = section('crates/kirby_assist/src/live/mapper.rs', '    if let Ok(mut state) = STATE.try_lock() {\n        if state.session_route.session.accepts(session_ticket)',
+                        '\n    Some(prep)')
         harness = r'''
 struct Session;
 impl Session { fn accepts(&self, ticket: u32) -> bool { ticket == 7 } }
@@ -467,19 +607,23 @@ mod game {
  thread_local! { pub static COMPLETE: Cell<bool> = const { Cell::new(false) }; }
  pub fn complete() -> bool { COMPLETE.get() }
 }
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+static INTERRUPT_PENDING: AtomicBool = AtomicBool::new(false);
 struct Prep { physical: u32, menu_consumed: u32 }
 fn compose_overlay(_: &mut State, frame: &u32, prep: &mut Prep, _: Option<Rejection>) { prep.physical = *frame; }
 #[test] fn invalid_capture_never_writes_an_overlay() {
  for complete in [false, true] {
   game::COMPLETE.set(complete);
   let (session_ticket, index, controller) = (7, 0, ());
-  let mut state = State { session_route: Route { session: Session, mapping_index: Some(index) }, interrupted: false, delivery: Delivery {trace:Trace(None)} };
+  let STATE = Mutex::new(State { session_route: Route { session: Session, mapping_index: Some(index) }, interrupted: false, delivery: Delivery {trace:Trace(None)} });
   let rejection = None;
-  let frame = 2; let mut prep = Prep { physical: 1, menu_consumed: 1 };
+  let navigation = 8;
+  let frame = 2; let mut prep = Prep { physical: 1, menu_consumed: navigation | 1 };
   BLOCK
+  let state = STATE.into_inner().unwrap();
   assert_eq!(state.interrupted, !complete);
   assert_eq!(state.delivery.trace.0, (!complete).then_some(Rejection::Stale));
-  assert_eq!(prep.menu_consumed, u32::from(complete));
+  assert_eq!(prep.menu_consumed, navigation, "only navigation may survive fallback");
   assert_eq!(prep.physical, if complete { 2 } else { 1 });
  }
 }
@@ -609,7 +753,7 @@ BODY
 extern crate self as kirby_assist_core;
 use std::{cell::Cell, ffi::c_void, sync::{Mutex, OnceLock, atomic::{AtomicBool, AtomicUsize, Ordering}},
           time::{Duration, Instant}};
-pub mod api { pub use crate::input; use super::*;
+pub mod api { pub use crate::{controller_layout, input}; use super::*;
  pub mod objects { pub const OBJECT_CATEGORY_FIGHTER:u32=0; }
  pub mod fighters {pub mod native_states {pub mod status {pub const ENTRY:i32=1;}}}
  pub const SNAPSHOT_LIFETIME:Duration=Duration::from_secs(1); ABI_TYPES }
@@ -621,9 +765,8 @@ mod shared {
  pub mod native_input {
     #[derive(Clone, Copy)]
     TRACE_TYPE
-    pub const HANDHELD_NPAD_ID:u32=32;
-    pub const MAPPER_SLOT_COUNT:i32=8;
-    pub fn selected_controller_mapper(_:u32,_:u32,i:i32)->Option<i32>{Some(i)}
+    ROUTE_CONSTANTS
+    ROUTE_FUNCTIONS
     pub const GAMEPLAY_BUTTONS:u32=1;
     pub const MAPPER_MENU:u32=2;
     pub const MAPPER_LEFT_STICK_DIRECTIONS:u32=0;
@@ -638,7 +781,7 @@ mod shared {
 #[path="../crates/kirby_assist/src/live/controller.rs"] mod assist_controller;
 #[path="../crates/game_reader/src/game_reader/controller.rs"] mod controller;
 mod observations {
- pub fn battle_menu_ready_go()->Option<bool>{Some(true)}
+ pub fn battle_menu_ready_go()->Option<bool>{Some(!matches!(crate::case().as_str(),"sampling_off"|"lost_ready"))}
  pub fn valid_local_route(local:u32,index:i32)->bool{(local,index)==(42,3)}
  #[derive(PartialEq)] pub enum BattlePhase {Playing, Idle, Results}
  pub fn battle_phase()->Option<BattlePhase>{Some(BattlePhase::Playing)}
@@ -658,7 +801,8 @@ mod reader_client {
     Some(())
  }
 }
-pub use api::Report;
+pub use api::{Report, MappedInputs};
+#[path="../crates/game_reader_api/src/controller_layout.rs"] pub mod controller_layout;
 mod skyline {
  pub mod nro {
     pub struct NroInfo<'a>{pub name:&'a str}
@@ -723,7 +867,7 @@ mod assist {
         let report=wrapper.cast::<api::Report>();
         assert_eq!(((*report).current_buttons,(*report).just_down,(*report).npad),(3,2,3));
         assert_eq!((*output.cast::<api::MappedInputs>()).buttons,0);
-        assert_eq!(crate::game::SAMPLE.with_borrow(Option::is_some), ENABLED.load(Ordering::Acquire) && case()!="unsampled");
+        assert_eq!(crate::game::SAMPLE.with_borrow(Option::is_some), ENABLED.load(Ordering::Acquire) && !matches!(case().as_str(),"unsampled"|"lost_ready"|"changed_training"|"changed_stage"|"changed_mode"));
         if !sampled {event("pass");return Poll::Pass}
         assert_eq!(game::with_current(|b,_|(b.local,b.index)),Some((42,index)));
         event("overlay");
@@ -745,7 +889,7 @@ mod config {pub fn tcp_enabled()->bool{crate::case()=="missing"}}
 mod queries {pub fn clear(){}}
 mod game {
  use super::*;
- pub fn is_training_mode()->bool{false}
+ pub fn is_training_mode()->bool{case()=="changed_training"}
  pub mod screens {pub fn observe(phase:u8,training:bool){assert_eq!((phase,training),(2,false));}}
  pub fn init_counter(){event("counter");}
  pub mod transport {
@@ -753,7 +897,12 @@ mod game {
     pub fn status()->Status {Status{enabled:crate::config::tcp_enabled()}}
     pub fn set_enabled(on:bool){crate::event(if on{"tcp"}else{"off"});}
  }
- pub mod scene {pub fn module_loaded(_:&str){} pub fn init(){crate::event("scene");}}
+ pub fn stage_id()->i32 {if case()=="changed_stage" {2} else {1}}
+ thread_local! { pub static MODE: Cell<Option<Mode>> = const { Cell::new(None) }; }
+ pub mod scene {
+    pub fn current()->Option<super::Mode>{super::MODE.get()}
+    pub fn module_loaded(_:&str){} pub fn init(){crate::event("scene");}
+ }
  pub fn init_collision_readers(){event("collision");}
  pub type Object=u32;
  pub fn object_pointer_aligned(p:*mut Object)->bool{p.is_aligned()}
@@ -762,12 +911,15 @@ mod game {
  pub fn module_accessor(_:u32)->*mut Object{std::ptr::NonNull::dangling().as_ptr()}
  pub fn scene_status(_:*mut Object)->i32{api::fighters::native_states::status::ENTRY}
  pub fn verified_tick(tick:u32)->bool{tick==17}
- pub mod sampling {pub use super::MatchSample;}
+ pub mod sampling {
+    pub use super::MatchSample;
+    BATTLE_SCENE
+ }
  pub struct Reader {pub tick:Option<u32>}
  impl Reader {
     pub fn new()->Self{Self{tick:Some(17)}}
     pub fn read(&mut self,index:Option<i32>)->Option<MatchSample>{
-        assert_eq!(index,Some(3)); Some(MatchSample::default())
+        assert_eq!(index,Some(3)); Some(sample())
     }
  }
  pub fn recording_enabled()->bool{case()!="observer_only"}
@@ -776,10 +928,17 @@ mod game {
     pub struct Capture;
     pub fn begin(_: *mut super::c_void,_:i32,_:*mut super::c_void)->Capture{crate::event("capture");Capture}
  }
- #[derive(Clone,Copy,Default)] pub struct Context{pub training:bool}
- #[derive(Clone,Copy,Default)] pub struct MatchSample{pub context:Context}
+ #[derive(Clone,Copy,Default,PartialEq)] pub struct Mode{pub initialized:bool,pub mode:u32}
+ #[derive(Clone,Copy,Default)] pub struct Context{pub training:bool,pub mode:Option<Mode>}
+ #[derive(Clone,Copy,Default)] pub struct MatchSample{pub context:Context,pub stage_id:Option<i32>}
+ fn sample()->MatchSample {
+    MatchSample{stage_id:Some(1),context:Context{training:false,mode:MODE.get()}}
+ }
  pub fn sample_mapper(_:*mut c_void,_:i32,_:&mut Reader)->Option<MatchSample>{
-    event("sample"); (case()!="unsampled").then_some(MatchSample::default())
+    event("sample");
+    let s=sample();
+    if case()=="changed_mode" { MODE.set(Some(Mode{initialized:true,mode:2})); }
+    (case()!="unsampled").then_some(s)
  }
  thread_local! {pub static SAMPLE:std::cell::RefCell<Option<MatchSample>>=std::cell::RefCell::new(None);
                 static MISSING:Cell<bool>=Cell::new(false);}
@@ -791,16 +950,15 @@ unsafe fn resolve_battle_startup()->Result<(),&'static str>{
 }
 unsafe extern "C" fn exchange(_:u32,_:*const u8,_:usize,_:*mut u8,_:usize)->usize{0}
 BASELINE_GATE
- if sample.is_some() {
-    b.sampled=1; b.local=42;
-    if case()=="expired" {b.age_us=2_000_000;}
- }
+ b.sampled=1; b.local=42;
+ if case()=="expired" {b.age_us=2_000_000;}
  b
 }
 unsafe extern "C" fn observe(tick:u32,base:*const api::Baseline,report:*const api::Report){
  let b=&*base; let r=&*report;
- assert_eq!((tick,b.update,b.generation,b.index,b.local),(17,17,1,3,42));
- assert_eq!(b.intro,u8::from(case()=="observer_paired"));
+ let generation = if game::MODE.get().is_some_and(|m| m.initialized && m.mode==2) {2} else {1};
+ assert_eq!((tick,b.update,b.generation,b.index,b.local),(17,17,generation,3,42));
+ assert_eq!(b.intro,u8::from(case()!="observer_only"));
  assert_eq!((r.current_buttons,r.just_down,r.npad),(3,2,3));
  assert_eq!(INTRO.load(Ordering::Acquire),b.intro!=0);
  event("observe");
@@ -861,7 +1019,7 @@ fn main(){
  assert!(rejected(api::VERSION));
  assert!(!unsafe{game_reader_observe_v7(api::VERSION,observe)});
  if mode!="missing" {assist::install();}
- if mode=="registration" {assert_eq!(events(),["config","register"]);}
+ if mode=="registration" {assert_eq!(events(),["config","register","menu","master"]);}
  else if mode=="config" {assert_eq!(events(),["config"])}
  else if mode!="missing" {assert_eq!(events(),["config","register","menu","master"]);}
  install();
@@ -892,7 +1050,12 @@ fn main(){
         assert_eq!(commands::observe_commands(game::module_accessor(42),0),123);
         assert_eq!(events(),if mode=="observer_only" {vec![]} else {vec!["pulse"]});
         match mode {
-            "observer_only"=>poll(&["observe","native"],3),
+            "observer_only"=>{
+                for mode in [Some((true,1)),None,Some((false,2)),Some((true,2)),Some((true,2))] {
+                    game::MODE.set(mode.map(|(initialized,mode)|game::Mode{initialized,mode}));
+                    poll(&["observe","native"],3);
+                }
+            }
             "recording_only"=>poll(&["pulse","capture","pass","native","finish"],3),
             "observer_recording"=>poll(&["pulse","capture","observe","pass","native","finish"],3),
             _=>poll(&["pulse","capture","observe","sample","overlay","native","finish"],1),
@@ -902,7 +1065,14 @@ fn main(){
         assert!(unsafe{game_reader_subscribe_v7(api::VERSION,faulty)}.is_some());poll(&["pulse","capture","sample","faulty","native"],3);
     }
     _ if !paired=>poll(&["pulse","capture","native"],3),
-    "passive"|"unsampled"|"expired"=>poll(&["pulse","capture","sample","pass","native","finish"],3),
+    "sampling_off"=>{
+        ENABLED.store(false, Ordering::Release);
+        INTRO.store(true, Ordering::Release);
+        let scene=baseline(3,None,true);
+        assert_eq!((scene.ready,scene.intro,scene.sampled),(0,1,0));
+        poll(&["pulse","capture","pass","native","finish"],3);
+    }
+    "passive"|"unsampled"|"expired"|"lost_ready"|"changed_training"|"changed_stage"|"changed_mode"=>poll(&["pulse","capture","sample","pass","native","finish"],3),
     _=>poll(&["pulse","capture","sample","overlay","native","finish"],1),
  }
 }
@@ -911,14 +1081,19 @@ fn main(){
         types = section(api, 'pub const OBSERVER_SYMBOL:', '/// Only the physical controls')
         types += section(api, '/// Only the physical controls', 'impl Baseline')
         harness = harness.replace('ABI_TYPES', types)
-        assisted = section('crates/game_reader_api/src/input.rs', 'pub const REPORT_ASSISTED:', 'impl AssistedInput')
+        inputs = 'crates/game_reader_api/src/input.rs'
+        harness = harness.replace('ROUTE_CONSTANTS', section(inputs, 'pub const HANDHELD_NPAD_ID:', '/// Optional exchange'))
+        harness = harness.replace('ROUTE_FUNCTIONS', section(inputs, 'pub fn local_player_for_npad(', '/// Converts read-only HID'))
+        assisted = section(inputs, 'pub const REPORT_ASSISTED:', 'impl AssistedInput')
         harness = harness.replace('ASSISTED_TYPES', assisted.replace(', serde::Serialize, serde::Deserialize', ''))
-        harness = harness.replace('BASELINE_GATE', section(reader, 'fn baseline(', '    if let Some(s) = sample'))
+        harness = harness.replace('BASELINE_GATE', section(reader, 'fn baseline(', '    let Some(f) = s.fighter('))
         harness = harness.replace('COMMAND_CODE', section(reader, 'unsafe fn observe_commands(', 'use game::game_command_flags;'))
         harness = harness.replace('TRACE_TYPE', section('crates/game_reader_api/src/input.rs',
                                   'pub struct ButtonTrace', 'pub mod controller_route') )
         harness = harness.replace('CLIENT_LEASE', section('crates/kirby_assist/src/reader_client.rs',
                                   'pub(crate) fn is_training_mode()'))
+        harness = harness.replace('BATTLE_SCENE', section('crates/game_reader/src/game_reader/sampling.rs',
+                                  '/// A raw mode', '    pub(super) fn empty(captured:') + '}')
         harness = harness.replace('READER_LEASE', section('crates/game_reader/src/game_reader/reader.rs',
                                   'pub struct SampleLease', '// A baseline field'))
         assist = section(live, 'macro_rules! skyline_log', 'mod config;')
@@ -935,14 +1110,59 @@ fn main(){
             source.write_text(harness)
             subprocess.run(['rustc', '--edition=2021', source, '-o', binary], check=True)
             for scenario in ('resolution', 'registration', 'config', 'missing', 'misaligned',
-                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired', 'reverse',
-                             'observer_only', 'observer_recording', 'observer_paired', 'recording_only'):
+                             'lookup_error', 'omitted', 'twice', 'passive', 'unsampled', 'expired', 'paired', 'reverse', 'sampling_off',
+                             'observer_only', 'observer_recording', 'observer_paired', 'recording_only',
+                             'lost_ready', 'changed_training', 'changed_stage', 'changed_mode'):
                 with self.subTest(scenario=scenario):
                     subprocess.run([binary, scenario], check=True)
 
+    def test_ready_reaction_and_air_spacing_share_one_live_contact_warning(self):
+        collection = 'crates/kirby_assist/src/reader_client/acquisition/collection.rs'
+        check = section(collection, '    let shield_response = shielding(own.native.status)',
+                        '    let combat = collect_combat(capture);')
+        run_harness(r"""
+mod situation { pub const AIR:i32 = 2; }
+#[derive(Default)] struct Context { shield_threat: bool }
+#[derive(Default)] struct Ledge {
+ guard_threat: bool, guard_ready: bool, guard_assessment: bool,
+ observation: Option<(Context, (), ())>, guard_context: Option<Context>
+}
+struct Pose { situation:i32, status:i32, stopped:bool }
+struct Own { native: Pose }
+struct Policy { spacing_allowed:bool, oos_enabled:bool }
+struct Flags { capture_link:bool }
+struct Capture { flags:Flags, policy:Policy, scans:std::cell::Cell<usize> }
+impl Capture {
+ fn incoming(&self, _: &Self)->bool { self.scans.set(self.scans.get()+1); true }
+ fn defense_envelope(&self)->&Self { self }
+ fn includes(&self, hit:bool)->bool { hit }
+}
+fn shielding(_:i32)->bool { false }
+#[test] fn live_warning_is_shared_only_on_demand() {
+ for (situation, spacing_allowed, react, stopped, expected) in [
+    (0,false,false,false,false), (0,false,true,false,true),
+    (2,true,false,false,true), (2,true,true,false,true), (2,false,true,false,true),
+    (2,true,true,true,false),
+ ] {
+  let capture = Capture { flags:Flags { capture_link:false },
+      policy:Policy { spacing_allowed, oos_enabled:false }, scans:Default::default() };
+  let own = Own { native:Pose { situation, status:0, stopped } };
+  let clatter = false;
+  let simple_readiness = [react, false, false];
+  let mut rule_observation = Some((Context::default(), (), ()));
+  let mut ledge = Ledge { guard_context:Some(Context::default()), ..Ledge::default() };
+  CHECK
+  assert_eq!(capture.scans.get(), usize::from(expected));
+  assert_eq!(rule_observation.unwrap().0.shield_threat, expected);
+  assert_eq!(ledge.guard_context.unwrap().shield_threat, expected);
+  assert!(!ledge.guard_ready);
+ }
+}
+""".replace('CHECK', check))
+
     def test_spacing_guard_retains_threat_while_spacing_is_held(self):
         threat = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
-                         'shield_threat: !airborne', ',\n').split(': ', 1)[1]
+                         'shield_threat: ledge.', ',\n').split(': ', 1)[1]
         selection = section('crates/kirby_assist/src/live/evaluate/decisions.rs',
                             '    let threat = state.survival.guard.sample_guard(', '\n}')
         runtime = section('crates/kirby_assist_core/src/assistance/autopilot_guard.rs',
@@ -978,10 +1198,7 @@ struct Settings;
 impl Settings { fn get(&self, _:usize)->f32 { 0. } }
 struct Snapshot { policy: Policy, guard_clock: Option<(u32, guard_runtime::GuardClock)> }
 struct Policy { analysis_settings: Settings }
-struct Threat(bool);
-impl Threat { fn imminent(&self, _: f32) -> bool { self.0 } }
-struct Own { sequence_input_delay: f32 }
-struct Capture { own: Own }
+struct LedgeFacts { guard_threat: bool }
 struct Owner(bool);
 impl Owner {
  fn set_guard_threat(&mut self, value: bool) { self.0 = value }
@@ -991,11 +1208,10 @@ impl Owner {
 struct Delivery { action_owner: Owner }
 struct State { delivery: Delivery, survival: Survival }
 fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool, defense_eligible: bool) -> bool {
- let capture = Capture { own: Own { sequence_input_delay: 0. } };
- if let Some(situation) = situation {
-  let airborne = situation == 1;
-  let ground_threat = Threat(guard_threat);
-  assert_eq!(THREAT, situation == 0 && guard_threat);
+ if situation.is_some() {
+  // Air and ground receive the same warning. Only ground can admit guard.
+  let ledge = LedgeFacts { guard_threat };
+  assert_eq!(THREAT, guard_threat);
  }
  let mut state = State { delivery: Delivery { action_owner: Owner(false) }, survival: Survival { guard: guard_runtime::Runtime } };
  let snapshot = Snapshot { policy: Policy { analysis_settings: Settings }, guard_clock: None };
@@ -1019,7 +1235,7 @@ fn guard(situation: Option<i32>, guard_threat: bool, guard_ready: bool, defense_
         armed = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                         '        let guard_armed =', '        if guard_armed || counter_ready {')
         ready = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
-                        '            guard_ready =', '            let mut envelope = capture.defense_envelope();')
+                        '            guard_ready =', '            guard_assessment =')
         for original, local in [('needs.', ''), ('capture.tech_obs.clatter', 'clatter'),
                                 ('pose.stopped', 'stopped'), ('capture.fighter_kind', 'fighter_kind'),
                                 ('capture.reads', 'reads'), ('capture.object', 'object')]:
@@ -1236,12 +1452,15 @@ mod cached{use super::*;fn current_fighter(id:u32)->Option<Fighter>{Sample.fight
         self.assertLess(capture.index('let Some(tick) = reader.tick'), capture.index('capture_pulse(&mut capture'))
         self.assertLess(capture.index('capture.accepted == Some(tick)'), capture.index('capture_pulse(&mut capture'))
         self.assertLess(capture.index('counter() != Some(tick)'), capture.index('capture.accepted = Some(tick)'))
-        self.assertLess(capture.index('capture.accepted = Some(tick)'), capture.index('recorder::publish('))
-        publish = section('crates/game_reader/src/game_reader/recorder.rs', 'pub(super) fn publish(', 'pub(super) fn ended(')
-        self.assertLess(publish.index('drain('), publish.index('Some((sample.generation, session))'))
-        self.assertLess(publish.index('Some((sample.generation, session))'), publish.index('transport::defer('))
-        self.assertIn('controllers.clone_into(&mut frame.controllers)', publish)
-        encoder = section('crates/game_reader/src/game_reader/recorder.rs', 'impl transport::Frame for Pending', 'pub(super) fn publish(')
+        self.assertLess(capture.index('capture.accepted = Some(tick)'), capture.index('recorder::stage('))
+        self.assertLess(capture.index('recorder::flush(session)'), capture.index('capture.finish('))
+        self.assertLess(capture.index('recorder::flush(session)'), capture.index('capture_pulse(&mut capture'))
+        recorder = 'crates/game_reader/src/game_reader/recorder.rs'
+        flush = section(recorder, 'pub(super) fn flush(', 'pub(super) fn ended(')
+        self.assertIn('let generation = sample.generation', flush)
+        self.assertLess(flush.index('packets.drain(Some((generation, session))'), flush.index('transport::defer('))
+        self.assertLess(flush.index('controllers.clone_into(&mut frame.controllers)'), flush.index('transport::defer('))
+        encoder = section(recorder, 'impl transport::Frame for Pending', 'pub(super) fn stage(')
         self.assertLess(encoder.index('controllers: &self.controllers'), encoder.index('recording::encode_at('))
 
     def test_ko_stock_reads_are_recorder_only_and_mapper_skips_extra_capture(self):
@@ -1337,6 +1556,7 @@ mod native {pub struct Object;pub fn object_pointer_aligned(p:*mut Object)->bool
  pub unsafe fn is_active(_:u32)->bool{!crate::DESPAWN.load(std::sync::atomic::Ordering::Relaxed)}
  pub unsafe fn module_accessor(id:u32)->*mut Object{(0x20000+(id-0x40000000)as usize*8)as *mut Object}}
 mod memory {pub fn readable(_:usize,_:usize)->bool{true}pub unsafe fn copy(_:usize,out:&mut[u8])->bool{out.copy_from_slice(&0x10000usize.to_le_bytes());true}}
+const SOURCE_LIMIT:usize=1024;
 static COUNT:std::sync::atomic::AtomicUsize=std::sync::atomic::AtomicUsize::new(2);
 static DUP:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
 static DESPAWN:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
@@ -1354,7 +1574,7 @@ unsafe extern "C" fn accessor(item:*const native::Object)->u64{
  DUP.store(true,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect(&mut ids).err(),Some(ReadError::InvalidIdentity));
  DUP.store(false,std::sync::atomic::Ordering::Relaxed);
  COUNT.store(50,std::sync::atomic::Ordering::Relaxed);collect(&mut ids).unwrap();assert_eq!(ids.len(),50);
- COUNT.store(usize::MAX,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect(&mut ids).err(),Some(ReadError::Capacity));
+ COUNT.store(SOURCE_LIMIT+1,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect(&mut ids).err(),Some(ReadError::Capacity));assert!(ids.is_empty());
  COUNT.store(2,std::sync::atomic::Ordering::Relaxed);DUP.store(false,std::sync::atomic::Ordering::Relaxed);
  TRIGGER.store(true,std::sync::atomic::Ordering::Relaxed);assert_eq!(collect(&mut ids).err(),Some(ReadError::Changed));}
 }
@@ -1612,7 +1832,7 @@ PHASE
         run_harness(harness, '--test-threads=1')
 
     def test_capture_lifecycle_and_unavailable_indexed_details(self):
-        capture = section('crates/game_reader/src/game_reader/queries.rs', 'unsafe fn capture_admitted(', '#[cfg(test)]\npub(crate) fn controller(')
+        capture = section('crates/game_reader/src/game_reader/queries.rs', 'unsafe fn capture_admitted(', 'fn observe_query(')
         indexed = section('crates/game_reader/src/game_reader/queries/geometry.rs',
                           'fn record_unavailable_indexed_collision_details(',
                           'fn invalid_vector()')

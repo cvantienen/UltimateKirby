@@ -14,7 +14,7 @@ use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(frame: f32) -> Context {
     support::shield_context(
-        kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        support::FIXTURE_KIND,
         kirby_assist_core::fighters::native_states::GUARD,
         frame,
     )
@@ -137,7 +137,7 @@ fn front_grab_wins_and_close_ungrabbable_targets_receive_up_b_in_the_same_observ
     }
 }
 #[test]
-fn shieldstun_hitstop_and_unready_states_do_not_queue_or_neutralize_manual_control() {
+fn hitstop_keeps_guard_and_unready_states_do_not_queue_a_punish() {
     for case in 0..9 {
         let mut o = OutOfShield::new();
         let mut context = c(0.);
@@ -154,8 +154,8 @@ fn shieldstun_hitstop_and_unready_states_do_not_queue_or_neutralize_manual_contr
             _ => {}
         }
         assert_eq!(
-            sample(&mut o, case != 8, context, own, targets(-10.)).owned,
-            0,
+            sample(&mut o, case != 8, context, own, targets(-10.)).requested,
+            if matches!(case, 1 | 2) { MAPPER_ZR } else { 0 },
             "case {case}"
         );
         assert!(o.target().is_none());
@@ -494,7 +494,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
     );
     o.mapped_up_special(0, 2);
     let c = Context {
-        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         frame: 1.,
         ..c(1.)
     };
@@ -502,7 +502,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
         true,
         c,
         GameplayContext {
-            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             motion_frame: 1.,
             ..lc(1.)
         },
@@ -511,10 +511,7 @@ fn shielded_up_b_fallback_does_not_create_implicit_follow_through() {
         true,
         22.,
         Some(8.),
-        AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        },
+        support::fighter_settings(c.kind),
         explicit_backup(),
     );
     assert_eq!(ended.owned, 0);
@@ -563,6 +560,26 @@ fn runtime_suspension_clears_output_but_preserves_delivered_grab_receipt() {
 }
 
 #[test]
+fn releasing_a_held_grab_preserves_the_original_shield_timing() {
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE};
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
+    for blocked in [false, true] {
+        let mut runtime = Runtime::new();
+        let mut own = lc(1.);
+        let status = if blocked { GUARD_DAMAGE } else { GUARD };
+        assert!(runtime.admit_response(true, status, c(1.), &mut own));
+        assert_eq!(own.shield_hit, blocked);
+        runtime.evaluate(|policy| sample(policy, true, c(1.), own, targets(8.)));
+        assert_ne!(runtime.output().requested & MAPPER_R, 0);
+        assert!(runtime.defer_initial_press());
+        let mut next = lc(2.);
+        assert!(runtime.admit_response(true, GUARD, c(2.), &mut next));
+        assert_eq!(next.shield_hit, blocked);
+        assert!(next.shield_proximity);
+    }
+}
+
+#[test]
 fn releasing_a_held_button_keeps_one_frame_shield_responses_and_rechecks_range() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
     use kirby_assist_core::assistance::out_of_shield::Runtime;
@@ -600,11 +617,11 @@ use crate::delay;
 
 #[test]
 fn delayed_shield_replies_do_not_switch_moves_while_waiting_for_native_startup() {
-    use kirby_assist_core::fighters::native_states::{fighter_status, status};
+    use kirby_assist_core::fighters::native_states::status;
     for link in delay::links() {
         for (x, button, startup) in [
             (8., MAPPER_R, status::CATCH),
-            (-10., MAPPER_B, fighter_status::KOOPA_SPECIAL_HI_G),
+            (-10., MAPPER_B, status::SPECIAL_HI),
         ] {
             let mut policy = OutOfShield::new();
             for (tick, frame) in link.polls() {

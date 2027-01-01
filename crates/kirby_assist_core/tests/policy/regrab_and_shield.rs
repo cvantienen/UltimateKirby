@@ -9,7 +9,7 @@ use kirby_assist_core::assistance::ledge_trap::{
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::assistance::reaction_rules::Resolved;
-use kirby_assist_core::sequence_config::{Action, Catalog, persist};
+use kirby_assist_core::sequence_config::{Action, Catalog, toml_format::persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn sequence(actions: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
@@ -173,7 +173,7 @@ fn landing_between_visits_is_not_a_regrab_and_new_syntax_round_trips() {
     assert_eq!(v.visit_epoch(), 2);
     let s = sequence("shield_until_manual");
     let text = persist::update_named(
-        &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions=shield:4\n"),
+        &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions='shield:4'\n"),
         FIXTURE_KIND,
         PresetSlot::Drop,
         "manual",
@@ -183,7 +183,7 @@ fn landing_between_visits_is_not_a_regrab_and_new_syntax_round_trips() {
     )
     .unwrap();
     assert_eq!(
-        Catalog::parse(&text).unwrap().entries()[0].sequence.actions[0],
+        Catalog::parse_toml(&text).unwrap().entries()[0].sequence.actions[0],
         Action::ShieldUntilManual
     );
 }
@@ -212,10 +212,10 @@ fn neutral_b_holds_across_animation_loops_until_physical_takeover_without_a_rele
     assert_eq!(out.owned, 0);
     assert!(tape.finished());
     let s = sequence("facing_hold_until_manual:b:1:0");
-    let source = &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions=b:4\n");
+    let source = &format!("[{FIXTURE_NAME}.drop.manual]\nstart_delay=0\nactions='b:4'\n");
     let output =
         persist::update_named(source, FIXTURE_KIND, PresetSlot::Drop, "manual", s, false, None).unwrap();
-    assert_eq!(Catalog::parse(&output).unwrap().entries()[0].sequence, s);
+    assert_eq!(Catalog::parse_toml(&output).unwrap().entries()[0].sequence, s);
 }
 
 #[test]

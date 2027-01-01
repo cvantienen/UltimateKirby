@@ -202,7 +202,7 @@ pub struct GrabTiming {
     pub dash_startup: u8,
     /// Pivot-grab startup in frames.
     pub pivot_startup: u8,
-    /// Extra frames required to grab after shielding.
+    /// Total startup for a grab immediately after shieldstun.
     pub shield_startup: u8,
     /// Number of active frames for the standing grab.
     pub standing_active_frames: u8,
@@ -215,6 +215,13 @@ pub struct FighterGrabData {
     pub grab: GrabTiming,
 }
 impl FighterGrabData {
+    /// A held shield without a block uses ordinary standing startup.
+    /// The post-shieldstun stat already includes the extra startup frames.
+    pub fn grab_startup(self, after_block: bool) -> Option<f32> {
+        let frames = if after_block { self.grab.shield_startup } else { self.grab.standing_startup };
+        (1..=120).contains(&frames).then_some(f32::from(frames))
+    }
+
     /// Resolve simple grab facts from this fighter's canonical data row.
     pub fn from_kind(kind: i32) -> Self {
         let grab = |status| fighter_data::ordinary_grab(kind, status);
@@ -341,11 +348,13 @@ impl FighterProfiles {
     }
     /// Check programmer-supplied catalog edits once before installing hooks.
     pub fn validate(&self) -> Result<(), String> {
-        if !self.profiles.contains_key(&6) {
-            return Err("Kirby identity/fighter-data profile is missing".into());
+        if self.profiles.len() != BUILDERS.len() {
+            return Err(format!("expected {} fighter profiles, found {}", BUILDERS.len(), self.profiles.len()));
         }
         for (&kind, profile) in &self.profiles {
-            if profile.fighter_kind != kind || profile.fighter_data().is_none_or(|data| data.kind != kind) {
+            if profile.fighter_kind != kind || profile_name(kind) != Some(profile.name)
+                || profile.fighter_data().is_none_or(|data| data.kind != kind)
+            {
                 return Err(format!("missing/mismatched fighter reference {}", profile.name));
             }
             let data = profile.grab;
@@ -434,9 +443,3 @@ impl FighterProfiles {
 #[cfg(test)]
 #[path = "../../tests/unit/fighter_profiles.rs"]
 mod tests;
-
-/// Whether this fighter should turn down tilt toward the opponent by default.
-pub(crate) fn tilt_turn_down_default(kind: i32) -> bool {
-    use super::fighter_kinds;
-    matches!(kind, fighter_kinds::KIRBY | fighter_kinds::LUCINA)
-}

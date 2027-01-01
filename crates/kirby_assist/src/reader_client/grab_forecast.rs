@@ -3,6 +3,7 @@ use kirby_assist_core::assistance::spot_dodge::GrabForecast;
 use kirby_assist_core::shared::observations::projectile_geometry::BodyBounds;
 
 pub trait Forecast {
+    fn confirmed_inactive(&self) -> bool;
     fn forecast(
         &self,
         velocity: [f32; 2],
@@ -11,6 +12,12 @@ pub trait Forecast {
 }
 
 impl Forecast for Snapshot {
+    fn confirmed_inactive(&self) -> bool {
+        self.count > 0 && self.slots.get(..self.count).is_some_and(|slots| {
+            slots.iter().all(|slot| slot.is_some_and(|grab| !grab.active && !grab.suppressed))
+        })
+    }
+
     /// Grab collision endpoints and radius are already in world units.
     fn forecast(
         &self,
@@ -22,7 +29,7 @@ impl Forecast for Snapshot {
     ) -> kirby_assist_core::assistance::spot_dodge::GrabForecast {
         use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
         use kirby_assist_core::shared::observations::projectile_geometry::{body_contact, Hitbox};
-        let slots = &self.slots[..self.count];
+        let Some(slots) = self.slots.get(..self.count) else { return NoContact };
         if slots.iter().flatten().any(|g| g.suppressed) {
             return NoContact;
         }

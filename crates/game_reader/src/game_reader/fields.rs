@@ -5,9 +5,10 @@ use game_reader_api::recording_schema::Query;
 use game_reader_api::fighters::{fighter_kinds as kind, native_states::work_ids};
 
 type Fields = &'static [(Query, i32)];
-// A single layout declaration drives both direct dispatch and fixed sample capacity.
+// One declaration drives direct dispatch and the selector validation tests.
 macro_rules! fighter_fields {
     ($($kind:ident => [$($query:ident: $key:expr),+ $(,)?]),+ $(,)?) => {
+        #[cfg(test)]
         const FIGHTERS: &[(i32, Fields)] = &[$((kind::$kind, character(kind::$kind))),+];
 
         pub const fn character(kind: i32) -> Fields {
@@ -265,19 +266,6 @@ fighter_fields! {
     ],
     SORA => [SoraMagicKind: 0x100000bf],
 }
-
-// Size follows the largest supported layout. No character's fields are truncated.
-pub const WIDTH: usize = {
-    let mut i = 0;
-    let mut width = 0;
-    while i < FIGHTERS.len() {
-        if FIGHTERS[i].1.len() > width {
-            width = FIGHTERS[i].1.len();
-        }
-        i += 1;
-    }
-    width
-};
 
 pub const COMMON: Fields = &[
     (Query::LandingFrame, 0x0),
@@ -539,7 +527,6 @@ mod tests {
         for (index, &(kind, fields)) in FIGHTERS.iter().enumerate() {
             assert!(FIGHTERS[..index].iter().all(|row| row.0 != kind));
             assert_eq!(character(kind).len(), fields.len());
-            assert!(fields.len() <= WIDTH);
         }
         assert!(character(-1).is_empty());
         for fields in FIGHTERS.iter().map(|row| row.1).chain([

@@ -25,6 +25,7 @@ struct Accepted {
     tick: u32,
     update: u64,
     captured: Instant,
+    mode: Option<super::scene::ModeObservation>,
     routes: [Option<Route>; 8],
 }
 
@@ -32,6 +33,7 @@ impl Accepted {
     fn current(&self, fence: Fence, counter: Option<u32>, now: Instant) -> bool {
         self.fence == fence
             && counter == Some(self.tick)
+            && self.mode == super::scene::current()
             && now
                 .checked_duration_since(self.captured)
                 .is_some_and(|age| age <= game_reader_api::SNAPSHOT_LIFETIME)
@@ -44,7 +46,7 @@ impl Accepted {
     }
 }
 
-/// The original sample identity, not the later update transporting this poll.
+/// Identifies the accepted sample that owns this mapper poll.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Poll {
     pub tick: u32,
@@ -73,7 +75,8 @@ thread_local! {
 
 /// Called only once the recorder has accepted the reader's validated tick.
 pub(crate) fn accept(sample: &super::sampling::MatchSample, tick: u32, session: u64) {
-    let complete = sample.context.unresolved_entries == 0
+    let complete = !sample.context.mode.is_some_and(|m| m.spectator_only())
+        && sample.context.unresolved_entries == 0
         && sample
             .context
             .entries
@@ -104,6 +107,7 @@ pub(crate) fn accept(sample: &super::sampling::MatchSample, tick: u32, session: 
         tick,
         update: sample.update,
         captured: sample.captured,
+        mode: sample.context.mode,
         routes,
     }));
 }
@@ -141,12 +145,11 @@ pub(crate) fn report_assisted(input: AssistedInput) -> bool {
 }
 
 /// Consume synchronized observations alongside the recorder's detached packets.
-pub(crate) fn drain(generation: u64, session: u64, mut consume: impl FnMut(Poll)) {
-    let now = Instant::now();
+pub(crate) fn drain(generation: u64, session: u64, completed: Instant, mut consume: impl FnMut(Poll)) {
     POLLS.with(|polls| {
         for (fence, poll) in polls.borrow_mut().drain(..) {
             if fence == (generation, session)
-                && now
+                && completed
                     .checked_duration_since(poll.observation.captured)
                     .is_some_and(|age| age <= OBSERVATION_TIMEOUT)
             {
@@ -163,7 +166,7 @@ pub(crate) unsafe fn begin(
 ) -> RecordingLease {
     let fence = super::recording_packet_fence();
     let physical = fence.and_then(|fence| {
-        let pad = controller::local_controller(wrapper, index)?;
+        let (pad, _) = controller::local_controller(wrapper, index)?;
         if controller::connected(pad) == 0 {
             return None;
         }
@@ -259,8 +262,7 @@ impl Drop for RecordingLease {
             return;
         }
         let mapped = (!std::thread::panicking()
-            && !self.output.is_null()
-            && self.output.cast::<MappedInputs>().is_aligned())
+            && controller::valid_output(self.output))
         .then(|| mapped_state(unsafe { controller::mapped_inputs(self.output) }));
         let mapped_captured = mapped.map(|_| Instant::now());
         let observation = ControllerObservation {
@@ -332,6 +334,19 @@ mod tests {
         fighter.additional.is_cpu = Some(false);
         sample.fighters[0] = Some(fighter);
         sample
+    }
+
+    #[test]
+    fn spectate_never_attributes_the_viewers_pad_to_a_remote_player() {
+        let mut s = sample();
+        for (mode, routed) in [(0x07010200, true), (0x07020000, false), (0x07010101, true)] {
+            s.context.mode = Some(crate::scene::ModeObservation { initialized: true, melee: 0, mode });
+            accept(&s, 99, 1);
+            let accepted = ACCEPTED.get().unwrap();
+            assert_eq!(accepted.unique_route(|_| true).is_some(), routed);
+            // The host has no current native mode. A mode lost mid-poll revokes synchronization.
+            assert!(!accepted.current((7, 1), Some(99), Instant::now()));
+        }
     }
 
     #[test]
@@ -411,10 +426,11 @@ mod tests {
         assert!(!report_assisted(report));
         drop(lease);
         let mut polls = Vec::new();
-        drain(7, 1, |poll| polls.push(poll));
+        let completed = Instant::now();
+        drain(7, 1, completed, |poll| polls.push(poll));
         POLLS.with_borrow_mut(|queue| queue.push(((7, 1), polls[0])));
         let mut metadata = super::super::metadata::Metadata::default();
-        metadata.capture(7, 1);
+        metadata.capture(7, 1, completed);
         let mut bytes = Vec::new();
         metadata.encode(&sample(), &mut bytes);
         let poll = &bytes[58..];

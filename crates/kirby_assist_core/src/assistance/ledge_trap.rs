@@ -192,10 +192,6 @@ pub use crate::fighters::native_states::sequence_interrupted;
 fn is_hanging(status: i32) -> bool {
     (CLIFF_CATCH_MOVE..=CLIFF_WAIT).contains(&status)
 }
-/// Any native ledge state: the hang plus every option taken from it.
-fn is_ledge_status(status: i32) -> bool {
-    is_hanging(status) || is_ledge_option(status)
-}
 /// A get-up, roll, ledge attack or ledge jump.
 fn is_ledge_option(status: i32) -> bool {
     option_slot(status).is_some()
@@ -276,9 +272,6 @@ impl LedgeTrap {
     pub fn request_preview(&mut self, slot: PresetSlot) {
         *self = Self { preview: Some(slot), ..Self::default() };
     }
-    pub fn preview_active(&self) -> bool {
-        self.preview.is_some() && !self.complete
-    }
     pub fn preview_result(&self) -> (u8, &'static str) {
         (self.last_timeline_step, self.completion_reason.unwrap_or("stopped"))
     }
@@ -290,6 +283,11 @@ impl LedgeTrap {
     }
     pub fn file_needs_ground(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.needs_ground())
+    }
+    pub fn finish_button_pass(&mut self) {
+        if let Some(timeline) = self.file_timeline.as_mut() {
+            timeline.stop_repeating();
+        }
     }
     pub fn file_inputs_only(&self) -> bool {
         self.file_timeline.as_ref().is_some_and(|t| t.inputs_only())
@@ -306,21 +304,9 @@ impl LedgeTrap {
     pub fn observation_target(&self) -> Option<u32> {
         self.target.filter(|_| self.file_timeline_active())
     }
-    pub fn reserves_response(&self, enemy: Option<Opponent>) -> bool {
-        !self.visit_consumed
-            && !self.complete
-            && (self.engaged()
-                || enemy.is_some_and(|e| is_ledge_status(e.status) || is_hanging(e.previous_status)))
-    }
-    pub fn committed_input_pending(&self) -> bool {
-        self.file_timeline_active()
-    }
     /// The selected walking step owns this analog input, not a movement/physics override.
     pub fn requested_walk_stick(&self) -> Option<[f32; 2]> {
         self.file_timeline.as_ref().filter(|t| t.walking()).and(self.last_output.stick)
-    }
-    pub fn requests_attack_hold(&self) -> bool {
-        self.file_timeline.as_ref().is_some_and(|t| t.attack_hold())
     }
     pub fn requested_right_stick(&self) -> Option<[f32; 2]> {
         self.file_timeline.as_ref().map(|t| t.right_stick())
@@ -395,7 +381,7 @@ impl LedgeTrap {
             return ControllerOutput::default();
         };
         self.slot = Some(slot);
-        self.start_timeline(settings, ctx, slot, enemy)
+        self.start_timeline(settings, ctx, slot, Some(enemy))
     }
     /// Editor preview: answer the one observed opponent with the chosen slot,
     /// whatever its native status.
@@ -406,12 +392,13 @@ impl LedgeTrap {
         enemy: Option<Opponent>,
         slot: PresetSlot,
     ) -> ControllerOutput {
-        let Some(enemy) = enemy.filter(finite_opponent) else {
+        let enemy = enemy.filter(finite_opponent);
+        if enemy.is_none() && !slot.is_button() {
             return self.end_visit();
-        };
-        self.target = Some(enemy.id);
+        }
+        self.target = enemy.map(|e| e.id);
         self.slot = Some(slot);
-        self.anchor = enemy.cliff_position.filter(|p| finite2(*p));
+        self.anchor = enemy.and_then(|e| e.cliff_position).filter(|p| finite2(*p));
         if let Some(anchor) = self.anchor {
             self.inward = (ctx.position[0] - anchor[0]).signum();
         }
@@ -423,7 +410,7 @@ impl LedgeTrap {
         settings: AssistSettings,
         ctx: GameplayContext,
         slot: PresetSlot,
-        enemy: Opponent,
+        enemy: Option<Opponent>,
     ) -> ControllerOutput {
         // No file recipe means no response. There is no compiled fighter fallback.
         // An explicitly empty row is a completed no-response choice; it must
@@ -432,10 +419,19 @@ impl LedgeTrap {
             self.completion_reason = Some("missing_sequence");
             return self.end_visit();
         };
-        let mut timeline = file_timeline::Timeline::new(sequence, enemy);
+        // A literal button press needs only the local fighter's clock.
+        // No target is bound or supplied to the timeline in solo practice.
+        let mut timeline = file_timeline::Timeline::new(sequence, enemy.unwrap_or_default());
+        if enemy.is_none() && !timeline.inputs_only() {
+            self.completion_reason = Some("opponent_target_unavailable");
+            return self.end_visit();
+        }
+        if slot == PresetSlot::Neutral && self.preview.is_none() && enemy.is_some_and(|e| e.status == CLIFF_CLIMB) {
+            timeline.time_climb_attack(settings.fighter_kind, ctx);
+        }
         timeline.allow_continuous_progress();
         self.file_timeline = Some(timeline);
-        self.continue_timeline(settings, ctx, Some(enemy))
+        self.continue_timeline(settings, ctx, enemy)
     }
     /// Complete this visit without a response (or after an unusable observation).
     fn end_visit(&mut self) -> ControllerOutput {
@@ -451,7 +447,8 @@ impl LedgeTrap {
         enemy: Option<Opponent>,
     ) -> ControllerOutput {
         let timeline = self.file_timeline.as_mut().expect("active timeline");
-        let out = timeline.sample(settings, ctx, enemy, self.anchor, self.inward);
+        let tracked = enemy.filter(|e| self.target == Some(e.id));
+        let out = timeline.sample(settings, ctx, tracked, self.anchor, self.inward);
         if timeline.finished() {
             self.last_timeline_step = timeline.step_number();
             self.completion_reason = timeline.completion_reason();

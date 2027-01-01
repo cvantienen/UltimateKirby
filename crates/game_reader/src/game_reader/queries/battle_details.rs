@@ -68,17 +68,23 @@ pub(crate) unsafe fn capture_recording_details(
             continue;
         }
         let checkpoint = DetailCheckpoint::begin();
-        if let Some(words) = fighter.additional.transition_words {
-            for (i, value) in words.into_iter().enumerate() {
-                let first = i * 64;
-                let args = [FIRST_TERM as u64 + first as u64, (TERM_COUNT - first).min(64) as u64, 0, 0, 0];
-                observe_query(Key { id: fighter.id, query: Query::TransitionMask, args }, value, sample.update);
+        // The mapper only needs the observed terms. Complete each recording
+        // inside this fighter's validated lease, reusing those same observations.
+        for first in (0..TERM_COUNT).step_by(64) {
+            let start = FIRST_TERM + first as i32;
+            let count = (TERM_COUNT - first).min(64);
+            let mut word = 0u64;
+            for bit in 0..count {
+                let term = start + bit as i32;
+                if fighter.transition(term).unwrap_or_else(|| reader::read!(transition_enabled, object, term)) {
+                    word |= 1 << bit;
+                }
             }
+            let args = [start as u64, count as u64, 0, 0, 0];
+            observe_query(Key { id: fighter.id, query: Query::TransitionMask, args }, word, sample.update);
         }
-        if let Some(values) = fighter.additional.character {
-            for (&(query, key), bits) in fields::character(fighter.kind).iter().zip(values) {
-                record_work(fighter.id, sample.update, query, key, bits);
-            }
+        for &(query, key) in fields::character(fighter.kind) {
+            record_work(fighter.id, sample.update, query, key, reader::work_bits(object, key));
         }
         capture_extended(object, fighter, sample.update);
         // Game-consumed controls, independent of local controller delivery.

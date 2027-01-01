@@ -65,6 +65,18 @@ pub struct SnapshotId {
 }
 
 impl SnapshotId {
+    /// Reader counters wrap and are shared by all local routes. A different
+    /// fighter ID alone cannot make a repeated or older publication fresh.
+    pub fn newer_than(self, last: Self) -> bool {
+        let delta = if self.generation == last.generation {
+            self.update.wrapping_sub(last.update)
+        } else {
+            self.generation.wrapping_sub(last.generation)
+        };
+        (1..=i64::MAX as u64).contains(&delta)
+    }
+
+
     pub fn same_session(self, other: Self) -> bool {
         self.local == other.local && self.generation == other.generation
     }
@@ -213,6 +225,9 @@ impl Baseline {
 pub mod fighters;
 pub mod geometry;
 pub mod input;
+pub mod controller_layout;
+#[cfg(target_os = "switch")]
+pub mod hid;
 pub mod objects;
 
 pub mod codec;

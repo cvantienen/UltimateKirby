@@ -161,6 +161,9 @@ impl ActionLifecycle {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TrainingDiagnostics {
     pub conflict: Option<DecisionRecord>,
+    /// Most recent pre-selection waits, one entry per owner. Keep these out
+    /// of the delivery ring so a long recovery cannot evict a real outcome.
+    pub waits: [Option<(Owner, &'static str)>; 3],
     pub turn: Option<&'static str>,
     pub tilt: Option<&'static str>,
     pub trip: Option<&'static str>,
@@ -194,7 +197,7 @@ pub struct AssistReport {
 
 /// Only actions with both mapped evidence and a native startup check are tracked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExpectedAction { Grab, SpotDodge, UpSpecial }
+pub enum ExpectedAction { Grab, SpotDodge, UpSpecial, DownSpecial }
 
 /// Fixed storage; disabled tracing does not mutate the buffer or allocate.
 pub struct DecisionTrace<const N: usize> {
@@ -215,7 +218,7 @@ pub struct DecisionTrace<const N: usize> {
 }
 impl<const N: usize> DecisionTrace<N> {
     pub const fn new() -> Self {
-        Self { training: TrainingDiagnostics { conflict: None, turn: None, tilt: None, trip: None,
+        Self { training: TrainingDiagnostics { conflict: None, waits: [None; 3], turn: None, tilt: None, trip: None,
             trip_contact: None, buffer_frame: None, smash: None },
             enabled: false, records: [None; N], last_outcome: None, outcome_action: None,
             outcome_status: None, pending: None, last_checked_update: 0, start: 0, len: 0,
@@ -227,6 +230,15 @@ impl<const N: usize> DecisionTrace<N> {
             if self.enabled { self.training = TrainingDiagnostics::default(); }
         }
         self.enabled = enabled;
+    }
+
+    pub fn note_wait(&mut self, owner: Owner, reason: &'static str) {
+        if !self.enabled { return; }
+        let waits = &mut self.training.waits;
+        let index = waits.iter().position(|entry| entry.is_some_and(|(o, _)| o == owner))
+            .unwrap_or(waits.len() - 1);
+        waits[..=index].rotate_right(1);
+        waits[0] = Some((owner, reason));
     }
 
     /// A mapped request is evidence of input only. Keep its original tick and
@@ -297,6 +309,7 @@ impl<const N: usize> DecisionTrace<N> {
             ExpectedAction::Grab => matches!(status, native::CATCH | native::CATCH_DASH | native::CATCH_TURN),
             ExpectedAction::SpotDodge => status == native::ESCAPE,
             ExpectedAction::UpSpecial => native::up_special_status(kind, status),
+            ExpectedAction::DownSpecial => status == native::status::SPECIAL_LW,
         };
         if confirmed {
             self.pending = None;

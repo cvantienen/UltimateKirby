@@ -357,37 +357,6 @@ fn native_a_down_tilt_preserves_mashed_attack_edges_and_stick() {
 }
 
 #[test]
-fn shared_recipes_select_relative_moves_and_only_fast_fall_on_descent() {
-    use kirby_assist_core::assistance::move_input::*;
-    for facing in [-1.0, 1.0] {
-        assert_eq!(aerial_stick(Aerial::Back, facing), [-facing, 0.0]);
-        assert_eq!(aerial_stick(Aerial::Forward, facing), [facing, 0.0]);
-        assert_eq!(aerial_stick(Aerial::Neutral, facing), [0.0; 2]);
-    }
-    assert!(!aerial_ready(7, 0));
-    assert!(aerial_ready(0xb, 2));
-    assert!(fast_fall(1.0).is_none());
-    assert!(fast_fall(f32::NAN).is_none());
-    assert_eq!(fast_fall(-0.5), Some([0.0, -1.0]));
-}
-
-#[test]
-fn smash_retry_rhythm_has_clean_release_frames_and_target_variation() {
-    use kirby_assist_core::assistance::move_input::smash_retry_pressed;
-    let even: Vec<_> = (0..12)
-        .filter(|frame| smash_retry_pressed(*frame as f32, 2))
-        .collect();
-    let odd: Vec<_> = (0..12)
-        .filter(|frame| smash_retry_pressed(*frame as f32, 3))
-        .collect();
-    assert_eq!(even, [2, 3, 5, 6, 7]);
-    assert_eq!(odd, [2, 3, 4, 6, 7, 9]);
-    assert_ne!(even, odd);
-    assert!(!smash_retry_pressed(f32::NAN, 2));
-    assert!(!smash_retry_pressed(-1.0, 2));
-}
-
-#[test]
 fn idle_crouch_starts_early_in_range_and_stops_for_missing_or_distant_enemies() {
     let mut posture = Posture;
     for (offset, crouch) in [

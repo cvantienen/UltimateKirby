@@ -1,8 +1,17 @@
 use crate::fighters::fighter_profiles::FighterProfiles;
 
-fn file_presets(kind: i32) -> &'static MenuPresets {
-    static PROFILES: std::sync::OnceLock<FighterProfiles> = std::sync::OnceLock::new();
-    &PROFILES.get_or_init(FighterProfiles::from_test_file).profile(kind).unwrap().menu_options
+pub(super) const FIXTURE_KIND: i32 = crate::fighters::fighter_kinds::MARIO;
+pub(super) const FIXTURE_NAME: &str = crate::fighters::fighter_profiles::profile_name(FIXTURE_KIND).unwrap();
+
+fn menu_presets() -> &'static MenuPresets {
+    static PRESETS: std::sync::OnceLock<MenuPresets> = std::sync::OnceLock::new();
+    PRESETS.get_or_init(|| {
+        let catalog = crate::sequence_config::Catalog::parse(&format!(
+            "[{FIXTURE_NAME}.neutral.first]\nstart_delay=2\nactions=shield:4,grab\n\
+             [{FIXTURE_NAME}.neutral.second]\nstart_delay=1\nactions=jab\n"
+        )).unwrap();
+        FighterProfiles::with_catalog(&catalog).profile(FIXTURE_KIND).unwrap().menu_options
+    })
 }
 use super::*;
 
@@ -31,7 +40,7 @@ fn roster_shares_assistance_rows_except_kirby_followups() {
         }
         let rows: Vec<_> = menu.visible_rows().filter(|r| !exclusive.contains(r)).collect();
         assert!(rows.contains(&MenuRow::IdleCrouch) && rows.contains(&MenuRow::TiltTurn));
-        assert!(!menu.idle_crouch);
+        assert_eq!(menu.mode_enabled(MenuRow::IdleCrouch), Some(false));
         assert_eq!(universal.get_or_insert_with(|| rows.clone()), &rows, "{}", profile.name);
         menu.set_training_category(3);
         assert!(menu.tuning_visible(GRAB_DODGE_LOOKAHEAD));
@@ -67,6 +76,7 @@ fn unified_menu_uses_l_only_navigation_and_r3_tap_or_hold() {
     menu.menu_hidden = false;
     menu.set_training_category(2);
     menu.input(0, &presets);
+    menu.row = menu.visible_rows().take_while(|row| *row != MenuRow::OutOfShield).last().unwrap();
     let first = menu.row;
     menu.input(DPAD_DOWN, &presets);
     assert_eq!(menu.row, first);
@@ -85,7 +95,7 @@ fn unified_menu_uses_l_only_navigation_and_r3_tap_or_hold() {
     assert_eq!(menu.menu_action_cursor, Some(0));
     assert_eq!(menu.row, selected);
     menu.input(MAPPER_L, &presets);
-    let consumed = super::tests::choose_page(&mut menu, &presets, 3);
+    let consumed = choose_page(&mut menu, &presets, 3);
     assert_ne!(consumed & MAPPER_ZR, 0);
     assert_eq!(menu.training_category, 3);
     assert!(!menu.mode_rule_list);
@@ -109,14 +119,14 @@ fn unified_pages_combine_reactions_and_assists_and_ignore_other_controls() {
     }
     tap_menu(&mut menu, &presets, MAPPER_ZL);
     assert_eq!(menu.training_category, 2);
-    super::tests::choose_page(&mut menu, &presets, 3);
+    choose_page(&mut menu, &presets, 3);
     assert_eq!(menu.training_category, 3);
     assert!(menu.tuning_page);
-    super::tests::choose_page(&mut menu, &presets, 4);
+    choose_page(&mut menu, &presets, 4);
     assert!(menu.appearance_page());
-    super::tests::choose_page(&mut menu, &presets, 5);
+    choose_page(&mut menu, &presets, 5);
     assert!(menu.telemetry_page());
-    super::tests::choose_page(&mut menu, &presets, 0);
+    choose_page(&mut menu, &presets, 0);
     assert_eq!(menu.training_category, 0);
 }
 
@@ -173,7 +183,7 @@ fn r3_confirms_only_on_release_and_gameplay_buttons_pass_through() {
 }
 
 #[test]
-fn legacy_controls_and_ambiguous_triggers_do_not_change_pages() {
+fn single_shoulder_buttons_and_ambiguous_chords_do_not_change_pages() {
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
     menu.menu_hidden = false;
@@ -183,7 +193,6 @@ fn legacy_controls_and_ambiguous_triggers_do_not_change_pages() {
         MAPPER_ZR,
         MAPPER_R,
         MAPPER_L | MAPPER_R,
-        MAPPER_L | MAPPER_ZL | MAPPER_ZR,
         MAPPER_L | DPAD_RIGHT,
     ] {
         tap_menu(&mut menu, &presets, buttons);
@@ -247,16 +256,16 @@ fn quick_selector_cycles_saved_recipes_only_and_cannot_edit_or_manage() {
 
 #[test]
 fn assist_rows_preserve_navigation_and_defaults() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
-    menu.row = MenuRow::AutoTech;
+    menu.row = MenuRow::GrabDodge;
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
     assert_eq!(menu.row, MenuRow::AutoDi);
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
     assert_eq!(menu.row, MenuRow::AutoSdi);
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
-    assert_eq!(menu.row, MenuRow::AutoMash);
+    assert_eq!(menu.row, MenuRow::AutoReact, "skip hidden fighter-specific rows and wrap");
     assert!(menu.row_visible(MenuRow::GrabDodge));
     assert!(menu.tuning_toggle(MenuRow::GrabDodge).unwrap() && menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
     assert!(!menu.auto_tech);
@@ -265,10 +274,10 @@ fn assist_rows_preserve_navigation_and_defaults() {
 
 #[test]
 fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
-    menu.row = MenuRow::AutoReact;
+    menu.row = MenuRow::TiltTurn;
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
     assert_eq!(menu.row, MenuRow::OutOfShield);
     assert!(menu.tuning_toggle(MenuRow::OutOfShield).unwrap());
@@ -283,7 +292,7 @@ fn out_of_shield_starts_on_and_is_reachable_and_toggleable() {
 
 #[test]
 fn auto_tech_toggles_once_and_survives_input_reset() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.row = MenuRow::AutoTech;
@@ -301,7 +310,7 @@ fn auto_tech_toggles_once_and_survives_input_reset() {
 
 #[test]
 fn idle_crouch_is_opt_in_and_classic_monitor_chord_does_not_toggle() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     menu.input(0, presets);
@@ -328,7 +337,7 @@ fn idle_crouch_is_opt_in_and_classic_monitor_chord_does_not_toggle() {
 
 #[test]
 fn minus_alone_toggles_once_and_l3_alone_does_not() {
-    let presets = file_presets(5);
+    let presets = menu_presets();
     for first in [0, MENU_L3] {
         let mut menu = MenuSelection::new(presets);
         menu.input(0, presets);
@@ -346,7 +355,7 @@ fn minus_alone_toggles_once_and_l3_alone_does_not() {
 
 #[test]
 fn master_plus_minus_chord_does_not_also_open_the_settings_menu() {
-    let presets = file_presets(5);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     tap_menu(&mut menu, presets, MAPPER_PLUS);
     menu.input(MAPPER_PLUS | MAPPER_MINUS, presets);
@@ -362,7 +371,7 @@ fn master_plus_minus_chord_does_not_also_open_the_settings_menu() {
 
 #[test]
 fn minus_toggles_menu_once_without_toggling_mash() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.input(0, presets);
     let choices = menu.choices;
@@ -381,7 +390,7 @@ fn minus_toggles_menu_once_without_toggling_mash() {
 
 #[test]
 fn minus_closes_after_editing_and_reopens_with_saved_choices() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_quick();
     run_menu_action(&mut menu, presets, "Edit sequence");
@@ -403,7 +412,7 @@ fn minus_closes_after_editing_and_reopens_with_saved_choices() {
 #[test]
 fn mash_is_a_menu_row_and_pad_release_does_not_toggle_twice() {
     assert_eq!(MenuRow::AutoMash.label(), "Auto-mash");
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show_modes();
     let initial = menu.settings(presets, AssistSettings::default());
@@ -461,7 +470,7 @@ fn visible_pad_edits_only_and_close_quarantines_held_directions() {
 
 #[test]
 fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
-    let presets = file_presets(6);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show();
     tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_DOWN);
@@ -484,8 +493,8 @@ fn stock_reset_preserves_choices_and_force_show_resumes_visible_menu() {
 }
 
 #[test]
-fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() {
-    let presets = file_presets(6);
+fn direct_save_navigation_pauses_ledge_and_releases_y_to_gameplay() {
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.show();
     menu.input(0, presets);
@@ -495,16 +504,16 @@ fn direct_save_navigation_conflict_preserves_ledge_and_releases_y_to_gameplay() 
         MAPPER_Y // Face buttons are not menu commands.
     );
     assert!(
-        menu.ledge_held(MAPPER_L | MAPPER_Y),
-        "navigation preserves the held helper"
+        !menu.ledge_held(MAPPER_L | MAPPER_Y),
+        "navigation must pause the held helper"
     );
     tap_menu(&mut menu, presets, MAPPER_Y);
     assert!(!menu.ledge_held(MAPPER_Y));
 }
 
 #[test]
-fn minus_menu_keeps_hold_l_ledge_activation_available() {
-    let presets = file_presets(6);
+fn minus_menu_requires_a_fresh_l_after_closing() {
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.input(0, presets);
     assert_eq!(
@@ -513,19 +522,22 @@ fn minus_menu_keeps_hold_l_ledge_activation_available() {
     );
     menu.input(MAPPER_L | MENU_TOGGLE_CHORD, presets);
     menu.input(MAPPER_L, presets);
-    assert!(menu.ledge_held(MAPPER_L)); // Compact selection preserves held-L autopilot.
+    assert!(!menu.ledge_held(MAPPER_L));
     menu.input(0, presets);
     assert!(!menu.ledge_held(0));
-    menu.input(MENU_TOGGLE_CHORD, presets); // Modes.
-    tap_menu(&mut menu, presets, MENU_TOGGLE_CHORD); // Closed.
-    tap_menu(&mut menu, presets, MAPPER_L);
+    menu.input(MAPPER_L, presets);
+    menu.input(MAPPER_L | MENU_TOGGLE_CHORD, presets);
+    assert!(menu.menu_hidden);
+    menu.input(MAPPER_L, presets);
+    assert!(!menu.ledge_held(MAPPER_L));
+    menu.input(0, presets);
     menu.input(MAPPER_L, presets);
     assert!(menu.ledge_held(MAPPER_L));
 }
 
 #[test]
 fn editor_and_modes_pages_keep_navigation_and_settings_separate() {
-    let presets = file_presets(5);
+    let presets = menu_presets();
     let mut menu = MenuSelection::new(presets);
     menu.y_fighter_kind = 5;
     menu.show();
@@ -558,7 +570,7 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
     let profile = crate::fighters::fighter_profiles::yoshi::profile();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.tuning_values =
-        crate::fighters::fighter_tuning::Tuning::values(profile.apply(AssistSettings::default()));
+        Default::default();
     menu.input(0, &profile.menu_options);
     menu.open_category(3);
     assert!(menu.tuning_page && !menu.recipe_editing);
@@ -587,10 +599,20 @@ fn fighter_settings_edit_reset_save_and_training_gate() {
     assert!(!menu.tuning_save_requested);
 }
 
+fn click_save(menu: &mut MenuSelection, presets: &MenuPresets, label: &str) {
+    menu.input(MAPPER_L, presets);
+    let cursor = menu.menu_actions().iter().position(|&name| name == label).unwrap();
+    menu.menu_action_cursor = Some(cursor);
+    let press = menu.input(MAPPER_L | MENU_STICK_CLICK, presets);
+    let release = menu.input(MAPPER_L, presets);
+    assert_ne!(press & MENU_STICK_CLICK, 0);
+    assert_eq!((press | release) & (MAPPER_X | MAPPER_Y), 0);
+}
+
 #[test]
 fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     let catalog =
-        crate::sequence_config::Catalog::parse("[yoshi.neutral.first]\nstart_delay=0\nactions=a\n")
+        crate::sequence_config::Catalog::parse_toml("[yoshi.neutral.first]\nstart_delay=0\nactions='a'\n")
             .unwrap();
     let profiles = FighterProfiles::with_catalog(&catalog);
     let presets = &profiles
@@ -614,17 +636,14 @@ fn direct_navigation_edits_saves_and_returns_without_action_or_info_pages() {
     tap(&mut menu, DPAD_RIGHT);
     tap(&mut menu, MAPPER_X | MAPPER_Y);
     assert!(!menu.save_requested && menu.preview_slot.is_none());
-    run_menu_action(&mut menu, presets, "Save sequence");
-    let consumed = 0;
+    click_save(&mut menu, presets, "Save sequence");
     assert!(menu.save_requested, "{:?}", menu.save_status);
-    assert_eq!(consumed & MAPPER_Y, 0);
     run_menu_action(&mut menu, presets, "Back");
     assert!(!menu.recipe_editing);
-    super::tests::choose_page(&mut menu, presets, 1);
+    choose_page(&mut menu, presets, 1);
     assert_eq!(menu.training_category, 1);
     menu.set_training_category(0);
     run_menu_action(&mut menu, presets, "Back");
-    assert!(menu.dropdown_title().is_none());
     assert!(menu.dropdown_title().is_none());
     run_menu_action(&mut menu, presets, "Manage recipe");
     assert!(menu.managing());
@@ -763,7 +782,7 @@ fn assistance_toggle_page_and_numeric_page_are_separate_and_saveable() {
     use crate::fighters::fighter_tuning::{self, Tuning};
     let presets = MenuPresets::EMPTY;
     let mut menu = MenuSelection::new(&presets);
-    menu.tuning_values = Tuning::values(AssistSettings::default());
+    menu.tuning_values = Default::default();
     menu.input(0, &presets);
     menu.set_training_category(2);
     menu.menu_hidden = false;
@@ -820,15 +839,13 @@ fn fighter_settings_direct_save_preserves_fresh_gameplay_face_buttons() {
     menu.input(0, &profile.menu_options);
     menu.open_category(3);
     let tuning = menu.tuning;
-    super::select_menu_action(&mut menu, &profile.menu_options, "Save fighter settings", true);
-    let consumed = 0;
-    assert_eq!(consumed & MAPPER_Y, 0);
+    click_save(&mut menu, &profile.menu_options, "Save fighter settings");
     assert!(menu.tuning_save_requested);
     assert_eq!(menu.tuning, tuning);
     assert_eq!(
         menu.input(MAPPER_Y, &profile.menu_options) & MAPPER_Y,
         0,
-        "held save remains quarantined after releasing L"
+        "Y passes through immediately after releasing L"
     );
     menu.input(0, &profile.menu_options);
     for button in [MAPPER_Y, MAPPER_X] {
@@ -933,14 +950,10 @@ fn fighter_settings_are_continuous_and_editable_outside_training() {
 
 #[test]
 fn auto_react_toggle_can_be_disabled_for_each_fighter() {
-    for kind in [
-        crate::fighters::fighter_kinds::YOSHI,
-        crate::fighters::fighter_kinds::KIRBY,
-        crate::fighters::fighter_kinds::BOWSER,
-    ] {
-        let presets = file_presets(kind);
+    for profile in FighterProfiles::default().all_profiles() {
+        let presets = &profile.menu_options;
         let mut menu = MenuSelection::new(presets);
-        menu.y_fighter_kind = kind;
+        menu.apply_fighter_bindings(presets, profile.fighter_kind);
         menu.show_modes();
         menu.row = MenuRow::AutoReact;
         tap_menu(&mut menu, presets, MAPPER_L | MENU_STICK_CLICK | DPAD_RIGHT);
@@ -1157,7 +1170,7 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
         menu.mode_flag(row).copied().or_else(|| menu.tuning_toggle(row))
     };
     for kind in [KIRBY, LUCINA, MR_GAME_AND_WATCH] {
-        let mut legacy_order = Vec::new();
+        let mut match_order = Vec::new();
         for training in [false, true] {
             let mut menu = MenuSelection::new(&presets);
             menu.y_fighter_kind = kind;
@@ -1171,10 +1184,10 @@ fn replay_assistance_switches_are_unique_reachable_and_reversible() {
                 .filter(|&row| menu.row_visible(row)).collect();
             assert_eq!(menu.visible_rows().collect::<Vec<_>>(), visible);
             if training {
-                assert_eq!(visible, legacy_order, "fighter {kind}");
+                assert_eq!(visible, match_order, "fighter {kind}");
             } else {
                 assert!(visible.iter().all(|&row| row.slot().is_none()));
-                legacy_order.extend_from_slice(&visible);
+                match_order.extend_from_slice(&visible);
             }
             for (i, row) in visible.iter().copied().enumerate() {
                 assert!(!visible[..i].contains(&row));
@@ -1215,35 +1228,55 @@ fn session_toggle_skips_back_only_menu() {
     assert_ne!(menu.row, MenuRow::AutoTech);
 }
 
-pub(super) fn choose_page(menu: &mut MenuSelection, presets: &MenuPresets, page: u8) -> u32 {
-    if page >= MenuSelection::PAGE_ORDER.len() as u8 { return 0; }
+pub(super) fn page_input(
+    menu: &mut MenuSelection,
+    presets: &MenuPresets,
+    trigger: u32,
+    editing: bool,
+) -> u32 {
+    menu.input_with_editing(MAPPER_L, presets, editing);
+    let consumed = menu.input_with_editing(MAPPER_L | trigger, presets, editing);
+    menu.input_with_editing(MAPPER_L, presets, editing);
+    assert_ne!(consumed & trigger, 0);
+    assert!(menu.dropdown_title().is_none());
+    consumed
+}
+
+fn choose_page(menu: &mut MenuSelection, presets: &MenuPresets, page: u8) -> u32 {
     let mut consumed = 0;
-    for _ in 0..MenuSelection::PAGE_ORDER.len() {
+    for _ in MenuSelection::PAGE_ORDER {
         if menu.training_category == page { break; }
-        menu.input(MAPPER_L, presets);
-        consumed |= menu.input(MAPPER_L | MAPPER_ZR, presets);
-        menu.input(MAPPER_L, presets);
-        assert!(menu.dropdown_title().is_none());
+        consumed |= page_input(menu, presets, MAPPER_ZR, true);
     }
+    assert_eq!(menu.training_category, page);
     consumed
 }
 
 #[test]
-fn page_bar_opens_every_destination_and_back_preserves_draft() {
-    let presets = MenuPresets::EMPTY;
-    let mut menu = MenuSelection::new(&presets);
+fn page_navigation_wraps_both_ways_and_preserves_the_edited_recipe() {
+    let presets = menu_presets();
+    let mut menu = MenuSelection::new(presets);
     menu.menu_hidden = false;
-    for page in MenuSelection::PAGE_ORDER {
-        super::tests::choose_page(&mut menu, &presets, page);
+    menu.set_training_category(0);
+    menu.input(0, presets);
+    run_menu_action(&mut menu, presets, "Edit sequence");
+    assert!(menu.recipe_editing);
+    let slot = menu.row.slot().unwrap();
+    let index = menu.choices[slot as usize];
+    let initial = menu.recipe_snapshot(presets, slot, index).unwrap();
+    menu.input(MAPPER_L | DPAD_RIGHT, presets);
+    let edited = menu.recipe_snapshot(presets, slot, index).unwrap();
+    assert_ne!(edited, initial);
+    for page in MenuSelection::PAGE_ORDER.into_iter().skip(1).chain([0]) {
+        page_input(&mut menu, presets, MAPPER_ZR, true);
+        assert_eq!(menu.training_category, page);
+        assert!(!menu.recipe_editing);
+    }
+    for page in MenuSelection::PAGE_ORDER.into_iter().rev() {
+        page_input(&mut menu, presets, MAPPER_ZL, true);
         assert_eq!(menu.training_category, page);
     }
-    menu.set_training_category(0);
-    run_menu_action(&mut menu, &presets, "Edit sequence");
-    assert!(menu.recipe_editing);
-    let row = menu.row;
-    super::tests::choose_page(&mut menu, &presets, u8::MAX);
-    assert!(menu.recipe_editing && menu.dropdown_title().is_none());
-    assert_eq!(row, menu.row);
+    assert_eq!(menu.recipe_snapshot(presets, slot, index), Some(edited));
 }
 
 #[test]
@@ -1254,4 +1287,130 @@ fn every_recipe_row_matches_its_menu_and_saved_slot() {
         assert_eq!(row.label(), slot.label());
         assert_eq!(PresetSlot::from_token(slot.token()), Some(slot));
     }
+}
+
+fn nav_tap(menu: &mut MenuSelection, key: u32) {
+    for keys in [MAPPER_L, MAPPER_L | key, MAPPER_L] {
+        menu.input(keys, menu_presets());
+    }
+}
+
+#[test]
+fn page_list_is_rendered_on_open_and_cancel_does_not_move_the_page() {
+    let mut menu = MenuSelection::new(menu_presets());
+    menu.show();
+    menu.input(0, menu_presets());
+    for page in MenuSelection::PAGE_ORDER {
+        menu.set_training_category(page);
+        let revision = menu.content_revision;
+        nav_tap(&mut menu, MAPPER_ZL | MAPPER_ZR);
+        assert_ne!(menu.content_revision, revision);
+        assert_eq!(menu.dropdown_title(), Some("Pages"));
+        assert_eq!(menu.command_labels(), MenuSelection::TRAINING_CATEGORIES);
+        assert_eq!(menu.menu_action_cursor, Some(MenuSelection::page_position(page)));
+        nav_tap(&mut menu, DPAD_RIGHT);
+        nav_tap(&mut menu, DPAD_DOWN);
+        assert_eq!(menu.current_page(), page);
+        assert!(menu.menu_action_cursor.is_none());
+        nav_tap(&mut menu, MAPPER_ZL | MAPPER_ZR);
+        nav_tap(&mut menu, DPAD_RIGHT);
+        nav_tap(&mut menu, MENU_STICK_CLICK);
+        assert_eq!(menu.current_page(), MenuSelection::adjacent_page(page, true));
+    }
+}
+
+#[test]
+fn fighter_favorites_follow_the_highlight_skip_duplicates_and_round_trip() {
+    let p = menu_presets();
+    let mut menu = MenuSelection::new(p);
+    menu.show();
+    menu.input(0, p);
+    menu.set_fighter_browser(true, &[(0,"a"), (1,"b"), (2,"c"), (3,"d"), (4,"e"),
+        (5,"f"), (6,"g"), (7,"h"), (8,"i"), (92,"j")]);
+    menu.recent_fighters[0] = Some(8);
+    run_menu_action(&mut menu, p, "Change fighter");
+    assert_eq!(menu.command_labels()[0], "Recent / i");
+    nav_tap(&mut menu, MENU_L3);
+    assert_eq!(menu.command_labels()[0], "Favorite / i");
+    assert_eq!(menu.command_labels().len(), 10);
+    nav_tap(&mut menu, MAPPER_ZR);
+    assert_eq!(menu.menu_action_cursor, Some(8));
+    nav_tap(&mut menu, MAPPER_ZR);
+    assert_eq!(menu.menu_action_cursor, Some(9));
+    nav_tap(&mut menu, MENU_L3);
+    assert_eq!(menu.command_labels()[1], "Favorite / j");
+    assert_eq!(menu.menu_action_cursor, Some(1));
+    assert!(!menu.assistance_off && !menu.save_settings_requested && menu.fighter_request.is_none());
+    let prefs = MenuPreferences { favorite_fighters: menu.favorite_fighters, ..Default::default() };
+    let document = prefs.update("[menu]\nother = true").unwrap();
+    assert!(document.contains("other = true"));
+    assert_eq!(MenuPreferences::parse(&document).unwrap(), prefs);
+    nav_tap(&mut menu, MENU_L3);
+    assert_eq!(menu.menu_action_cursor, Some(9));
+    nav_tap(&mut menu, MENU_STICK_CLICK);
+    assert_eq!(menu.fighter_request, Some(92));
+    assert!(!menu.has_edits());
+}
+
+#[test]
+fn rename_survives_navigation_and_reset_but_explicit_back_cancels_it() {
+    let p = menu_presets();
+    let mut m = MenuSelection::new(p);
+    m.show();
+    m.set_training_category(0);
+    run_menu_action(&mut m, p, "Edit sequence");
+    run_menu_action(&mut m, p, "Rename sequence");
+    let original = m.rename_presentation().unwrap().0.to_owned();
+    nav_tap(&mut m, DPAD_DOWN);
+    nav_tap(&mut m, DPAD_RIGHT);
+    let (text, cursor, _) = m.rename_presentation().unwrap();
+    let expected = text.to_owned();
+    assert_ne!(original, expected);
+    nav_tap(&mut m, MAPPER_ZR);
+    nav_tap(&mut m, MAPPER_ZL);
+    assert!(m.has_pending_rename() && !m.has_edits());
+    m.reset_inputs();
+    m.set_training_category(0);
+    run_menu_action(&mut m, p, "Edit sequence");
+    run_menu_action(&mut m, p, "Rename sequence");
+    assert_eq!(m.rename_presentation(), Some((expected.as_str(), cursor, "Alphabet")));
+    run_menu_action(&mut m, p, "Back");
+    assert!(!m.has_pending_rename());
+    run_menu_action(&mut m, p, "Rename sequence");
+    assert_eq!(m.rename_presentation().unwrap().0, original);
+}
+
+#[test]
+fn revert_is_cancel_first_and_undo_redo_track_the_saved_recipe() {
+    let p = menu_presets();
+    let mut m = MenuSelection::new(p);
+    m.show();
+    m.set_training_category(0);
+    run_menu_action(&mut m, p, "Edit sequence");
+    let snapshot = |menu: &MenuSelection| menu.recipe_snapshot(p, PresetSlot::Neutral, menu.choices[0]);
+    let saved = snapshot(&m);
+    nav_tap(&mut m, DPAD_RIGHT);
+    let edited = snapshot(&m);
+    assert_ne!(saved, edited);
+    assert!(m.has_edits());
+    for confirm in [false, true] {
+        run_menu_action(&mut m, p, "History");
+        let i = m.command_labels().iter().position(|item| item == "Revert steps").unwrap();
+        for _ in 0..i { nav_tap(&mut m, DPAD_RIGHT); }
+        nav_tap(&mut m, MENU_STICK_CLICK);
+        assert_eq!(m.dropdown_title(), Some("Confirm reset"));
+        assert_eq!(m.command_labels()[0], "Cancel");
+        assert_eq!(m.menu_action_cursor, Some(0));
+        assert_eq!(snapshot(&m), edited);
+        if confirm { nav_tap(&mut m, DPAD_RIGHT); }
+        nav_tap(&mut m, MENU_STICK_CLICK);
+        assert_eq!(m.has_edits(), !confirm);
+    }
+    assert_eq!(snapshot(&m), saved);
+    run_menu_action(&mut m, p, "Undo last edit");
+    assert!(m.has_edits());
+    assert_eq!(snapshot(&m), edited);
+    run_menu_action(&mut m, p, "Redo");
+    assert!(!m.has_edits());
+    assert_eq!(snapshot(&m), saved);
 }

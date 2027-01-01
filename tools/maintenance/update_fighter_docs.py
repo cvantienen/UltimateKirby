@@ -107,7 +107,7 @@ def recipe_rows(identity, document):
         for choice, values in choices.items():
             if not isinstance(values, dict):
                 raise ValueError(f"Unsupported fighter table: {identity[1]}.{slot}.{choice}")
-            if values.get("builtin") in ("counter_hold", "counter_toggle"):
+            if values.get("builtin") == "counter_toggle":
                 continue
             yield (*identity, slot, choice, values.get("name", choice),
                    str(values.get("default", False)).lower(), values.get("start_delay", ""),

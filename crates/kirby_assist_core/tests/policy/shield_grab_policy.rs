@@ -57,7 +57,7 @@ fn sample(
             "input:r:0:0:4"
         },
     );
-    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., crate::support::UP_B_WITH_DRIFT);
     let out = tool.sample_automatic_configured(
         true,
         c,
@@ -98,7 +98,7 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
                     true,
                     custom,
                 );
-                let expected = if custom { 0 } else { MAPPER_R | MAPPER_ZR };
+                let expected = if custom { MAPPER_ZR } else { MAPPER_R | MAPPER_ZR };
                 assert_eq!(
                     out.requested, expected,
                     "own {status:#x}, enemy {enemy:#x}, custom {custom}"
@@ -107,7 +107,7 @@ fn shielded_front_grabs_do_not_require_enemy_shield_and_use_their_own_recipe() {
                     assert!(tool.configured_committed());
                     for frame in 1..=3 {
                         let next = sample(&mut tool, own(status, frame as f32), target(enemy, 10., 4.), true, true);
-                        assert_eq!(next.requested, if frame < 3 { 0 } else { MAPPER_R | MAPPER_ZR });
+                        assert_eq!(next.requested, if frame < 3 { MAPPER_ZR } else { MAPPER_R | MAPPER_ZR });
                     }
                 }
                 assert!(!tool.shield_up_b_pending());
@@ -384,8 +384,8 @@ fn illegal_native_states_and_captured_or_invulnerable_targets_never_take_control
             }
         }
         assert_eq!(
-            sample(&mut OutOfShield::new(), c, target(0, 5., 0.), true, false).owned,
-            0
+            sample(&mut OutOfShield::new(), c, target(0, 5., 0.), true, false).requested,
+            if c.stopped { MAPPER_ZR } else { 0 }
         );
     }
 }
@@ -433,7 +433,7 @@ fn delivered_nonshield_target_grab_cannot_turn_into_up_b_or_a_second_punish() {
 fn committed_shield_backup_receipt_cannot_switch_to_a_front_grab() {
     let mut tool = OutOfShield::new();
     let shield = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., crate::support::UP_B_WITH_DRIFT);
     let config = AutomaticConfig {
         shield_grab: Some(&shield),
         backup: Some(&backup),
@@ -521,6 +521,27 @@ fn shield_grab_policy_tracks_facing_and_enemy_shield_release_without_switching_t
 }
 
 #[test]
+fn conditional_backup_targets_the_nearest_opponent_that_passes_its_own_checks() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::shared::native_input::MAPPER_A;
+    let backup = recipe("auto_shield_backup", 20., 12., "face:opponent,check:enemy_within:12:0,up_smash:1");
+    let config = AutomaticConfig { backup: Some(&backup), ..Default::default() };
+    let mut tool = OutOfShield::new();
+    let shield = Context {
+        can_grab: false, can_up_special: false, can_jump: false, can_up_smash: true,
+        ..own(status::GUARD, 0.)
+    };
+    let mut targets = target(status::WAIT, -3., 0.);
+    targets[1] = Some(Target { id: 3, ..target(status::WAIT, 8., 0.)[0].unwrap() });
+    let output = tool.sample_automatic_configured(
+        true, shield, lc(shield), targets, None, true, 10., Some(6.), support::fixture_settings(), config,
+    );
+    assert_eq!(output.requested, MAPPER_ZR | MAPPER_A);
+    assert_eq!(tool.target(), Some(3));
+    assert!(!tool.shield_up_b_pending());
+}
+
+#[test]
 fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_special() {
     let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
     let backup = recipe("auto_shield_backup", 20., 12., "wait:3,up_special:4");
@@ -542,7 +563,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
                 backup: Some(&backup),
             },
         );
-        assert_eq!(out.requested, 0);
+        assert_eq!(out.requested, MAPPER_ZR);
         assert_ne!(out.owned, 0);
         assert!(tool.configured_committed());
         assert!(!tool.grab_delivery_pending());
@@ -553,7 +574,7 @@ fn an_edited_shield_backup_uses_its_own_recipe_without_preliminary_grab_or_speci
                 crate::support::fixture_settings(),
                 AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
             );
-            assert_eq!(next.requested, if frame < 3 { 0 } else { MAPPER_B | MAPPER_ZR });
+            assert_eq!(next.requested, if frame < 3 { MAPPER_ZR } else { MAPPER_B | MAPPER_ZR });
             assert!(!tool.grab_delivery_pending());
         }
     }
@@ -565,10 +586,10 @@ fn delayed_grab_that_loses_reach_hands_off_without_an_empty_poll() {
     let mut tool = OutOfShield::new();
     let mut poll = |frame, x| sample(&mut tool, own(status::GUARD, frame),
         target(status::WAIT, x, 0.), true, true);
-    assert_eq!(poll(0., 4.).requested, 0);
+    assert_eq!(poll(0., 4.).requested, MAPPER_ZR);
     assert_eq!(poll(1., 14.).requested, MAPPER_B | MAPPER_ZR);
-    assert_eq!(poll(2., 4.).requested, 0);
-    assert!(tool.automatic_grab_pending());
+    assert_eq!(poll(2., 4.).requested, MAPPER_B | MAPPER_ZR);
+    assert!(!tool.automatic_grab_pending());
 }
 
 #[test]
@@ -583,14 +604,14 @@ fn configured_backup_yields_to_a_front_grab_before_its_first_press() {
             None, true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
             AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) })
     };
-    assert_eq!(poll(0., -4.).requested, 0);
+    assert_eq!(poll(0., -4.).requested, MAPPER_ZR);
     assert_eq!(poll(1., 4.).requested, MAPPER_R | MAPPER_ZR);
 }
 
 #[test]
 fn replay_shield_grab_takes_priority_over_a_ready_backup() {
     use kirby_assist_core::fighters::native_states::GUARD;
-    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4,drift:opponent:1:69");
+    let backup = recipe("auto_shield_backup", 20., 12., crate::support::UP_B_WITH_DRIFT);
     for (distance, expected) in [(6., MAPPER_R), (15., MAPPER_B)] {
         let mut tool = OutOfShield::new();
         let c = own(GUARD, 0.);
@@ -659,69 +680,135 @@ fn air_grab_checks_projected_height_against_the_authored_window_for_every_profil
 
 #[test]
 fn neutral_air_backup_needs_jump_permission_and_an_opening_through_contact() {
+    use kirby_assist_core::fighters::{fighter_data, fighter_profiles::FighterProfiles, native_states::status};
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_X};
     let backup = recipe("auto_shield_backup", 12., 12., "opponent_input:a+x:0:0:1");
-    for (jump, opening, expected) in [(false, 30., false), (true, 5., false), (true, 12., true)] {
-        let mut c = own(kirby_assist_core::fighters::native_states::GUARD, 0.);
-        c.kind = kirby_assist_core::fighters::fighter_kinds::LUIGI;
-        c.can_jump = jump;
-        c.can_grab = false;
-        c.can_up_special = false;
-        let mut ts = target(0x36, 6., 0.);
-        ts[0].as_mut().unwrap().actionable_in = Some(opening);
+    let mut checked = 0;
+    for profile in FighterProfiles::default().all_profiles() {
+        let Some(data) = fighter_data::named_move(profile.fighter_kind, "Neutral Air") else { continue };
+        if data.active.is_empty() { continue; }
+        checked += 1;
+        for (jump, opening, expected) in [(false, 60., false), (true, 1., false), (true, 60., true)] {
+            let c = Context {
+                kind: profile.fighter_kind, can_jump: jump, can_grab: false, can_up_smash: false, can_up_special: false,
+                ..own(status::GUARD, 0.)
+            };
+            let mut ts = target(status::ATTACK, 6., 0.);
+            ts[0].as_mut().unwrap().actionable_in = Some(opening);
+            let out = OutOfShield::new().sample_automatic_configured(
+                true, c, lc(c), ts, None, true, 10., None, profile.apply(Default::default()),
+                AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+            );
+            assert_eq!(out.requested & (MAPPER_A | MAPPER_X), if expected { MAPPER_A | MAPPER_X } else { 0 },
+                "{} jump {jump} opening {opening}", profile.name);
+        }
+    }
+    assert!(checked > 1);
+}
+
+#[test]
+fn immediate_and_deferred_shield_hits_choose_grab_or_backup_by_range() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
+    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
+    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
+    for deferred in [false, true] {
+        for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B), (15., MAPPER_B), (30., 0)] {
+            let mut runtime = Runtime::new();
+            let c = own(status::GUARD, if deferred { 1. } else { 0. });
+            let hit = if deferred {
+                let stun = kirby_assist_core::assistance::out_of_shield::Context {
+                    status: status::GUARD_DAMAGE, shield_ready: false, stopped: true, ..c
+                };
+                assert!(!runtime.admit_hit(false, status::GUARD_DAMAGE, stun));
+                runtime.admit_hit(true, status::GUARD, c)
+            } else {
+                assert!(!runtime.admit_hit(true, status::GUARD, c));
+                runtime.admit_hit(true, status::GUARD_DAMAGE, c)
+            };
+            assert!(hit, "deferred={deferred} x={x}");
+            let mut targets = target(status::WAIT, x, 0.);
+            targets[0].as_mut().unwrap().actionable_in = Some(0.);
+            runtime.evaluate(|policy| policy.sample_automatic_configured(
+                hit, c, GameplayContext { shield_hit: hit, ..lc(c) }, targets, None,
+                true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
+                AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
+            ));
+            assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), expected,
+                "deferred={deferred} x={x}");
+        }
+    }
+}
+
+#[test]
+fn guard_bridges_a_short_transition_lock_and_releases_on_timeout_or_cancel() {
+    use kirby_assist_core::fighters::native_states::status;
+    use kirby_assist_core::assistance::out_of_shield::Runtime;
+    use kirby_assist_core::shared::native_input::MAPPER_ZR;
+    let grab = recipe("auto_shield_grab", 15., 5., "input:r:0:0:4");
+    for open in [true, false] {
+        let mut runtime = Runtime::new();
+        for tick in 0..=3 {
+            let ready = open && tick == 3;
+            let status = if tick == 0 { status::GUARD_DAMAGE } else { status::GUARD };
+            let c = Context { shield_ready: ready, can_grab: ready, can_up_special: false,
+                ..own(status, tick as f32) };
+            let mut ctx = GameplayContext { shield_stun_frames: Some(i32::from(tick == 0)), ..lc(c) };
+            let allowed = runtime.admit_response(true, status, c, &mut ctx);
+            runtime.evaluate(|policy| policy.sample_automatic_configured(
+                allowed, c, ctx, target(status::WAIT, 6., 0.), None, true, 10., Some(12.),
+                AssistSettings { fighter_kind: c.kind, ..Default::default() },
+                AutomaticConfig { shield_grab: Some(&grab), backup: None },
+            ));
+            let expected = if tick < 3 { MAPPER_ZR } else if open { MAPPER_ZR | MAPPER_R } else { 0 };
+            assert_eq!(runtime.output().requested, expected, "open={open} tick={tick}");
+        }
+    }
+}
+
+#[test]
+fn grab_uses_the_smaller_of_the_configured_and_scaled_ranges_at_contact() {
+    use kirby_assist_core::fighters::native_states::status;
+    let grab = recipe("auto_shield_grab", 14.5, 5., "input:r:0:0:4");
+    let c = own(status::GUARD, 0.);
+    for (x, vx, limit, expected) in [
+        (19.4, -0.405, 14.5, false), (18.4, -1., 14.5, true),
+        (10., 0., 9., false), (9., 0., 9., true), (15., 0., 20., false),
+        (14.1, -4.07, 14.5, false),
+    ] {
+        let mut targets = target(status::WAIT, x, 0.);
+        targets[0].as_mut().unwrap().velocity[0] = vx;
+        let ctx = GameplayContext { input_delay: 6., shield_hit: true, ..lc(c) };
         let out = OutOfShield::new().sample_automatic_configured(
-            true, c, lc(c), ts, None, true, 10., None,
+            true, c, ctx, targets, None, true, limit, Some(6.),
             AssistSettings { fighter_kind: c.kind, ..Default::default() },
-            AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+            AutomaticConfig { shield_grab: Some(&grab), backup: None },
         );
-        assert_eq!(out.requested & (MAPPER_A | MAPPER_X), if expected { MAPPER_A | MAPPER_X } else { 0 });
+        assert_eq!(out.requested & MAPPER_R != 0, expected, "x={x}, vx={vx}, limit={limit}");
     }
 }
 
 #[test]
-fn blocked_shieldstun_observation_still_delivers_grab_or_up_b_on_release() {
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::assistance::out_of_shield::Runtime;
-    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
-    for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B)] {
-        let mut runtime = Runtime::new();
-        let c = own(status::GUARD, 1.);
-        let stun = kirby_assist_core::assistance::out_of_shield::Context {
-            status: status::GUARD_DAMAGE, shield_ready: false, stopped: true, ..c
-        };
-        assert!(!runtime.admit_hit(false, status::GUARD_DAMAGE, stun));
-        let hit = runtime.admit_hit(true, status::GUARD, c);
-        let mut targets = target(status::WAIT, x, 0.);
-        targets[0].as_mut().unwrap().actionable_in = Some(0.);
-        runtime.evaluate(|policy| policy.sample_automatic_configured(
-            hit, c, GameplayContext { shield_hit: hit, ..lc(c) }, targets, None,
-            true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
-            AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
-        ));
-        assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), expected);
-    }
-}
-
-#[test]
-fn confirmed_hit_chooses_front_grab_or_configured_backup_once() {
-    use kirby_assist_core::fighters::native_states::status;
-    use kirby_assist_core::assistance::out_of_shield::Runtime;
-    let grab = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let backup = recipe("auto_shield_backup", 20., 12., "up_special:4");
-    for (x, expected) in [(5., MAPPER_R), (-5., MAPPER_B), (15., MAPPER_B), (30., 0)] {
-        let mut runtime = Runtime::new();
-        let c = own(status::GUARD, 0.);
-        let mut targets = target(status::WAIT, x, 0.);
-        targets[0].as_mut().unwrap().actionable_in = Some(0.);
-        assert!(!runtime.admit_hit(true, status::GUARD, c));
-        let hit = runtime.admit_hit(true, status::GUARD_DAMAGE, c);
-        assert!(hit);
-        runtime.evaluate(|policy| policy.sample_automatic_configured(
-            hit, c, GameplayContext { shield_hit: hit, ..lc(c) }, targets, None,
-            true, 10., Some(12.), AssistSettings { fighter_kind: c.kind, ..Default::default() },
-            AutomaticConfig { shield_grab: Some(&grab), backup: Some(&backup) },
-        ));
-        assert_eq!(runtime.output().requested & (MAPPER_R | MAPPER_B), expected, "x={x}");
+fn proximity_and_post_block_grabs_use_distinct_contact_times_across_the_roster() {
+    use kirby_assist_core::fighters::{fighter_profiles::FighterProfiles, native_states::status};
+    let grab = recipe("auto_shield_grab", 14.5, 5., "input:r:0:0:4");
+    for profile in FighterProfiles::default().all_profiles() {
+        let c = Context { kind: profile.fighter_kind, ..own(status::GUARD, 0.) };
+        let timings = profile.grab;
+        for after_block in [false, true] {
+            let mut targets = target(status::WAIT, 19.4, 0.);
+            targets[0].as_mut().unwrap().velocity[0] = -0.405;
+            let ctx = GameplayContext { input_delay: 6., shield_hit: after_block,
+                shield_proximity: !after_block, ..lc(c) };
+            let startup = timings.grab_startup(after_block);
+            let out = OutOfShield::new().sample_automatic_configured(
+                true, c, ctx, targets, None, true, 14.5, startup,
+                AssistSettings { fighter_kind: c.kind, fighter: timings, ..Default::default() },
+                AutomaticConfig { shield_grab: Some(&grab), backup: None },
+            );
+            let frames = if after_block { timings.grab.shield_startup } else { timings.grab.standing_startup };
+            let expected = frames > 0 && 19.4 - 0.405 * (f32::from(frames) + 6.) <= 14.5;
+            assert_eq!(out.requested & MAPPER_R != 0, expected, "{} block={after_block}", profile.name);
+        }
     }
 }

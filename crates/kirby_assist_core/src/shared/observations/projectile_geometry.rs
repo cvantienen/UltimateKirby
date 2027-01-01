@@ -1,14 +1,5 @@
-//! Translating capsules against measured hurtbox bounds or a scaled fallback.
+//! Swept capsules against measured body bounds and shield geometry.
 use super::gameplay::AirPhysics;
-
-/// Scale root-relative body dimensions, leaving world-space limits unchanged.
-pub(crate) fn scaled_body_dimensions(dimensions: [f32; 3], scale: f32) -> Option<[f32; 3]> {
-    if !(0.01..=10.).contains(&scale) {
-        return None;
-    }
-    let scaled = dimensions.map(|value| value * scale);
-    scaled.into_iter().all(|value| value.is_finite() && value > 0.).then_some(scaled)
-}
 
 pub use game_reader_api::geometry::{Body, BodyBounds, GuardBubble, Hitbox, NativeAttackWorldFacts};
 
@@ -19,22 +10,30 @@ pub fn body_contact(
     hit: Hitbox,
     origin: [f32; 3],
     velocity: [f32; 2],
-    [half_width, height, half_depth]: [f32; 3],
+    dimensions: [f32; 3],
     horizon: f32,
     air: [Option<AirPhysics>; 2],
 ) -> Option<f32> {
+    moving_body_contact(hit, BodyBounds { origin, dimensions }, velocity, horizon, air, None)
+}
+
+pub fn moving_body_contact(
+    hit: Hitbox, body: BodyBounds, velocity: [f32; 2], horizon: f32,
+    air: [Option<AirPhysics>; 2], brake: Option<f32>,
+) -> Option<f32> {
+    let [half_width, height, half_depth] = body.dimensions;
     if ![half_width, height, half_depth].iter().all(|v| v.is_finite() && *v > 0.)
         || !(0.0..=100.).contains(&hit.radius) || hit.radius == 0.
         || !(0.0..=120.).contains(&horizon)
     {
         return None;
     }
-    let [x, y, z] = origin;
-    swept_capsule_with_air(
+    let [x, y, z] = body.origin;
+    swept_capsule_with_motion(
         hit,
         [x - half_width, y, z - half_depth],
         [x + half_width, y + height, z + half_depth],
-        velocity, horizon, air,
+        velocity, horizon, air, brake,
     )
 }
 
@@ -52,32 +51,36 @@ impl GuardContact for GuardBubble {
             return None;
         }
         hit.radius += self.radius;
-        swept_capsule_with_air(hit, self.center, self.center, velocity, horizon, air)
+        swept_capsule_with_motion(hit, self.center, self.center, velocity, horizon, air, None)
     }
 }
 
-fn swept_capsule_with_air(
+fn swept_capsule_with_motion(
     mut hit: Hitbox,
     mut body_lo: [f32; 3],
     mut body_hi: [f32; 3],
     velocity: [f32; 2],
     horizon: f32,
     air: [Option<AirPhysics>; 2],
+    brake: Option<f32>,
 ) -> Option<f32> {
+    if brake.is_some_and(|b| !(0.001..=3.).contains(&b) || air[0].is_some()) {
+        return None;
+    }
     for air in air.into_iter().flatten() {
         AirPhysics::new(air.gravity, air.terminal_speed)?;
     }
     let [defender, source] = air;
-    if (defender.is_none() && source.is_none()) || horizon == 0.
-        || defender == source && velocity[1] == hit.velocity[1]
+    if horizon == 0. || brake.is_none() && (defender.is_none() && source.is_none()
+        || defender == source && velocity[1] == hit.velocity[1])
     {
         return swept_capsule_aabb(hit, body_lo, body_hi, velocity, horizon);
     }
-    // Horizontal speed and depth remain fixed. Reject distant capsules before
-    // subdividing the vertical path.
+    // Braking travel lies between continued motion and an immediate stop.
     let dx = (hit.velocity[0] - velocity[0]) * horizon;
-    if hit.start[0].min(hit.end[0]) + dx.min(0.) - hit.radius > body_hi[0]
-        || hit.start[0].max(hit.end[0]) + dx.max(0.) + hit.radius < body_lo[0]
+    let stopped = if brake.is_some() { hit.velocity[0] * horizon } else { dx };
+    if hit.start[0].min(hit.end[0]) + dx.min(stopped).min(0.) - hit.radius > body_hi[0]
+        || hit.start[0].max(hit.end[0]) + dx.max(stopped).max(0.) + hit.radius < body_lo[0]
         || hit.start[2].min(hit.end[2]) - hit.radius > body_hi[2]
         || hit.start[2].max(hit.end[2]) + hit.radius < body_lo[2]
     {
@@ -92,14 +95,18 @@ fn swept_capsule_with_air(
             let offset = |time| kinetics.map_or(speed * time, |air| air.vertical_offset(speed, time));
             offset(end) - offset(elapsed)
         };
+        let defender_x = brake.map_or(velocity[0] * dt, |brake| {
+            let offset = |t| super::trajectory::braking_distance(velocity[0], brake, t);
+            offset(end) - offset(elapsed)
+        });
         let defender_y = vertical_delta(defender, velocity[1]);
         let source_y = vertical_delta(source, source_velocity[1]);
         hit.velocity[1] = source_y / dt;
-        if let Some(contact) = swept_capsule_aabb(hit, body_lo, body_hi, [velocity[0], defender_y / dt], dt) {
+        if let Some(contact) = swept_capsule_aabb(hit, body_lo, body_hi, [defender_x / dt, defender_y / dt], dt) {
             return Some(elapsed + contact);
         }
         for (axis, (defender_delta, source_delta)) in
-            [(velocity[0] * dt, source_velocity[0] * dt), (defender_y, source_y)].into_iter().enumerate()
+            [(defender_x, source_velocity[0] * dt), (defender_y, source_y)].into_iter().enumerate()
         {
             body_lo[axis] += defender_delta;
             body_hi[axis] += defender_delta;

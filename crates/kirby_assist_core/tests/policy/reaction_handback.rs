@@ -1,3 +1,4 @@
+use crate::support::safe_ground_context;
 use crate::support::FIXTURE_NAME;
 use crate::support;
 
@@ -7,25 +8,20 @@ use kirby_assist_core::manual_controls::{
     AssistGuardHandoff, ManualOverlay, TurboOutput, LEFT_STICK_DIRECTIONS,
 };
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::sequence_config::{Catalog, persist};
+use kirby_assist_core::sequence_config::{toml_format::persist, Catalog};
 use kirby_assist_core::config::settings::AssistSettings;
 fn config(
     actions: &str,
     ground: bool,
     reaction: bool,
 ) -> kirby_assist_core::sequence_config::Sequence {
-    Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.{}.test]\nstart_delay=0\nground_only={ground}\n{}actions={actions}\n",
-        if reaction { "auto_react" } else { "roll" },
-        if reaction {
-            "reaction=auto_roll:24:10\n"
-        } else {
-            ""
-        }
-    ))
-    .unwrap()
-    .entries()[0]
-        .sequence
+    let mut sequence = if reaction {
+        support::reaction_sequence("auto_roll:24:10", actions)
+    } else {
+        support::roll_getup(actions)
+    };
+    sequence.ground_only = ground;
+    sequence
 }
 fn enemy(frame: f32) -> Opponent {
     Opponent {
@@ -41,18 +37,7 @@ fn enemy(frame: f32) -> Opponent {
         ..Default::default()
     }
 }
-fn ctx(frame: f32) -> GameplayContext {
-    GameplayContext {
-        held: true,
-        gameplay: true,
-        motion_kind: 1,
-        motion_frame: frame,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
-    }
-}
+
 #[test]
 fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
     let s = config("up_special:3", true, true);
@@ -60,7 +45,7 @@ fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
     assert_eq!(
         t.sample(
             AssistSettings::default(),
-            ctx(0.),
+            safe_ground_context(0.),
             Some(enemy(0.)),
             None,
             0.
@@ -71,7 +56,7 @@ fn fresh_manual_intent_cannot_cancel_or_mix_into_ordinary_reaction_tape() {
     );
     let c = GameplayContext {
         manual_input_epoch: 1,
-        ..ctx(0.)
+        ..safe_ground_context(0.)
     };
     assert_eq!(
         t.sample(AssistSettings::default(), c, Some(enemy(0.)), None, 0.)
@@ -86,7 +71,7 @@ fn ground_only_prevents_aerial_up_b_after_leaving_floor() {
     assert_eq!(
         t.sample(
             AssistSettings::default(),
-            ctx(0.),
+            safe_ground_context(0.),
             Some(enemy(0.)),
             None,
             0.
@@ -97,7 +82,7 @@ fn ground_only_prevents_aerial_up_b_after_leaving_floor() {
     let c = GameplayContext {
         situation: kirby_assist_core::fighters::native_states::situation::AIR,
         position: [7., 0.],
-        ..ctx(1.)
+        ..safe_ground_context(1.)
     };
     assert_eq!(
         t.sample(AssistSettings::default(), c, Some(enemy(1.)), None, 0.)
@@ -111,14 +96,14 @@ fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in
     let mut t = InputTimeline::new(config("short_hop:1,up_special:3", false, true), enemy(0.));
     t.sample(
         AssistSettings::default(),
-        ctx(0.),
+        safe_ground_context(0.),
         Some(enemy(0.)),
         None,
         0.,
     );
     let c = GameplayContext {
         situation: kirby_assist_core::fighters::native_states::situation::AIR,
-        ..ctx(1.)
+        ..safe_ground_context(1.)
     };
     assert_eq!(
         t.sample(AssistSettings::default(), c, Some(enemy(1.)), None, 0.)
@@ -130,7 +115,7 @@ fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in
     let mut literal = InputTimeline::new(config("up_special:3", false, false), enemy(0.));
     literal.sample(
         AssistSettings::default(),
-        ctx(0.),
+        safe_ground_context(0.),
         Some(enemy(0.)),
         None,
         0.,
@@ -141,7 +126,7 @@ fn existing_grounded_start_filters_do_not_cancel_aerial_sequences_without_opt_in
                 AssistSettings::default(),
                 GameplayContext {
                     manual_input_epoch: 1,
-                    ..ctx(1.)
+                    ..safe_ground_context(1.)
                 },
                 Some(enemy(1.)),
                 None,
@@ -191,20 +176,20 @@ fn suppressed_held_shield_requires_a_real_release_and_does_not_gain_a_fresh_edge
 }
 #[test]
 fn ground_only_saves_roundtrip_without_duplicate_flags() {
-    let source=&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nactions=up_special:3\nreaction=auto_roll:24:10\n");
-    let entry = Catalog::parse(source).unwrap().entries()[0].clone();
+    let source=&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nactions='up_special:3'\nreaction='auto_roll:24:10'\n");
+    let entry = Catalog::parse_toml(source).unwrap().entries()[0].clone();
     let mut s = entry.sequence;
     s.ground_only = true;
     let text = persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, s, false).unwrap();
     assert!(
-        Catalog::parse(&text).unwrap().entries()[0]
+        Catalog::parse_toml(&text).unwrap().entries()[0]
             .sequence
             .ground_only
     );
     s.ground_only = false;
     let text = persist::update(&text, entry.fighter_kind, entry.slot, &entry.choice, s, false).unwrap();
     assert!(!text.contains("ground_only"));
-    assert!(Catalog::parse(&source.replace(
+    assert!(Catalog::parse_toml(&source.replace(
         "start_delay=0",
         "ground_only=true\nground_only=false\nstart_delay=0"
     ))
@@ -248,7 +233,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
     for frame in 0..7 {
         let c = GameplayContext {
             manual_input_epoch: frame as u64,
-            ..ctx(frame as f32)
+            ..safe_ground_context(frame as f32)
         };
         let out = tape.sample(
             AssistSettings::default(),
@@ -288,7 +273,7 @@ fn exclusive_tape_masks_all_physical_gameplay_buttons_through_wait_and_drift() {
     assert!(!tape.finished());
     tape.sample(
         AssistSettings::default(),
-        ctx(7.),
+        safe_ground_context(7.),
         Some(enemy(7.)),
         None,
         0.,
@@ -318,7 +303,7 @@ fn absent_rules_preserve_prepared_reaction_storage_without_outputs() {
     let before = runtime.policy().unwrap() as *const _;
     for _ in 0..3 {
         runtime.evaluate(|engine| sample_optional_simple(engine, true, None,
-            AssistSettings::default(), ctx(0.), [None; 8], None, [true; 3]));
+            AssistSettings::default(), safe_ground_context(0.), [None; 8], None, [true; 3]));
         assert_eq!(runtime.output().owned, 0);
         assert_eq!(runtime.policy().unwrap() as *const _, before);
     }
@@ -353,8 +338,10 @@ fn observed_target() -> Opponent {
     }
 }
 fn timeline() -> InputTimeline {
-    let c = Catalog::parse(&format!("[{FIXTURE_NAME}.roll.chase]\nstart_delay=0\nactions=drift:opponent:1:10,up_special:4,drift:opponent:1:65\n")).unwrap();
-    InputTimeline::new(c.entries()[0].sequence, observed_target())
+    InputTimeline::new(
+        support::roll_getup("drift:opponent:1:10,up_special:4,drift:opponent:1:65"),
+        observed_target(),
+    )
 }
 #[test]
 fn reaction_chase_preserves_a_held_direction_without_a_phantom_flick() {

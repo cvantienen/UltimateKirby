@@ -10,16 +10,18 @@ Use a compatible Atmosphere/Skyline setup with NRO Hook, both Standard NROs, and
 
 ## First check
 
-Press **Minus** on the configured local controller. Hold **L** to navigate, then press **R3** to open Actions. Open **Open Sequence Editor** for an existing recipe or **Go to reaction rules** for reactions. [Controls](CONTROLS.md)
+Press **Minus** on the configured local controller. Hold **L** to navigate, then use **R3** to select a control on the page. Choose **Edit sequence** for an existing recipe or **Reaction rules** for reactions. [Controls](CONTROLS.md)
+
+Game Reader checks the 13.0.5 layout before installing its hooks. It can [record on its own](TELEMETRY.md). With the ImGui host installed, Assist can still open the menu and Live Editor without a compatible Reader. Gameplay assistance stays off and **Connections** shows **Assist sampling** as unavailable.
 
 Controller identity, game readiness, and supported native layout gate assistance. Invalid startup configuration can prevent hooks from installing. A missing fighter file leaves that profile's saved lists empty.
 
 | Symptom | Check |
 | --- | --- |
 | Menu missing | Check the ImGui host, runtime switch and first local controller |
-| Assists inactive | Check the reader on **TCP**, the runtime switch and the active fighter |
+| Assists inactive | Check the reader on **Connections**, the runtime switch and the active fighter |
 | The wrong move comes out | Smash controller mapping, plugin layout, fighter state, and the recipe's emitted buttons |
-| Changes vanish after restart | Check the fighter save result. For appearance and assistance mode, use **Appearance → L + L3** and wait for **Saved config.toml**. TCP resets to off. |
+| Changes vanish after restart | Check the fighter save result. For appearance and assistance mode, use **Menu settings → L + L3** and wait for **Saved config.toml**. TCP starts off unless enabled in the reader’s [telemetry.conf](TELEMETRY.md). |
 | A reaction does not run | Enable its assist family, save its rule, then check eligibility and current ownership |
 | A previous version still runs | Check for duplicate or renamed NROs and compare the installed artifact with the intended release |
 

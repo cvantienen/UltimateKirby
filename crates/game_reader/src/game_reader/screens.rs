@@ -181,7 +181,7 @@ impl Screens {
             data[8] |= 1;
         }
         let selected = crate::live::PLAYER.load(Acquire);
-        let pads = std::array::from_fn(|i| unsafe { super::hid::selected_hid_buttons(i as u32) });
+        let pads = std::array::from_fn(|i| super::hid::selected_hid_buttons(i as u32));
         add_inputs(&mut data, selected, pads);
         data[19] = match (mode, phase) {
             (None, _) => 1,

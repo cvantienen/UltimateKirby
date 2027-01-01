@@ -1,17 +1,9 @@
 use kirby_assist_core::settings_menu::{MENU_STICK_CLICK, MENU_TOGGLE_CHORD, MenuRow, MenuSelection};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::assistance::ledge_trap::DPAD_DOWN;
-use kirby_assist_core::live_input::LiveConfig;
 use kirby_assist_core::manual_controls::DPAD_UP;
 use kirby_assist_core::shared::native_input::{MAPPER_L, MAPPER_MINUS, MAPPER_PLUS, MAPPER_Y, MAPPER_ZL, MAPPER_ZR};
 use kirby_assist_core::runtime::training_test;
-
-#[test]
-fn retired_training_compatibility_settings_are_rejected() {
-    for key in ["r3_turbo", "dpad_slide", "kirby_auto_duck"] {
-        assert_eq!(LiveConfig::parse(&format!("auto_mash = true\n{key} = true")).unwrap_err(), format!("invalid config line 2: {key} = true"));
-    }
-}
 
 #[test]
 fn minus_is_a_policy_menu_event_and_preserves_real_l_x_y_inputs() {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::settings_menu::MenuSelection;
 #[test]
@@ -45,7 +46,7 @@ fn facing_block_editor_preserves_marker_names_and_roundtrip() {
 #[test]
 fn shield_hold_selector_round_trips_without_losing_neighbor_actions() {
     let source = crate::sequence_config::Catalog::parse(
-        "[bowser.drop.test]\nstart_delay=0\nactions=shield:20,jab:4",
+        &format!("[{FIXTURE_NAME}.drop.test]\nstart_delay=0\nactions=shield:20,jab:4"),
     )
     .unwrap()
     .entries()[0]
@@ -79,7 +80,7 @@ fn shield_hold_selector_round_trips_without_losing_neighbor_actions() {
 #[test]
 fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
     let source = crate::sequence_config::Catalog::parse(
-        "[bowser.dpad_right.test]\nstart_delay=0\nactions=opponent_input:b:-1:0:1\n",
+        &format!("[{FIXTURE_NAME}.dpad_right.test]\nstart_delay=0\nactions=opponent_input:b:-1:0:1\n"),
     )
     .unwrap()
     .entries()[0]
@@ -104,7 +105,7 @@ fn imported_opponent_input_keeps_target_axes_and_duration_editable() {
 
 #[test]
 fn assist_ground_only_switch_preserves_other_recipe_fields() {
-    let source=crate::sequence_config::Catalog::parse("[bowser.roll.test]\nstart_delay=0\nground_only=true\nactions=up_special:3\n").unwrap().entries()[0].sequence;
+    let source=crate::sequence_config::Catalog::parse(&format!("[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nground_only=true\nactions=up_special:3\n")).unwrap().entries()[0].sequence;
     let key = (0, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, source);
@@ -233,8 +234,8 @@ fn rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot() {
             }
         }
         let snapshot = e.compiled(key).unwrap();
-        let text = crate::sequence_config::persist::update(
-            "[kirby.x.test]\nstart_delay=0\nactions=b:4\n",
+        let text = crate::sequence_config::toml_format::persist::update(
+            "[kirby.x.test]\nstart_delay=0\nactions='b:4'\n",
             6,
             PresetSlot::X,
             "test",
@@ -243,7 +244,7 @@ fn rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot() {
         )
         .unwrap();
         assert_eq!(
-            crate::sequence_config::Catalog::parse(&text)
+            crate::sequence_config::Catalog::parse_toml(&text)
                 .unwrap()
                 .entries()[0]
                 .sequence,
@@ -255,8 +256,8 @@ fn rapid_axis_edits_across_drafts_compile_and_serialize_the_exact_snapshot() {
 
 #[test]
 fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
-    let c = crate::sequence_config::Catalog::parse(
-        "[bowser.attack.test]\nstart_delay=0\nactions=run_to_ledge:12:1:1:6:180\n",
+    let c = crate::sequence_config::Catalog::parse_toml(
+        &format!("[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions='run_to_ledge:12:1:1:6:180'\n"),
     )
     .unwrap();
     let source = c.entries()[0].sequence;
@@ -288,9 +289,9 @@ fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
             frames: 181
         }
     );
-    let saved = crate::sequence_config::persist::update(
+    let saved = crate::sequence_config::toml_format::persist::update(
         "",
-        15,
+        FIXTURE_KIND,
         crate::fighters::fighter_profiles::presets::PresetSlot::Attack,
         "test",
         edited,
@@ -298,7 +299,7 @@ fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
     )
     .unwrap();
     assert_eq!(
-        crate::sequence_config::Catalog::parse(&saved)
+        crate::sequence_config::Catalog::parse_toml(&saved)
             .unwrap()
             .entries()[0]
             .sequence,
@@ -317,7 +318,7 @@ fn positioning_fields_edit_and_save_without_converting_to_an_imported_action() {
 }
 #[test]
 fn opponent_branch_controls_are_zero_time_and_keep_single_branch_timing_label() {
-    let cat=crate::sequence_config::Catalog::parse("[bowser.attack.test]\nstart_delay=0\nactions=if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n").unwrap();
+    let cat=crate::sequence_config::Catalog::parse(&format!("[{FIXTURE_NAME}.attack.test]\nstart_delay=0\nactions=if_facing_opponent,input:a:0:0:1,else_facing,input:b:0:0:1,end_facing\n")).unwrap();
     let key = (0, 0);
     let mut e = RecipeEditor::default();
     e.ensure(key, cat.entries()[0].sequence);

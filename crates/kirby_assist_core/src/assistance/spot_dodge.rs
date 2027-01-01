@@ -1,5 +1,4 @@
-//! Ordinary grab defense requires a measured catch volume and defender body.
-use crate::shared::observations::projectile_geometry;
+//! Ordinary grab startup prediction and live catch-volume defense.
 use crate::config::fighter as fighter_tuning;
 use crate::fighters::native_states::{self as states, situation};
 use crate::assistance::move_input::{self, DeliveryBudget};
@@ -7,6 +6,7 @@ use crate::assistance::defense_response::Response;
 use crate::assistance::reaction_rules::{automatic_target_available, forget_ended, retain_missing, Track, Tracks};
 use crate::shared::native_input::MAPPER_ZR;
 use crate::shared::observations::gameplay::{self, ControllerOutput};
+use crate::shared::observations::{projectile_geometry::BodyBounds, trajectory::Motion};
 use crate::shared::timing::{self, motion_elapsed};
 // This is a contact forecast horizon, not dodge startup or intangibility data.
 // A late/active grab can request defense, but input delivery cannot guarantee escape.
@@ -84,7 +84,6 @@ fn dodge_output(delivered: bool) -> ControllerOutput {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum GrabForecast {
-    Estimate,
     #[default]
     NoContact,
     Contact(f32),
@@ -110,26 +109,30 @@ pub struct Target {
     pub facing: f32,
     pub first: u8,
     pub last: u8,
-    pub reach: f32,
     pub forecast: GrabForecast,
 }
 
-pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
-
-/// Discard legacy startup estimates without invalidating measured contacts.
-pub fn startup_geometry(
-    targets: &mut GrabTargets,
-    _position: &mut [f32; 2],
-    _body: impl FnOnce() -> projectile_geometry::Body,
-    _shape: impl FnOnce() -> Option<[f32; 2]>,
-) -> [f32; 2] {
-    for target in targets.iter_mut().flatten() {
-        if target.forecast == GrabForecast::Estimate {
-            target.forecast = GrabForecast::NoContact;
-        }
+impl Target {
+    /// Only a verified inactive ordinary grab can use this pre-activation estimate.
+    pub fn startup_contact(
+        &self, reach: Option<f32>, attacker: (BodyBounds, f32), defender: (BodyBounds, [f32; 2]),
+    ) -> Option<f32> {
+        if !matches!(self.status, states::CATCH | states::CATCH_DASH | states::CATCH_TURN)
+            || !timing::clock_known(self.motion, self.frame, self.rate) || self.facing.abs() != 1.
+            || self.first == 0 || self.last < self.first || self.last > 120
+        { return None; }
+        let start = (f32::from(self.first) - 1. - self.frame) / self.rate;
+        if start <= 0. { return None; }
+        let end = (f32::from(self.last) - self.frame) / self.rate;
+        let stop = end.next_down().min(fighter_tuning::MAX_GRAB_DODGE_LOOKAHEAD_FRAMES);
+        let (body, velocity) = defender;
+        let own = Motion { position: [body.origin[0], body.origin[1]], velocity, air: None };
+        let grabber = Motion { position: self.position, velocity: self.velocity, air: None };
+        grabber.startup_contact(attacker, (own, body), self.facing, reach, [start, stop])
     }
-    [0.; 2]
 }
+
+pub type GrabTargets = [Option<Target>; crate::shared::observations::battle_objects::FIGHTER_CAPACITY];
 
 fn is_grab_target(target: Target) -> bool {
     (matches!(target.status, states::CATCH | states::CATCH_DASH | states::CATCH_TURN)
@@ -182,17 +185,6 @@ pub fn contact(context: Context, target: Target) -> Option<f32> {
     contact_with_lookahead(context, target, LOOKAHEAD)
 }
 pub fn contact_with_lookahead(context: Context, target: Target, lookahead: f32) -> Option<f32> {
-    contact_with_shape(
-        context,
-        target,
-        lookahead,
-        0.,
-        0.,
-    )
-}
-pub fn contact_with_shape(
-    _context: Context, target: Target, lookahead: f32, _padding: f32, _height: f32,
-) -> Option<f32> {
     if !valid_lookahead(lookahead)
         || !is_grab_target(target)
         || !target.rate.is_finite()
@@ -200,17 +192,17 @@ pub fn contact_with_shape(
     {
         return None;
     }
-    // A live overlapping capsule is stronger evidence than catalog expiry.
-    // Future contacts still need a valid remaining active window.
+    // A measured capsule can still overlap while the two roots separate.
     if target.forecast == GrabForecast::Contact(0.) {
-        return Some(0.);
+        return context.position.iter().chain(&context.velocity)
+            .chain(&target.position).chain(&target.velocity).all(|v| v.is_finite()).then_some(0.);
     }
     if target.rate == 0. || target.first == 0 || target.last < target.first || target.last > 120 {
         return None;
     }
-    let last = (f32::from(target.last) + 1.0 - target.frame) / target.rate;
+    let remaining = (f32::from(target.last) - target.frame) / target.rate;
     match target.forecast {
-        GrabForecast::Contact(time) if (0.0..=lookahead).contains(&time) && time < last => Some(time),
+        GrabForecast::Contact(time) if (0.0..=lookahead).contains(&time) && time < remaining => Some(time),
         _ => None,
     }
 }
@@ -378,9 +370,6 @@ impl SpotDodge {
     pub fn needs_ground(&self) -> bool {
         self.response.needs_ground()
     }
-    pub fn attack_hold(&self) -> bool {
-        self.response.attack_hold()
-    }
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         self.response.right_stick()
     }
@@ -448,9 +437,9 @@ impl SpotDodge {
             context,
             enemy,
         );
-        // Preserve authored setup actions with no known strike time. For a
-        // timed strike, require range at contact rather than at dodge exit.
-        let in_range = if contact.startup.is_some() {
+        // Only a movement-only response can use current distance. Offensive
+        // inputs must reach the target at contact, within any observed deadlines.
+        let in_range = if crate::assistance::opening::Contact::offensive(sequence) {
             contact.projected_range(&context, enemy, reaction.max, reaction.height, context.input_delay)
         } else {
             (enemy.position[0] - context.position[0]).abs() <= reaction.max
@@ -499,25 +488,6 @@ impl SpotDodge {
         context: Context,
         targets: [Option<Target>; N],
         lookahead: f32,
-    ) -> ControllerOutput {
-        self.sample_with_shape(
-            enabled,
-            context,
-            targets,
-            lookahead,
-            0.,
-            0.,
-        )
-    }
-    /// Rank current grab contacts and advance only the selected attempt.
-    pub fn sample_with_shape<const N: usize>(
-        &mut self,
-        enabled: bool,
-        context: Context,
-        targets: [Option<Target>; N],
-        lookahead: f32,
-        _padding: f32,
-        _height: f32,
     ) -> ControllerOutput {
         if self.object != Some(context.object) {
             *self = Self::default();

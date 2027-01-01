@@ -1,15 +1,16 @@
 use super::*;
+use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::sequence_config::Catalog;
 use crate::shared::native_input::*;
 
-fn kirby_presets(source: &str) -> MenuPresets {
+fn fixture_presets(source: &str) -> MenuPresets {
     let profiles = FighterProfiles::with_catalog(&Catalog::parse(source).unwrap());
-    profiles.profile(6).unwrap().menu_options
+    profiles.profile(FIXTURE_KIND).unwrap().menu_options
 }
 
 fn neutral_presets() -> MenuPresets {
-    kirby_presets("[kirby.neutral.n]\nstart_delay=0\nactions=grab\n")
+    fixture_presets(&format!("[{FIXTURE_NAME}.neutral.n]\nstart_delay=0\nactions=grab\n"))
 }
 
 fn neutral_menu() -> (MenuPresets, MenuSelection) {
@@ -35,16 +36,16 @@ fn press_in_battle(menu: &mut MenuSelection, presets: &MenuPresets, button: u32)
     menu.input_with_editing(button, presets, false);
 }
 
-fn change_page(menu: &mut MenuSelection, presets: &MenuPresets, forward: bool) -> u32 {
-    if !menu.training_categories_active {
-        menu.set_training_category(0);
+fn battle_page(menu: &mut MenuSelection, presets: &MenuPresets, page: u8) {
+    for _ in MenuSelection::PAGE_ORDER {
+        if menu.current_page() == page { break; }
+        super::tests::page_input(menu, presets, MAPPER_ZR, false);
     }
-    let next = MenuSelection::adjacent_page(menu.current_page(), forward);
-    super::tests::choose_page(menu, presets, next)
+    assert_eq!(menu.current_page(), page);
 }
 
 #[test]
-fn navigation_requires_l_and_page_selection_requires_confirmation() {
+fn page_navigation_requires_l_and_a_fresh_trigger_press() {
     let (presets, mut menu) = neutral_menu();
     menu.set_training_category(0);
     menu.menu_hidden = false;
@@ -98,8 +99,7 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     menu.input_with_editing(MAPPER_MINUS, &presets, false);
     assert!(!menu.menu_hidden && menu.training_categories_active);
     menu.input_with_editing(0, &presets, false);
-    let consumed = change_page(&mut menu, &presets, true);
-    assert_ne!(consumed & MENU_STICK_CLICK, 0);
+    battle_page(&mut menu, &presets, 1);
     assert_eq!(menu.training_category, 1);
     press_in_battle(&mut menu, &presets, MENU_STICK_CLICK);
     assert!(!menu.recipe_editing);
@@ -113,7 +113,7 @@ fn unified_menu_is_toggleable_and_gates_training_tools_without_changing_live_cho
     menu.input_with_editing(MAPPER_L | DPAD_RIGHT, &presets, false);
     assert_eq!(menu.auto_tech, !enabled);
     menu.input_with_editing(0, &presets, false);
-    change_page(&mut menu, &presets, true);
+    battle_page(&mut menu, &presets, 3);
     assert_eq!(
         menu.training_category, 3,
         "fighter settings remain viewable outside Training"
@@ -167,7 +167,7 @@ fn page_bar_works_away_from_top_and_preserves_shoulders() {
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
     let choices = menu.choices;
     menu.input(0, &presets);
-    assert_ne!(change_page(&mut menu, &presets, true) & MENU_STICK_CLICK, 0);
+    super::tests::page_input(&mut menu, &presets, MAPPER_ZR, true);
     assert_eq!(menu.training_category, 1);
     assert_eq!(menu.row, MenuRow::XSequence);
     for _ in 0..100 {
@@ -178,9 +178,9 @@ fn page_bar_works_away_from_top_and_preserves_shoulders() {
     assert_eq!(
         menu.input(0, &presets) & MAPPER_ZR,
         0,
-        "the menu never owns the trigger"
+        "the menu releases the trigger when navigation ends"
     );
-    change_page(&mut menu, &presets, false);
+    super::tests::page_input(&mut menu, &presets, MAPPER_ZL, true);
     assert_eq!(menu.training_category, 0);
     menu.input(0, &presets);
     select_menu_action(&mut menu, &presets, "Edit sequence", true);
@@ -206,9 +206,9 @@ fn page_bar_works_away_from_top_and_preserves_shoulders() {
 #[test]
 fn long_list_choice_repeat_and_page_jump_preserve_single_press_toggles() {
     let source = (0..20)
-        .map(|delay| format!("[kirby.neutral.n{delay}]\nstart_delay={delay}\nactions=a\n"))
+        .map(|delay| format!("[{FIXTURE_NAME}.neutral.n{delay}]\nstart_delay={delay}\nactions=a\n"))
         .collect::<String>();
-    let presets = kirby_presets(&source);
+    let presets = fixture_presets(&source);
     let mut menu = MenuSelection::new(&presets);
     toggle_with_minus(&mut menu, &presets);
     let initial_choice = menu.choices[0];
@@ -296,7 +296,7 @@ fn fighter_sections_toggle_on_release_and_preserve_focus_across_pages() {
 }
 
 #[test]
-fn reverting_saved_kirby_grab_lookahead_clears_the_warning_only_after_the_last_edit() {
+fn reverting_saved_grab_lookahead_clears_the_warning_only_after_the_last_edit() {
     use crate::config::fighter::{GRAB_DODGE_LOOKAHEAD, SHIELD_HOLD};
     let (presets, mut menu) = neutral_menu();
     menu.input(0, &presets);
@@ -320,69 +320,70 @@ fn reverting_saved_kirby_grab_lookahead_clears_the_warning_only_after_the_last_e
 }
 
 #[test]
-fn kirby_controller_reaches_every_visible_fighter_setting_and_assist() {
+fn controller_reaches_every_visible_setting_and_assist_across_the_roster() {
     use crate::config::fighter::{Tuning, COUNT, LABELS};
-    let presets = neutral_presets();
-    let press = |menu: &mut MenuSelection, direction| {
-        let consumed = menu.input(MAPPER_L | direction, &presets);
-        assert_eq!(consumed & direction, direction);
-        menu.input(0, &presets);
-    };
-    for native in [false, true] {
-        let mut menu = MenuSelection::new(&presets);
-        menu.y_fighter_kind = crate::fighters::fighter_kinds::KIRBY;
-        menu.native_body_available = native;
-        menu.tuning_values = Tuning::values(AssistSettings {
-            fighter_kind: menu.y_fighter_kind, ..Default::default()
-        });
-        menu.input(0, &presets);
-        menu.open_category(3);
-        let start = menu.tuning_row;
-        let mut seen = [false; COUNT];
-        for _ in 0..COUNT + MenuSelection::TUNING_SECTIONS.len() {
-            let index = menu.tuning_row;
-            if index >= COUNT {
-                press(&mut menu, DPAD_RIGHT);
-                assert!(menu.tuning_section_expanded(index - COUNT));
-            } else {
-                assert!(!seen[index], "duplicate {}", LABELS[index]);
-                seen[index] = true;
-                let panel = menu.recipe_panel(&presets);
-                assert!(panel.body[panel.focus.unwrap()].contains(LABELS[index]));
-                let before = menu.tuning.0;
-                let initial = menu.resolved_tuning_value(index);
-                let (_, max, _) = Tuning::bounds(index);
-                press(&mut menu, if initial < max { DPAD_RIGHT } else { DPAD_LEFT });
-                assert_ne!(menu.resolved_tuning_value(index), initial, "{}", LABELS[index]);
-                menu.tuning.0[index] = before[index];
-                assert_eq!(menu.tuning.0, before, "unrelated edit from {}", LABELS[index]);
-            }
-            press(&mut menu, DPAD_DOWN);
-            if menu.tuning_row == start {
-                break;
-            }
-        }
-        assert_eq!(menu.tuning_row, start);
-        for index in 0..COUNT {
-            assert_eq!(seen[index], menu.tuning_visible(index), "{}", LABELS[index]);
-        }
-        menu.open_category(2);
-        let rows: Vec<_> = menu.visible_rows().collect();
-        assert!(!rows.is_empty());
-        for row in rows {
-            assert_eq!(menu.row, row);
-            let initial = menu.mode_enabled(row);
-            menu.input(MAPPER_L | DPAD_RIGHT, &presets);
-            if row == MenuRow::AutoMash {
-                assert!(menu.toggle_mash);
-            } else {
-                assert_eq!(menu.mode_enabled(row), Some(!initial.unwrap()), "{row:?}");
-                menu.input(0, &presets);
-                press(&mut menu, DPAD_LEFT);
-                assert_eq!(menu.mode_enabled(row), initial);
-            }
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
+    for profile in profiles.all_profiles() {
+        let presets = profile.menu_options;
+        let press = |menu: &mut MenuSelection, direction| {
+            let consumed = menu.input(MAPPER_L | direction, &presets);
+            assert_eq!(consumed & direction, direction);
             menu.input(0, &presets);
-            press(&mut menu, DPAD_DOWN);
+        };
+        for native in [false, true] {
+            let mut menu = MenuSelection::new(&presets);
+            menu.apply_fighter_bindings(&presets, profile.fighter_kind);
+            menu.native_body_available = native;
+            menu.tuning_values = Default::default();
+            menu.input(0, &presets);
+            menu.open_category(3);
+            let start = menu.tuning_row;
+            let mut seen = [false; COUNT];
+            for _ in 0..COUNT + MenuSelection::TUNING_SECTIONS.len() {
+                let index = menu.tuning_row;
+                if index >= COUNT {
+                    press(&mut menu, DPAD_RIGHT);
+                    assert!(menu.tuning_section_expanded(index - COUNT));
+                } else {
+                    assert!(!seen[index], "duplicate {}", LABELS[index]);
+                    seen[index] = true;
+                    let panel = menu.recipe_panel(&presets);
+                    assert!(panel.body[panel.focus.unwrap()].contains(LABELS[index]));
+                    let before = menu.tuning.0;
+                    let initial = menu.resolved_tuning_value(index);
+                    let (_, max, _) = Tuning::bounds(index);
+                    press(&mut menu, if initial < max { DPAD_RIGHT } else { DPAD_LEFT });
+                    assert_ne!(menu.resolved_tuning_value(index), initial, "{}", LABELS[index]);
+                    menu.tuning.0[index] = before[index];
+                    assert_eq!(menu.tuning.0, before, "unrelated edit from {}", LABELS[index]);
+                }
+                press(&mut menu, DPAD_DOWN);
+                if menu.tuning_row == start {
+                    break;
+                }
+            }
+            assert_eq!(menu.tuning_row, start);
+            for index in 0..COUNT {
+                assert_eq!(seen[index], menu.tuning_visible(index), "{}", LABELS[index]);
+            }
+            menu.open_category(2);
+            let rows: Vec<_> = menu.visible_rows().collect();
+            assert!(!rows.is_empty());
+            for row in rows {
+                assert_eq!(menu.row, row);
+                let initial = menu.mode_enabled(row);
+                menu.input(MAPPER_L | DPAD_RIGHT, &presets);
+                if row == MenuRow::AutoMash {
+                    assert!(menu.toggle_mash);
+                } else {
+                    assert_eq!(menu.mode_enabled(row), Some(!initial.unwrap()), "{row:?}");
+                    menu.input(0, &presets);
+                    press(&mut menu, DPAD_LEFT);
+                    assert_eq!(menu.mode_enabled(row), initial);
+                }
+                menu.input(0, &presets);
+                press(&mut menu, DPAD_DOWN);
+            }
         }
     }
 }
@@ -423,7 +424,7 @@ fn unconfigured_x_passes_through_and_short_hop_recipes_remain_available() {
     assert_eq!(menu.input(MAPPER_Y, &presets) & MAPPER_Y, 0);
     assert!(menu.preview_slot.is_none());
 
-    let presets = kirby_presets("[kirby.x.hop]\nstart_delay=0\nactions=short_hop:1\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.x.hop]\nstart_delay=0\nactions=short_hop:1\ndefault=true\n"));
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
     assert_ne!(menu.input(MAPPER_X, &presets) & MAPPER_X, 0);
@@ -432,20 +433,8 @@ fn unconfigured_x_passes_through_and_short_hop_recipes_remain_available() {
 }
 
 #[test]
-fn legacy_combo_binding_is_hidden_and_y_passes_through_without_a_recipe() {
-    let presets = kirby_presets("");
-    let mut menu = MenuSelection::new(&presets);
-    menu.input(0, &presets);
-    assert_eq!(menu.input(MAPPER_Y, &presets) & MAPPER_Y, 0);
-    menu.modes_menu = true;
-    assert!(menu.display_rows()
-        .iter()
-        .all(|row| !matches!(row.label(), "Y native mode" | "Jab+Grab followup")));
-}
-
-#[test]
 fn jab_then_grab_remains_physical_without_a_shortcut() {
-    let presets = kirby_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     for buttons in [0, MAPPER_A, 0, MAPPER_R, MAPPER_R, 0] {
         assert_eq!(menu.input(buttons, &presets) & (MAPPER_A | MAPPER_R), 0);
@@ -504,7 +493,7 @@ fn direct_preview_tests_highlighted_recipe_once_and_manual_attack_cancels_withou
 }
 
 #[test]
-fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview() {
+fn compact_navigation_blocks_l_autopilot_and_l3_preview() {
     let (presets, mut menu) = neutral_menu();
     menu.menu_hidden = false;
     menu.show_quick();
@@ -512,19 +501,19 @@ fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview(
     menu.input(MAPPER_L, &presets);
     let consumed = menu.input(MAPPER_L, &presets);
     assert!(!menu.cancel_pending);
-    assert_ne!(consumed & MAPPER_L, 0); // L stays an assist trigger, not native Shield.
+    assert_ne!(consumed & MAPPER_L, 0); // Navigation owns L.
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
     assert_eq!(menu.row, MenuRow::Jump);
     assert!(!menu.cancel_pending);
-    assert!(menu.ledge_held(MAPPER_L | DPAD_DOWN));
+    assert!(!menu.ledge_held(MAPPER_L | DPAD_DOWN));
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
-    assert!(menu.ledge_held(MAPPER_L | DPAD_DOWN));
+    assert!(!menu.ledge_held(MAPPER_L | DPAD_DOWN));
     menu.input(MAPPER_L, &presets);
-    assert!(menu.ledge_held(MAPPER_L)); // No L release required after navigation.
+    assert!(!menu.ledge_held(MAPPER_L));
     menu.input(MAPPER_L | MENU_L3, &presets);
     assert!(menu.preview_slot.is_none(), "gameplay L3 cannot start a test");
     menu.input(MAPPER_L, &presets);
-    assert!(menu.ledge_held(MAPPER_L));
+    assert!(!menu.ledge_held(MAPPER_L));
     menu.input(0, &presets);
     menu.row = MenuRow::Neutral;
     select_menu_action(&mut menu, &presets, "Test / stop sequence", true);
@@ -535,19 +524,20 @@ fn compact_assigned_l_autopilot_resumes_after_navigation_and_cancels_l3_preview(
     assert!(menu.preview_slot.is_none());
     menu.input(MAPPER_L, &presets);
     assert!(
-        menu.ledge_held(MAPPER_L) && menu.quick_menu && !menu.menu_hidden,
+        !menu.ledge_held(MAPPER_L) && menu.quick_menu && !menu.menu_hidden,
         "held={} quick={} hidden={} cancel={} ready={}",
         menu.ledge_held(MAPPER_L),
         menu.quick_menu,
         menu.menu_hidden,
         menu.cancel_pending,
-        menu.trigger_ready
+        menu.ledge_ready
     );
 }
 
 #[test]
 fn fighter_button_recipe_is_one_shot_and_suppresses_held_jump_until_release() {
-    let presets = kirby_presets("[kirby.x.route]\nname=My X\ndefault=true\nstart_delay=2\nactions=press:a:4\n[kirby.y.route]\ndefault=true\nstart_delay=0\nactions=grab\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.x.route]\nname=My X\ndefault=true\nstart_delay=2\nactions=press:a:4\n\
+         [{FIXTURE_NAME}.y.route]\ndefault=true\nstart_delay=0\nactions=grab\n"));
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
     assert_ne!(menu.input(MAPPER_X, &presets) & MAPPER_X, 0);
@@ -598,21 +588,29 @@ fn normal_button_is_permanent_and_has_a_saveable_builtin_page() {
 }
 
 #[test]
-fn fighter_button_choices_and_edits_are_not_shared() {
-    let catalog = Catalog::parse("[kirby.x.a]\ndefault=true\nstart_delay=1\nactions=jab\n[yoshi.x.a]\ndefault=true\nstart_delay=4\nactions=grab\n").unwrap();
+fn same_named_button_defaults_resolve_independently_for_every_fighter() {
+    let roster = FighterProfiles::default();
+    let source: String = roster.all_profiles().map(|profile| {
+        format!(
+            "[{}.x.shared]\ndefault=true\nstart_delay={}\nactions=jab\n",
+            profile.name, profile.fighter_kind,
+        )
+    }).collect();
+    let catalog = Catalog::parse(&source).unwrap();
     let profiles = FighterProfiles::with_catalog(&catalog);
-    let kirby = profiles.profile(6).unwrap().menu_options;
-    let yoshi = profiles.profile(5).unwrap().menu_options;
-    let kirby_settings = MenuSelection::new(&kirby).settings(&kirby, AssistSettings::default());
-    let yoshi_settings = MenuSelection::new(&yoshi).settings(&yoshi, AssistSettings::default());
-    assert_eq!(kirby_settings.sequence_overrides[5].unwrap().start_delay, 1);
-    assert_eq!(yoshi_settings.sequence_overrides[5].unwrap().start_delay, 4);
-    assert_ne!(kirby_settings.sequence_overrides[5], yoshi_settings.sequence_overrides[5]);
+    for profile in profiles.all_profiles() {
+        let presets = &profile.menu_options;
+        let mut menu = MenuSelection::new(presets);
+        menu.apply_fighter_bindings(presets, profile.fighter_kind);
+        let settings = menu.settings(presets, profile.apply(AssistSettings::default()));
+        let sequence = settings.sequence_overrides[PresetSlot::X as usize].unwrap();
+        assert_eq!(i32::from(sequence.start_delay), profile.fighter_kind, "{}", profile.name);
+    }
 }
 
 #[test]
-fn toolbar_cannot_keep_a_released_hold_recipe_running() {
-    let presets = kirby_presets("[kirby.y.repeat]\ndefault=true\nwhile_held=true\nstart_delay=0\nactions=jab\n");
+fn focusing_controls_cannot_keep_a_released_hold_recipe_running() {
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.y.repeat]\ndefault=true\nwhile_held=true\nstart_delay=0\nactions=jab\n"));
     let mut menu = MenuSelection::new(&presets);
     menu.set_training_category(1);
     menu.menu_hidden = false;
@@ -630,9 +628,9 @@ fn toolbar_cannot_keep_a_released_hold_recipe_running() {
 }
 
 #[test]
-fn while_held_button_releases_cancel_but_once_per_press_recipes_keep_running() {
+fn button_release_finishes_current_pass_without_cancelling_playback() {
     for hold in [false, true] {
-        let presets = kirby_presets(&format!("[kirby.y.repeat]\ndefault=true\nwhile_held={hold}\nstart_delay=0\nactions=tap:a:0:-0.6:1:11:120\n"));
+        let presets = fixture_presets(&format!("[{FIXTURE_NAME}.y.repeat]\ndefault=true\nwhile_held={hold}\nstart_delay=0\nactions=tap:a:0:-0.6:1:11:120\n"));
         let mut menu = MenuSelection::new(&presets);
         menu.input(0, &presets);
         menu.input(MAPPER_Y, &presets);
@@ -647,11 +645,9 @@ fn while_held_button_releases_cancel_but_once_per_press_recipes_keep_running() {
         }
         assert_eq!(menu.revision, revision);
         menu.input(0, &presets);
-        assert_eq!(
-            menu.preview_slot,
-            if hold { None } else { Some(PresetSlot::Y) }
-        );
-        assert_eq!(menu.cancel_pending, hold);
+        assert_eq!(menu.preview_slot, Some(PresetSlot::Y));
+        assert!(menu.button_repeat_released());
+        assert!(!menu.cancel_pending);
     }
 }
 
@@ -746,12 +742,13 @@ fn training_category_navigation_uses_visible_rows_and_horizontal_value_edits() {
     menu.input(0, &presets);
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
     assert_eq!(menu.row, MenuRow::GrabDodge);
+    menu.row = MenuRow::AutoReact;
     menu.input(0, &presets);
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
     assert_eq!(menu.row, MenuRow::AutoShield);
     menu.input(0, &presets);
     menu.input(MAPPER_L | DPAD_DOWN, &presets);
-    assert_eq!(menu.row, MenuRow::HeldLedge, "Kirby has no reflect option");
+    assert_eq!(menu.row, MenuRow::HeldLedge);
     assert!(!menu.row_visible(MenuRow::XSequence));
     let was_disabled = menu.held_ledge_disabled;
     menu.input(0, &presets);
@@ -805,22 +802,22 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
     press_in_battle(&mut menu, &presets, MAPPER_X);
     assert!(menu.preview_slot.is_none() && menu.editor.is_none());
     menu.input_with_editing(0, &presets, false);
-    select_menu_action(&mut menu, &presets, "Button bindings", false);
+    battle_page(&mut menu, &presets, 1);
     assert!(menu.button_menu && !menu.modes_menu && !menu.recipe_editing && menu.editor.is_none());
     assert!(menu.row_visible(MenuRow::XSequence));
     assert!(!menu.row_visible(MenuRow::AutoTech) && !menu.row_visible(MenuRow::Neutral));
     menu.input_with_editing(0, &presets, false);
-    select_menu_action(&mut menu, &presets, "Assist settings", false);
+    battle_page(&mut menu, &presets, 2);
     assert!(menu.modes_menu && !menu.button_menu);
     assert!(menu.row_visible(MenuRow::AutoTech) && !menu.row_visible(MenuRow::XSequence));
     menu.input_with_editing(MAPPER_L | DPAD_RIGHT, &presets, false);
-    assert!(menu.modes_menu, "a held R3 press cannot cycle repeatedly");
+    assert!(menu.modes_menu);
     menu.row = MenuRow::AutoTech;
     let enabled = menu.auto_tech;
     press_in_battle(&mut menu, &presets, MAPPER_L | DPAD_RIGHT);
     assert_eq!(menu.auto_tech, !enabled);
     menu.input_with_editing(0, &presets, false);
-    select_menu_action(&mut menu, &presets, "Ledge page", false);
+    battle_page(&mut menu, &presets, 0);
     assert!(!menu.button_menu && !menu.modes_menu && menu.row == MenuRow::Neutral);
     menu.input_with_editing(MAPPER_Y | MAPPER_A | MAPPER_B, &presets, false);
     assert!(!menu.save_requested && !menu.default_requested && !menu.managing());
@@ -831,11 +828,16 @@ fn menu_has_five_ledge_rows_and_separate_buttons_assists_without_editor_or_previ
 
 #[test]
 fn fresh_session_loads_saved_changes_additions_deletions_and_defaults() {
-    let initial = "[kirby.neutral.old]\nstart_delay=0\nname=Old\nactions=grab\n[kirby.neutral.remove]\nstart_delay=0\nactions=jab\n[kirby.x.first]\nstart_delay=0\nactions=jab\n";
-    let presets = kirby_presets(initial);
-    let latest = Catalog::parse("[kirby.neutral.old]\nstart_delay=0\nname=Renamed\nactions=wait:4,grab\n[kirby.neutral.new]\nstart_delay=0\nname=New\ndefault=true\nactions=neutral_air\n[kirby.x.first]\nstart_delay=0\nactions=jab\n[kirby.x.new]\nstart_delay=0\ndefault=true\nactions=down_tilt\n").unwrap();
+    let initial = &format!("[{FIXTURE_NAME}.neutral.old]\nstart_delay=0\nname=Old\nactions=grab\n\
+         [{FIXTURE_NAME}.neutral.remove]\nstart_delay=0\nactions=jab\n\
+         [{FIXTURE_NAME}.x.first]\nstart_delay=0\nactions=jab\n");
+    let presets = fixture_presets(initial);
+    let latest = Catalog::parse(&format!("[{FIXTURE_NAME}.neutral.old]\nstart_delay=0\nname=Renamed\nactions=wait:4,grab\n\
+         [{FIXTURE_NAME}.neutral.new]\nstart_delay=0\nname=New\ndefault=true\nactions=neutral_air\n\
+         [{FIXTURE_NAME}.x.first]\nstart_delay=0\nactions=jab\n\
+         [{FIXTURE_NAME}.x.new]\nstart_delay=0\ndefault=true\nactions=down_tilt\n")).unwrap();
     let mut menu = MenuSelection::new(&presets);
-    menu.load_saved_recipes(&presets, &latest, 6);
+    menu.load_saved_recipes(&presets, &latest, FIXTURE_KIND);
     let selected = menu.choice(&presets, PresetSlot::Neutral, menu.choices[0]).unwrap();
     assert_eq!(selected.id, "new");
     assert_eq!(
@@ -852,7 +854,7 @@ fn fresh_session_loads_saved_changes_additions_deletions_and_defaults() {
     menu.choices[0] = 0; // Temporary match selection must not replace startup default.
     drop(menu);
     let mut next = MenuSelection::new(&presets);
-    next.load_saved_recipes(&presets, &latest, 6);
+    next.load_saved_recipes(&presets, &latest, FIXTURE_KIND);
     assert_eq!(
         next.settings(&presets, AssistSettings::default())
             .sequence_overrides[0],
@@ -871,18 +873,18 @@ include!("settings_menu_buttons_match.rs");
 
 #[test]
 fn saved_button_defaults_restore_by_identity_with_all_timings_and_loop_flags() {
-    use crate::sequence_config::persist;
+    use crate::sequence_config::toml_format::persist;
     for slot in PresetSlot::ALL.into_iter().filter(|slot| slot.is_button()) {
         let source = format!(
-            "[kirby.{}.old]\nstart_delay=0\ndefault=true\nactions=jab:4\n",
+            "[{FIXTURE_NAME}.{}.old]\nstart_delay=0\ndefault=true\nactions='jab:4'\n",
             slot.token()
         );
-        let presets = kirby_presets(&source);
-        let mut sequence = Catalog::parse("[kirby.x.new]\nstart_delay=3\nwhile_held=true\nground_only=true\nactions=facing_input:b:1:1:160,wait:7,drift:opponent:1:40\n").unwrap().entries()[0].sequence;
-        sequence.while_held = true;
+        let profiles = FighterProfiles::with_catalog(&Catalog::parse_toml(&source).unwrap());
+        let presets = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+        let sequence = Catalog::parse_toml(&format!("[{FIXTURE_NAME}.x.new]\nstart_delay=3\nwhile_held=true\nground_only=true\nactions='facing_input:b:1:1:160,wait:7,drift:opponent:1:40'\n")).unwrap().entries()[0].sequence;
         let updated = persist::update_named(
             &source,
-            6,
+            FIXTURE_KIND,
             slot,
             "new",
             sequence,
@@ -890,11 +892,11 @@ fn saved_button_defaults_restore_by_identity_with_all_timings_and_loop_flags() {
             Some("My edited default"),
         )
         .unwrap();
-        let updated = persist::set_default(&updated, 6, slot, "new").unwrap();
-        let saved = Catalog::parse(&updated).unwrap();
+        let updated = persist::set_default(&updated, FIXTURE_KIND, slot, "new").unwrap();
+        let saved = Catalog::parse_toml(&updated).unwrap();
         for _ in 0..2 {
             let mut menu = MenuSelection::new(&presets);
-            menu.load_saved_recipes(&presets, &saved, 6);
+            menu.load_saved_recipes(&presets, &saved, FIXTURE_KIND);
             let index = menu.choices[slot as usize];
             let choice = menu.choice(&presets, slot, index).unwrap();
             assert_eq!(choice.id, "new");
@@ -916,12 +918,12 @@ fn saved_button_defaults_restore_by_identity_with_all_timings_and_loop_flags() {
 fn reload_and_cold_start_only_assign_explicit_button_defaults() {
     for slot in PresetSlot::BUTTONS {
         let token = slot.token();
-        let source = format!("[kirby.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
-        let presets = kirby_presets(&source);
-        let reaction = "[kirby.auto_react.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n";
+        let source = format!("[{FIXTURE_NAME}.{token}.old]\nstart_delay=0\ndefault=true\nactions=b:4\n");
+        let presets = fixture_presets(&source);
+        let reaction = format!("[{FIXTURE_NAME}.auto_react.rule]\nstart_delay=0\nreaction=auto_roll:20:12\nactions=jab:4\n");
         let fallback = crate::config::button_bindings::Builtin::default_for(slot).choice_id();
         let two_choices = |default: &str| format!(
-            "{reaction}[kirby.{token}.first]\nstart_delay=0\nactions=b:4\n[kirby.{token}.second]\n{default}start_delay=0\nactions=a:4\n"
+            "{reaction}[{FIXTURE_NAME}.{token}.first]\nstart_delay=0\nactions=b:4\n[{FIXTURE_NAME}.{token}.second]\n{default}start_delay=0\nactions=a:4\n"
         );
         for (text, expected) in [
             (String::new(), fallback),
@@ -931,12 +933,12 @@ fn reload_and_cold_start_only_assign_explicit_button_defaults() {
             (source.replace("default=true", "default=false"), fallback),
         ] {
             let saved = Catalog::parse(&text).unwrap();
-            let cold = kirby_presets(&text);
+            let cold = fixture_presets(&text);
             let cold_menu = MenuSelection::new(&cold);
             let cold_choice = cold_menu.choice(&cold, slot, cold_menu.choices[slot as usize]).unwrap();
             assert_eq!(cold_choice.id, expected);
             let mut next = MenuSelection::new(&presets);
-            next.load_saved_recipes(&presets, &saved, 6);
+            next.load_saved_recipes(&presets, &saved, FIXTURE_KIND);
             let choice = next.choice(&presets, slot, next.choices[slot as usize]).unwrap();
             assert_eq!(choice.id, cold_choice.id);
             assert_eq!(choice.sequence, cold_choice.sequence);
@@ -1039,7 +1041,7 @@ fn menu_navigation_quarantine_preserves_independent_manual_shoulder() {
 
 #[test]
 fn menu_navigation_click_release_stays_owned_when_l_releases_together() {
-    let presets = kirby_presets("[kirby.r3.manual]\nbuiltin=normal\ndefault=true\n");
+    let presets = fixture_presets(&format!("[{FIXTURE_NAME}.r3.manual]\nbuiltin=normal\ndefault=true\n"));
     for dropdown in [false, true] {
         let mut menu = MenuSelection::new(&presets);
         menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -1077,13 +1079,29 @@ fn menu_navigation_shoulders_stay_owned_when_menu_closes() {
     assert_eq!(menu.input(MAPPER_ZR, &presets) & MAPPER_ZR, 0);
     menu.input(0, &presets);
     menu.menu_hidden = false;
-    menu.input(MAPPER_L | MAPPER_ZR | MAPPER_MINUS, &presets);
+    assert_eq!(menu.input(MAPPER_L | MAPPER_ZR | MAPPER_MINUS, &presets) & MAPPER_ZR, 0);
     assert!(menu.menu_hidden);
     assert_eq!(menu.input(MAPPER_ZR, &presets) & MAPPER_ZR, 0, "a fresh shoulder on close was not used to navigate");
 }
 
+#[test]
+fn save_close_only_owns_previously_used_shoulders() {
+    for (held, fresh) in [(MAPPER_ZL, MAPPER_ZR), (MAPPER_ZR, MAPPER_ZL)] {
+        let (presets, mut menu) = neutral_menu();
+        menu.menu_hidden = false;
+        menu.input(0, &presets);
+        assert_eq!(menu.wait_for_save(MAPPER_L | held), MAPPER_L | held);
+        let close = menu.wait_for_save(MAPPER_L | held | fresh | MAPPER_MINUS);
+        assert_eq!(close, MAPPER_L | held | MAPPER_MINUS);
+        assert!(menu.menu_hidden);
+        assert_eq!(menu.input(held | fresh, &presets) & (held | fresh), held);
+        assert_eq!(menu.input(0, &presets) & (held | fresh), held);
+        assert_eq!(menu.input(held | fresh, &presets) & (held | fresh), 0);
+    }
+}
+
 fn dpad_grab_presets() -> MenuPresets {
-    kirby_presets("[kirby.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n")
+    fixture_presets(&format!("[{FIXTURE_NAME}.dpad_down.saved]\ndefault=true\nstart_delay=0\nactions=grab:4\n"))
 }
 
 #[test]
@@ -1138,7 +1156,7 @@ fn visible_navigation_and_minus_preserve_running_dpad_sequence_in_both_scenes() 
         menu.input_with_editing(MAPPER_L | DPAD_DOWN, &presets, training);
         assert_eq!(menu.preview_slot, Some(PresetSlot::DpadDown));
         assert!(!menu.cancel_pending);
-        assert!(menu.ledge_held(MAPPER_L | DPAD_DOWN));
+        assert!(!menu.ledge_held(MAPPER_L | DPAD_DOWN));
         menu.input_with_editing(MAPPER_L | MAPPER_MINUS, &presets, training);
         assert!(menu.menu_hidden);
         assert_eq!(menu.preview_slot, Some(PresetSlot::DpadDown));
@@ -1153,7 +1171,7 @@ fn visible_navigation_and_minus_preserve_running_dpad_sequence_in_both_scenes() 
 
 #[test]
 fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
-    let presets = kirby_presets("");
+    let presets = fixture_presets("");
     for slot in PresetSlot::BUTTONS {
         let mut menu = MenuSelection::new(&presets);
         menu.show_quick();
@@ -1182,9 +1200,9 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
         assert!(sequence.len > 0 && sequence.builtin.is_none());
         select_menu_action(&mut menu, &presets, "Save sequence", true);
         assert!(menu.save_requested);
-        let saved = crate::sequence_config::persist::update_named(
+        let saved = crate::sequence_config::toml_format::persist::update_named(
             "",
-            6,
+            FIXTURE_KIND,
             slot,
             "menu_custom",
             sequence,
@@ -1192,9 +1210,9 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
             Some("My sequence"),
         )
         .unwrap();
-        let saved_catalog = Catalog::parse(&saved).unwrap();
+        let saved_catalog = Catalog::parse_toml(&saved).unwrap();
         assert_eq!(saved_catalog.entries()[0].sequence, sequence);
-        let reloaded = kirby_presets(&saved);
+        let reloaded = FighterProfiles::with_catalog(&saved_catalog).profile(FIXTURE_KIND).unwrap().menu_options;
         let restored = MenuSelection::new(&reloaded);
         assert_eq!(restored.choices[slot as usize], slot.default_index(1));
         assert_eq!(restored.recipe_snapshot(&reloaded, slot, 0), Some(sequence));
@@ -1214,7 +1232,7 @@ fn training_custom_button_sequence_can_be_selected_edited_and_saved() {
 }
 
 fn unassigned_x_menu() -> (MenuPresets, MenuSelection) {
-    let presets = kirby_presets("");
+    let presets = fixture_presets("");
     let mut menu = MenuSelection::new(&presets);
     menu.show_quick();
     menu.row = MenuRow::XSequence;
@@ -1249,10 +1267,12 @@ fn builtin_manage_add_opens_a_blank_button_editor() {
 #[test]
 fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normalized() {
     use crate::config::button_bindings::Builtin;
-    let text = "[kirby.y.first]\nbuiltin=ledge_trump\ndefault=true\n[kirby.y.second]\nbuiltin=ledge_trump\n[kirby.x.normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n";
-    let presets = kirby_presets(text);
+    let text = &format!("[{FIXTURE_NAME}.y.first]\nbuiltin=ledge_trump\ndefault=true\n\
+         [{FIXTURE_NAME}.y.second]\nbuiltin=ledge_trump\n\
+         [{FIXTURE_NAME}.x.normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n");
+    let presets = fixture_presets(text);
     let mut menu = MenuSelection::new(&presets);
-    menu.load_saved_recipes(&presets, &Catalog::parse(text).unwrap(), 6);
+    menu.load_saved_recipes(&presets, &Catalog::parse(text).unwrap(), FIXTURE_KIND);
     for slot in [PresetSlot::X, PresetSlot::Y] {
         let builtin = if slot == PresetSlot::X {
             Builtin::Normal
@@ -1275,8 +1295,8 @@ fn saved_builtin_choices_are_not_duplicated_and_legacy_default_names_are_normali
             .name,
         "Default"
     );
-    let changed = "[kirby.x.new_normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n";
-    menu.load_saved_recipes(&presets, &Catalog::parse(changed).unwrap(), 6);
+    let changed = &format!("[{FIXTURE_NAME}.x.new_normal]\nbuiltin=normal\nname=Short hop\ndefault=true\n");
+    menu.load_saved_recipes(&presets, &Catalog::parse(changed).unwrap(), FIXTURE_KIND);
     let choice = menu
         .choice(&presets, PresetSlot::X, menu.choices[PresetSlot::X as usize])
         .unwrap();

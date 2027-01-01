@@ -1,6 +1,7 @@
 //! Exercise the production completion handler, including maintenance consuming
 //! results before the next input poll. No native runtime or SD access.
 use super::*;
+use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
@@ -42,8 +43,8 @@ fn reaction_cache_publishes_new_recipe_on_the_revision_that_added_it() {
     cache.refresh_rules(kind, &mut selection, &presets);
     assert!(cache.rules_for(kind, &selection).is_none());
 
-    let saved = Catalog::parse(
-        "[kirby.auto_react.new_read]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n",
+    let saved = Catalog::parse_toml(
+        "[kirby.auto_react.new_read]\nstart_delay=0\nreaction='auto_roll:40:12'\nactions='up_special:4'\n",
     ).unwrap();
     selection.load_saved_recipes(&presets, &saved, kind);
     cache.refresh_rules(kind, &mut selection, &presets);
@@ -149,9 +150,9 @@ fn saved_custom_buttons_rearm_after_browsing_navigation_and_respawn() {
     let profile = PROFILES.get_or_init(FighterProfiles::default).profile(kind).unwrap();
     let mut source = String::new();
     for name in ["x", "y", "dpad_up", "dpad_down", "dpad_left", "dpad_right", "l3", "r3"] {
-        source.push_str(&format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=0\nactions=press:a:3\n"));
+        source.push_str(&format!("[kirby.{name}.custom]\ndefault=true\nstart_delay=0\nactions='press:a:3'\n"));
     }
-    let catalog = Catalog::parse(&source).unwrap();
+    let catalog = Catalog::parse_toml(&source).unwrap();
     let config = LiveConfig::default();
     for training in [false, true] {
         let mut menu = SettingsMenu::default();
@@ -220,13 +221,10 @@ fn auto_tilt_switch_controls_all_configured_directions() {
 }
 
 #[test]
-fn retained_presentation_dispatches_training_tuning_saves_without_gameplay_scope() {
-    check_retained_tuning_save(true);
-}
-
-#[test]
-fn retained_presentation_dispatches_tuning_saves_outside_training() {
-    check_retained_tuning_save(false);
+fn retained_presentation_saves_tuning_without_gameplay_scope_inside_and_outside_training() {
+    for training in [false, true] {
+        check_retained_tuning_save(training);
+    }
 }
 
 fn check_retained_tuning_save(training: bool) {
@@ -302,9 +300,9 @@ fn copied_scene_permission_expires_and_defers_contended_publication() {
 fn match_entry_selection_and_reset_fit_the_native_callback_stack() {
     let profiles = std::sync::Arc::new(FighterProfiles::default());
     std::thread::Builder::new().stack_size(64 * 1024).spawn(move || {
-        for kind in [6, 15, kirby_assist_core::fighters::fighter_kinds::LUCINA] {
-            let profile = profiles.profile(kind).unwrap();
-            let mut selection = new_selection_from_library(profile, kind, &AssistSettings::default(), true, true, None).unwrap();
+        for profile in profiles.all_profiles() {
+            let kind = profile.fighter_kind;
+            let mut selection = new_selection_from_library(profile, kind, true, true, None).unwrap();
             assert_eq!(selection.y_fighter_kind, kind);
             selection.begin_match();
             selection.input_with_permissions(0, &profile.menu_options, true, false);
@@ -328,7 +326,7 @@ fn defensive_switches_round_trip_between_live_fighter_selections() {
     saved.lock().unwrap().tuning.insert(kind, values);
     for id in [kind, other, kind] {
         let selection = new_selection_from_library(
-            profiles.profile(id).unwrap(), id, &AssistSettings::default(), true, true, Some(&saved),
+            profiles.profile(id).unwrap(), id, true, true, Some(&saved),
         ).unwrap();
         menu.kind = Some(id);
         menu.scope = true;
@@ -355,7 +353,6 @@ fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
     assert!(new_selection_from_library(
         profile,
         kind,
-        &AssistSettings::default(),
         true,
         true,
         Some(&saved)
@@ -365,7 +362,6 @@ fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
     assert!(new_selection_from_library(
         profile,
         kind,
-        &AssistSettings::default(),
         true,
         true,
         Some(&saved)
@@ -377,7 +373,7 @@ fn initial_selection_defers_contended_catalog_and_retries_saved_defaults() {
 fn missing_sequence_library_preserves_r3_and_physical_y_for_every_fighter() {
     for profile in FighterProfiles::default().all_profiles() {
         let mut selection = new_selection_from_library(
-            profile, profile.fighter_kind, &AssistSettings::default(), true, true, None,
+            profile, profile.fighter_kind, true, true, None,
         ).unwrap();
         let presets = &profile.menu_options;
         selection.input(0, presets);
@@ -391,7 +387,7 @@ fn missing_sequence_library_preserves_r3_and_physical_y_for_every_fighter() {
 }
 
 fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) {
-    let presets = &profiles.profile(15).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     selection.input(0, presets);
     let navigation = buttons & kirby_assist_core::shared::native_input::MAPPER_DPAD_BUTTONS != 0;
     selection.input(
@@ -406,15 +402,13 @@ fn tap(selection: &mut MenuSelection, profiles: &FighterProfiles, buttons: u32) 
 }
 
 fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, label: &str) {
-    let presets = &profiles.profile(15).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     selection.input(MAPPER_L, presets);
+    let controls = selection.menu_actions();
+    let index = controls.iter().position(|action| *action == label).unwrap();
     selection.input(MAPPER_L | MENU_STICK_CLICK, presets);
     selection.input(MAPPER_L, presets);
-    let index = selection
-        .menu_actions()
-        .iter()
-        .position(|action| *action == label)
-        .unwrap();
+    if controls.len() == 1 { return; }
     for _ in 0..index {
         selection.input(
             MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT,
@@ -435,14 +429,14 @@ fn select_action(selection: &mut MenuSelection, profiles: &FighterProfiles, labe
 fn unavailable_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
     let _guard = save_test_guard();
     let profiles = FighterProfiles::default();
-    let presets = &profiles.profile(15).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     {
         let mut selection = MenuSelection::new(presets);
         selection.row = MenuRow::Roll;
         selection.choices[PresetSlot::Roll as usize] = usize::MAX;
         selection.save_requested = true;
         selection.default_requested = true;
-        request_saves(&mut selection, 15, presets, false);
+        request_saves(&mut selection, FIXTURE_KIND, presets, false);
         assert_eq!(
             selection.save_status.as_deref(),
             Some("Menu controller unavailable; reopen the menu to save")
@@ -454,7 +448,7 @@ fn unavailable_menu_save_requests_are_rejected_before_capturing_recipe_jobs() {
         );
         assert!(!save::busy());
         let revision = selection.revision;
-        request_saves(&mut selection, 15, presets, false);
+        request_saves(&mut selection, FIXTURE_KIND, presets, false);
         assert_eq!(
             selection.revision, revision,
             "a handled request must not retry every poll"
@@ -466,10 +460,10 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
-            &Catalog::parse("[bowser.roll.saved]\nstart_delay=2\nactions=shield:4,grab\n").unwrap(),
+            &Catalog::parse_toml(&format!("[{FIXTURE_NAME}.roll.saved]\nstart_delay=2\nactions='shield:4,grab'\n")).unwrap(),
         )
         .unwrap();
-    let presets = &profiles.profile(15).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut selection = MenuSelection::new(presets);
     selection.show();
     selection.row = MenuRow::Roll;
@@ -492,7 +486,7 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
     assert_eq!(sequence.start_delay, 3);
     let revision = selection.recipe_revision;
     let result = save::ResultMessage {
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kind: FIXTURE_KIND,
         slot: PresetSlot::Roll,
         index: 0,
         choice: Some("saved".into()),
@@ -503,10 +497,10 @@ fn prepared() -> (FighterProfiles, SettingsMenu, save::ResultMessage, Sequence) 
         tuning: None,
     };
     let menu = SettingsMenu {
-        selections: [(15, selection)].into(),
-        kind: Some(15),
+        selections: [(FIXTURE_KIND, selection)].into(),
+        kind: Some(FIXTURE_KIND),
         resolved: SelectionCache {
-            revision: Some((15, revision, false)),
+            revision: Some((FIXTURE_KIND, revision, false)),
             ..Default::default()
         },
         view_revision: Some(0),
@@ -571,7 +565,7 @@ fn gameplay_button_tapes_survive_non_training_menu_routing() {
     let mut profiles = FighterProfiles::default();
     profiles
         .add_sequence_choices(
-            &Catalog::parse("[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions=press:a:4\n")
+            &Catalog::parse_toml("[kirby.x.gameplay]\ndefault=true\nstart_delay=0\nactions='press:a:4'\n")
                 .unwrap(),
         )
         .unwrap();
@@ -618,7 +612,7 @@ fn unavailable_menu_samples_clear_routed_input_and_preserve_real_button_edges() 
     menu.scope = true;
     menu.ledge_held = true;
     menu.input(MenuInput {
-        fighter_kind: Some(15),
+        fighter_kind: Some(FIXTURE_KIND),
         buttons: MAPPER_MINUS,
         physical: MAPPER_MINUS,
         training: true,
@@ -628,10 +622,10 @@ fn unavailable_menu_samples_clear_routed_input_and_preserve_real_button_edges() 
     assert_eq!(menu.builtin_consumed, 0);
     assert_eq!(menu.native_buttons, MAPPER_MINUS);
     assert!(!menu.scope && !menu.ledge_held);
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     assert!(selection.preview_slot.is_none());
     let p = FighterProfiles::default();
-    let options = &p.profile(15).unwrap().menu_options;
+    let options = &p.profile(FIXTURE_KIND).unwrap().menu_options;
     let hidden = selection.menu_hidden;
     selection.input(MAPPER_MINUS, options);
     assert_eq!(
@@ -647,8 +641,8 @@ fn maintenance_acknowledgement_commits_the_first_edit_and_invalidates_runtime_ca
     menu.apply_save_result(result, Some(&profiles));
     assert!(menu.resolved.playback.is_none());
     assert!(menu.resolved.revision.is_none() && menu.view_revision.is_none());
-    let presets = &profiles.profile(15).unwrap().menu_options;
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     assert_eq!(
         selection
             .choice(presets, PresetSlot::Roll, 0)
@@ -679,8 +673,8 @@ fn stale_completion_never_overwrites_a_newer_edit_or_a_different_recipe() {
     let _guard = save_test_guard();
     for wrong_identity in [false, true] {
         let (profiles, mut menu, mut result, sequence) = prepared();
-        let presets = &profiles.profile(15).unwrap().menu_options;
-        let selection = menu.selections.get_mut(&15).unwrap();
+        let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+        let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
         tap(
             selection,
             &profiles,
@@ -694,7 +688,7 @@ fn stale_completion_never_overwrites_a_newer_edit_or_a_different_recipe() {
             result.choice = Some("another_recipe".into());
         }
         menu.apply_save_result(result, Some(&profiles));
-        let selection = menu.selections.get(&15).unwrap();
+        let selection = menu.selections.get(&FIXTURE_KIND).unwrap();
         assert_eq!(
             selection.recipe_snapshot(presets, PresetSlot::Roll, 0),
             Some(newer)
@@ -734,10 +728,10 @@ fn confirmed_match_end_preserves_profiles_but_releases_actionable_metadata() {
     // remains a separate deferred-cleanup path in production.
     assert!(!super::super::MASTER_IN_MATCH.load(std::sync::atomic::Ordering::Acquire));
     menu.end_match();
-    assert!(menu.selections.contains_key(&15));
+    assert!(menu.selections.contains_key(&FIXTURE_KIND));
     assert!(menu.kind.is_none());
     assert!(!menu.scope && !menu.ledge_held);
-    assert!(menu.selections[&15].preview_slot.is_none());
+    assert!(menu.selections[&FIXTURE_KIND].preview_slot.is_none());
     assert!(menu.resolved.rules.is_none() && menu.resolved.revision.is_none());
     assert!(menu.resolved.settings.is_none() && menu.resolved.playback.is_none());
     assert!(menu.view_revision.is_none());
@@ -862,26 +856,26 @@ fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizi
     PROFILES.get_or_init(FighterProfiles::default);
     let (_, mut menu, _, _) = prepared();
     let input = |buttons| MenuInput { training: true, ..browsing_input(buttons) };
-    let selection = menu.selections.get(&15).unwrap();
+    let selection = menu.selections.get(&FIXTURE_KIND).unwrap();
     let choices = selection.choices;
     let recipe_revision = selection.recipe_revision;
     menu.input_retained_presentation(input(0));
     menu.input_retained_presentation(input(MAPPER_MINUS));
-    assert_eq!(menu.kind, Some(15));
-    assert_eq!(menu.selections[&15].choices, choices);
-    assert_eq!(menu.selections[&15].recipe_revision, recipe_revision);
+    assert_eq!(menu.kind, Some(FIXTURE_KIND));
+    assert_eq!(menu.selections[&FIXTURE_KIND].choices, choices);
+    assert_eq!(menu.selections[&FIXTURE_KIND].recipe_revision, recipe_revision);
     assert!(!menu.scope && !menu.ledge_held);
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     selection.menu_hidden = false;
     selection.row = MenuRow::Neutral;
     selection.input_with_editing(
         0,
-        &PROFILES.get().unwrap().profile(15).unwrap().menu_options,
+        &PROFILES.get().unwrap().profile(FIXTURE_KIND).unwrap().menu_options,
         true,
     );
     selection.input_with_editing(
         MAPPER_L | MAPPER_DPAD_UP,
-        &PROFILES.get().unwrap().profile(15).unwrap().menu_options,
+        &PROFILES.get().unwrap().profile(FIXTURE_KIND).unwrap().menu_options,
         true,
     );
     let consumed = menu.input_retained_presentation(input(MAPPER_L | MAPPER_DPAD_UP));
@@ -895,9 +889,9 @@ fn retained_presentation_routes_menu_input_without_losing_selection_or_authorizi
 fn blocked_binding_starts_do_not_cancel_an_active_sequence_preview() {
     let _guard = save_test_guard();
     let (profiles, mut menu, _, _) = prepared();
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     selection.preview_slot = Some(PresetSlot::Roll);
-    let options = &profiles.profile(15).unwrap().menu_options;
+    let options = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     route_input(selection, options, routed_input(0, true, true));
     assert_eq!(selection.preview_slot, Some(PresetSlot::Roll));
 }
@@ -906,8 +900,8 @@ fn blocked_binding_starts_do_not_cancel_an_active_sequence_preview() {
 fn browsing_recipe_editor_outside_training_cannot_start_playback() {
     let _guard = save_test_guard();
     let (profiles, mut menu, _, _) = prepared();
-    let p = &profiles.profile(15).unwrap().menu_options;
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let p = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     selection.menu_hidden = false;
     selection.recipe_editing = true;
     selection.quick_menu = false;
@@ -928,8 +922,8 @@ fn browsing_recipe_editor_outside_training_cannot_start_playback() {
 fn a_connected_menu_saves_recipe_edits_outside_training() {
     let _guard = save_test_guard();
     let (profiles, mut menu, _, expected) = prepared();
-    let presets = &profiles.profile(15).unwrap().menu_options;
-    let selection = menu.selections.get_mut(&15).unwrap();
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
+    let selection = menu.selections.get_mut(&FIXTURE_KIND).unwrap();
     let sample = |buttons| routed_input(buttons, false, true);
     route_input(selection, presets, sample(0));
     selection.menu_action_cursor = selection.menu_actions().iter().position(|action| *action == "Save sequence");
@@ -949,7 +943,7 @@ fn a_connected_menu_saves_recipe_edits_outside_training() {
         assert_eq!(job.sequence.start_delay, 3);
         Ok(true)
     });
-    request_saves(selection, 15, presets, true);
+    request_saves(selection, FIXTURE_KIND, presets, true);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let result = loop {
         if let Some(result) = save::poll() {
@@ -972,13 +966,17 @@ fn fighter_switch_preserves_pending_edits_and_revokes_old_action_scope() {
     let (profiles, mut menu, result, sequence) = prepared();
     menu.scope = true;
     menu.ledge_held = true;
-    menu.switch_fighter(0);
-    assert!(menu.selections[&15].has_edits());
+    let other = profiles.all_profiles()
+        .map(|profile| profile.fighter_kind)
+        .find(|&kind| kind != FIXTURE_KIND)
+        .expect("switching fighters needs a second profile");
+    menu.switch_fighter(other);
+    assert!(menu.selections[&FIXTURE_KIND].has_edits());
     menu.apply_save_result(result, Some(&profiles));
-    let saved = &menu.selections[&15];
+    let saved = &menu.selections[&FIXTURE_KIND];
     assert!(!saved.recipe_modified(PresetSlot::Roll));
-    assert_eq!(saved.recipe_snapshot(&profiles.profile(15).unwrap().menu_options, PresetSlot::Roll, 0), Some(sequence));
-    assert_eq!(menu.kind, Some(0));
+    assert_eq!(saved.recipe_snapshot(&profiles.profile(FIXTURE_KIND).unwrap().menu_options, PresetSlot::Roll, 0), Some(sequence));
+    assert_eq!(menu.kind, Some(other));
     assert!(!menu.scope && !menu.ledge_held);
     assert!(menu.resolved.revision.is_none() && menu.resolved.settings.is_none());
 }
@@ -1001,13 +999,8 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         }
     }
     let _guard = save_test_guard();
-    // A union of the host adapters' startup fixtures keeps their OnceLock
-    // independent of test order. This instance loads its own editor records.
-    let profiles=PROFILES.get_or_init(||{
-        let c=Catalog::parse("[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n[bowser.auto_react.roll]\nstart_delay=0\nreaction=auto_roll:30:12\nactions=up_special:4,drift:opponent:1:69\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_spot_dodge:25:10\nactions=up_special:4\n[bowser.auto_react.air]\nstart_delay=0\nreaction=auto_air_dodge:35:19\nactions=up_special:4\n[bowser.auto_react.dodge_grab]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n[yoshi.auto_react.custom_spot]\nstart_delay=0\nreaction=auto_spot_dodge:10:3\nactions=down_smash:1\n").unwrap();
-        let mut p=FighterProfiles::default();p.add_sequence_choices(&c).unwrap();p
-    });
-    let presets = &profiles.profile(15).unwrap().menu_options;
+    let profiles = PROFILES.get_or_init(FighterProfiles::default);
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let rows = [
         MenuRow::Neutral,
         MenuRow::Jump,
@@ -1040,7 +1033,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         "r3",
     ] {
         source.push_str(&format!(
-            "[bowser.{slot}.editor_save]\nstart_delay=2\nactions=shield:4,grab\n"
+            "[{FIXTURE_NAME}.{slot}.editor_save]\nstart_delay=2\nactions='shield:4,grab'\n"
         ));
     }
     let events = [
@@ -1053,11 +1046,11 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     ];
     for event in events {
         source.push_str(&format!(
-            "[bowser.auto_react.{event}]\nstart_delay=0\nreaction={event}:10:12\nactions=up_special:4\n"
+            "[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\nreaction='{event}:10:12'\nactions='up_special:4'\n"
         ));
     }
-    source.push_str("[bowser.x.builtin_normal]\nbuiltin=normal\n");
-    let catalog = Catalog::parse(&source).unwrap();
+    source.push_str(&format!("[{FIXTURE_NAME}.x.builtin_normal]\nbuiltin='normal'\n"));
+    let catalog = Catalog::parse_toml(&source).unwrap();
     JOBS.lock().unwrap().clear();
     *save::TEST_OPERATION.lock().unwrap() = Some(record);
     let _hook = Hook;
@@ -1065,7 +1058,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         menu.input(MenuInput {
             available: true,
             bindings_blocked: true,
-            fighter_kind: Some(15),
+            fighter_kind: Some(FIXTURE_KIND),
             buttons,
             physical: buttons,
             mash_default: true,
@@ -1077,26 +1070,26 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     };
     let save_action = |menu: &mut SettingsMenu| {
         sample(menu, MAPPER_L);
-        if menu.selections[&15].tuning_page {
-            assert!(menu.selections[&15].tuning_row >= kirby_assist_core::fighters::fighter_tuning::COUNT);
+        if menu.selections[&FIXTURE_KIND].tuning_page {
+            assert!(menu.selections[&FIXTURE_KIND].tuning_row >= kirby_assist_core::fighters::fighter_tuning::COUNT);
             sample(menu, MAPPER_L | MENU_STICK_CLICK);
             sample(menu, MAPPER_L);
-            assert!(menu.selections[&15].menu_action_cursor.is_none());
+            assert!(menu.selections[&FIXTURE_KIND].menu_action_cursor.is_none());
             sample(menu, MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_DOWN);
             sample(menu, MAPPER_L);
-            assert!(menu.selections[&15].tuning_row < kirby_assist_core::fighters::fighter_tuning::COUNT);
+            assert!(menu.selections[&FIXTURE_KIND].tuning_row < kirby_assist_core::fighters::fighter_tuning::COUNT);
         }
         sample(
             menu,
             MAPPER_L | MENU_STICK_CLICK,
         );
         sample(menu, MAPPER_L);
-        let action = if menu.selections[&15].tuning_page {
+        let action = if menu.selections[&FIXTURE_KIND].tuning_page {
             "Save fighter settings"
         } else {
             "Save sequence"
         };
-        let index = menu.selections[&15]
+        let index = menu.selections[&FIXTURE_KIND]
             .menu_actions()
             .iter()
             .position(|label| *label == action)
@@ -1118,7 +1111,7 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         .chain([(MenuRow::XSequence, "builtin_normal")])
     {
         let mut selection = MenuSelection::new(presets);
-        selection.load_saved_recipes(presets, &catalog, 15);
+        selection.load_saved_recipes(presets, &catalog, FIXTURE_KIND);
         selection.input_with_editing(0, presets, true);
         selection.show();
         selection.row = row;
@@ -1147,13 +1140,13 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
         }
         assert!(selection.recipe_editing, "{row:?} / {choice}");
         let mut menu = SettingsMenu {
-            kind: Some(15),
-            selections: [(15, selection)].into(),
+            kind: Some(FIXTURE_KIND),
+            selections: [(FIXTURE_KIND, selection)].into(),
             ..Default::default()
         };
         let before = JOBS.lock().unwrap().len();
         save_action(&mut menu);
-        let status = menu.selections[&15].save_status.as_deref().unwrap();
+        let status = menu.selections[&FIXTURE_KIND].save_status.as_deref().unwrap();
         // The fast host worker may finish during the release-input sample.
         assert!(
             status.starts_with("Saving now") || status.starts_with("Saved to fighter TOML"),
@@ -1180,12 +1173,12 @@ fn every_training_editor_dispatches_menu_save_without_gameplay_input_permission(
     selection.set_training_category(3);
     selection.tuning.set("auto_spacing_poke", "2").unwrap();
     let mut menu = SettingsMenu {
-        kind: Some(15),
-        selections: [(15, selection)].into(),
+        kind: Some(FIXTURE_KIND),
+        selections: [(FIXTURE_KIND, selection)].into(),
         ..Default::default()
     };
     save_action(&mut menu);
-    let status = menu.selections[&15].save_status.as_deref().unwrap();
+    let status = menu.selections[&FIXTURE_KIND].save_status.as_deref().unwrap();
     assert!(
         status.starts_with("Saving now") || status.starts_with("Saved to fighter TOML"),
         "fighter settings: {status}"
@@ -1236,7 +1229,7 @@ fn maintenance_deletion_cancels_once_when_gameplay_can_accept_it() {
     menu.apply_save_result(result, Some(&profiles));
     let input = MenuInput {
         gameplay: true,
-        fighter_kind: Some(15),
+        fighter_kind: Some(FIXTURE_KIND),
         available: true,
         bindings_blocked: false,
         ..MenuInput::from_controller(&LiveConfig::default(), 0, true)
@@ -1343,12 +1336,12 @@ fn batch_completion_preserves_newer_recipe_edits_before_tuning_completion() {
         }
         menu.pending_batch = Some(std::sync::Arc::new(vec![
             save::Job {
-                kind: 15, slot: PresetSlot::Roll, index: 0, choice: "saved".into(),
+                kind: FIXTURE_KIND, slot: PresetSlot::Roll, index: 0, choice: "saved".into(),
                 name: None, delete: false, make_default: false, allow_new: false,
                 sequence, tuning: None,
             },
             save::Job {
-                kind: 15, slot: PresetSlot::Neutral, index: 0, choice: String::new(),
+                kind: FIXTURE_KIND, slot: PresetSlot::Neutral, index: 0, choice: String::new(),
                 name: None, delete: false, make_default: false, allow_new: false,
                 sequence: Sequence::default(), tuning: Some(tuning),
             },

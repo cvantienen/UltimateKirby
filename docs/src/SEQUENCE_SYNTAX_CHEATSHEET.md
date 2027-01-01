@@ -23,7 +23,7 @@ A press followed by the same held button is one continuous press unless a releas
 | `default` | `true` / `false`; false | Startup choice; at most one true per fighter/slot |
 | `timeout` | Integer 1–3600; 3600 | Total native-progress sequence timeout |
 | `spatial_timeout` | Integer 1–3600; 60 | Timeout for supported spatial/range steps |
-| `ground_only` | `true` / `false`; false | Stop when airborne; automatic direct Up-B has its existing tracking exception |
+| `ground_only` | `true` / `false`; false | Require ground. A confirmed automatic up special can continue its saved inputs in the air. |
 | `while_held` | `true` / `false`; false | Supported held-button playback; Auto-react responses are one committed execution |
 | `reaction` | `EVENT:MAX_X:MAX_Y` for a supported event. Omit for a manual recipe | Observation trigger and distance limits |
 | `builtin` | See button assignments below | Select a native input helper on a button row; no actions, active reaction, loop, ground-only flag or nonzero delay |
@@ -152,12 +152,14 @@ actions = "if_facing_opponent, press:r:4, else_facing, up_special:4, end_facing"
 Add `reaction = "EVENT:MAX_X:MAX_Y"` to associate one tape with a supported automatic event. See [reaction rules](ASSISTS.md#reaction-rules) for the six events and their admission. Omit `reaction` for manual choices.
 
 ```toml
-[bowser.auto_react.practice_reaction]
+[mario.auto_react.practice_reaction]
 name = "Practice roll response"
 start_delay = 0
-reaction = "auto_roll:40:12"
-actions = "up_special:4, drift:opponent:1:69"
+reaction = "auto_roll:10:12"
+actions = "down_tilt:1"
 ```
+
+Replace the fighter name with your profile key and edit the existing event if one is already present. A direct up special starts with `up_special` or an equivalent upward B press at zero delay. To steer afterward, add an explicit `drift` step with a duration appropriate to the move.
 
 The editor exposes the selected event's maximum X distance, height, and response tape. Legacy priority, side, minimum-range, and long-form reaction fields are rejected.
 
@@ -171,9 +173,9 @@ actions = "short_hop:1"
 default = true
 ```
 
-A button recipe can set `while_held = true` to repeat its tape. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, or `"l_mode_swap"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older `ledge_assist` and `turbo_teabag` entries still load. A saved `counter_hold` binding works only on Lucina’s Y while held. `counter_toggle` is inactive. A manual `actions = "down_special:4"` recipe still works. [Controls](CONTROLS.md#controller-layouts)
+Set `while_held = true` to repeat a button recipe. Releasing the button finishes the current pass and prevents another repeat. If a pass ends on an input with no delay before the next pass, Assist inserts a neutral frame so the game sees a fresh press. A final wait or a start delay already supplies the release. For a built-in, use `builtin = "normal"`, `"ledge_trump"`, or `"l_mode_swap"`. Default uses stable ID `__normal_button`. Omit actions and active reaction/loop settings from a built-in entry. Older `ledge_assist` and `turbo_teabag` entries still load. On [supported fighters](FIGHTERS.md), `builtin = "counter_hold"` works only while holding physical Y. Old `counter_toggle` entries load as normal button input. A manual `actions = "down_special:4"` recipe still works. [Controls](CONTROLS.md#controller-layouts)
 
-Put generic recipe starters in optional `templates.toml`. Use **Actions → Use sequence or template** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
+Put generic recipe starters in optional `templates.toml`. Use **Load steps** to apply one to a fighter. Templates can hold timings, actions and `ground_only`. Keep default, mode, built-in, active reaction, and held-loop out of a template.
 
 ```toml
 [template.quick_shield]
@@ -205,7 +207,7 @@ The reaction tokens are `off`, `auto_roll`, `auto_spot_dodge`, `auto_air_dodge`,
 
 ## Fighter setting bounds
 
-Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. Only Kirby and Lucina default to turning for down tilt. Forward and up default off. Only Kirby has trip and first-hit forward-air follow-ups. Delete retired `counter_*` and `reflect_*` fighter settings before loading; the parser rejects them. Check [settings](SETTINGS_REFERENCE.md#fighter-overrides) for defaults and selector numbers.
+Use the matching profile’s settings section. Every fighter can opt into idle crouch (off by default) and configure tilt turning. All turn directions start off. The supplied Kirby and Lucina files enable down tilt. Lucina also enables up tilt. Only Kirby has trip and first-hit forward-air follow-ups. Delete retired `counter_*` and `reflect_*` fighter settings before loading; the parser rejects them. Check [settings](SETTINGS_REFERENCE.md#fighter-overrides) for defaults and selector numbers.
 
 | Fighter key | Accepted range | Purpose |
 | --- | --- | --- |

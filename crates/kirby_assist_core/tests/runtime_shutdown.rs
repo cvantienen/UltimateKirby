@@ -589,7 +589,7 @@ fn startup_and_reconnect_require_fresh_matching_ownership_without_allocating_a_m
 }
 
 mod game {
-    pub use kirby_assist_core::shared::native_input::controller_index;
+    include!("support/controller_route.rs");
     pub type Object = u8;
     pub fn object_pointer_aligned(object: *const Object) -> bool {
         !object.is_null() && (object as usize).is_multiple_of(std::mem::align_of::<usize>())
@@ -766,7 +766,7 @@ fn suspended_scripts_release_only_the_cancelled_reservation_before_resampling() 
 }
 
 #[test]
-fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
+fn held_spacing_and_safety_cannot_interrupt_an_active_reaction() {
     use kirby_assist_core::assistance::controller::action_owner::Intent;
     let mut state = State::new();
     state.presentation.settings_menu = Some(Menu { selection_state: usize::MAX, ledge_held: false });
@@ -783,6 +783,8 @@ fn held_spacing_keeps_admitted_reaction_until_a_real_preemption() {
     state.cancel_non_owner(winner);
     assert_eq!(state.combat.reactions.output().owned, 1);
     let winner = state.delivery.action_owner.select(true, &[roll, spacing, safety]);
+    assert_eq!(winner, Some(Owner::AutoReact));
+    let winner = state.delivery.action_owner.select(true, &[spacing, safety]);
     assert_eq!(winner, Some(Owner::Safety));
     state.cancel_non_owner(winner);
     assert_eq!(state.combat.reactions.output().owned, 0);
@@ -914,19 +916,20 @@ fn missing_sample_revokes_only_the_configured_controller() {
     let _serial = SERIAL.lock().unwrap();
     let ticket = seed();
     READY_GO.store(true, Ordering::Relaxed);
-    #[repr(C)]
-    struct Wrapper {
-        prefix: [u8; 0x10],
-        controller: *mut controller::Controller,
-    }
-    let poll = |index, npad, connected| {
-        let mut pad: controller::Controller = unsafe { std::mem::zeroed() };
-        pad.npad = npad;
-        pad.connected = connected;
-        let mut wrapper = Wrapper { prefix: [0; 0x10], controller: &mut pad };
-        unsafe { runtime::suspend_unsampled_controller((&mut wrapper as *mut Wrapper).cast(), index, 0) };
+    let poll = |index, npad, connected, expected| {
+        let mut pad = controller::Controller { npad, connected, ..Default::default() };
+        let mut settled = false;
+        let missed = unsafe {
+            runtime::suspend_unsampled_controller(std::ptr::addr_of_mut!(pad).cast(), index, 0, |state| {
+                assert!(runtime::feature_activity_allowed());
+                assert!(state.delivery.missed_at.is_none());
+                assert!(state.session_route.session.accepts(ticket));
+                settled = true;
+            })
+        };
+        assert_eq!((settled, missed), (expected, expected));
     };
-    poll(1, 1, 0);
+    poll(1, 1, 0, false);
     assert!(runtime::feature_activity_allowed());
     assert!(STATE.lock().unwrap().session_route.session.accepts(ticket));
     {
@@ -936,7 +939,8 @@ fn missing_sample_revokes_only_the_configured_controller() {
             local: 7, generation: 1, update: 9,
         });
     }
-    poll(0, 0, 1);
+    poll(1, 1, 1, false);
+    poll(0, 0, 1, true);
     assert!(!runtime::feature_activity_allowed());
     {
         let state = STATE.lock().unwrap();
@@ -944,10 +948,10 @@ fn missing_sample_revokes_only_the_configured_controller() {
         assert!(state.session_route.current_human(0, Instant::now(), SESSION_OBSERVATION_GAP).is_none());
         assert!(state.delivery.request_seen.is_none());
     }
-    poll(0, 0, 1);
+    poll(0, 0, 1, false);
     assert!(!STATE.lock().unwrap().session_route.session.accepts(ticket));
     assert!(STATE.lock().unwrap().presentation.menu_battle_active);
-    poll(0, 0, 0);
+    poll(0, 0, 0, false);
     assert_clean(ticket);
 }
 

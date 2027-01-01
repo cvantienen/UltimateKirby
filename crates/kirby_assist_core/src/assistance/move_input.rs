@@ -151,8 +151,7 @@ impl UpBFlow {
     /// Native confirmation and lifecycle checks before the tape is sampled.
     pub fn advance(&mut self, context: gameplay::GameplayContext, kind: i32) -> UpBVerdict {
         use crate::fighters::native_states::{status, ESCAPE, ESCAPE_AIR_SLIDE, ESCAPE_F, GUARD_DAMAGE};
-        let native =
-            crate::assistance::reaction_rules::automatic_up_b_status(kind, context.status, context.previous_status);
+        let native = crate::fighters::native_states::up_special_status(kind, context.status);
         let confirm = match up_b_receipt::evaluate(
             self.seen,
             native,
@@ -260,23 +259,6 @@ pub(crate) mod up_b_receipt {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/unit/controller_up_b_receipt.rs"));
 }
 
-/// Less mechanical retry cadence for smash attacks. The caller still sends the
-/// first legal smash immediately; this only controls retries when native startup
-/// has not appeared. Age advances from native fighter/opponent clocks, so extra
-/// controller polls online cannot speed up or reshape the rhythm.
-pub fn smash_retry_pressed(age: f32, target: u32) -> bool {
-    if !age.is_finite() || age < 2.0 {
-        return false;
-    }
-    // Two slightly different bounded rhythms avoid every target receiving the
-    // same metronomic pattern. Both include clean release frames for fresh A.
-    let frame = age.floor() as u32;
-    if target & 1 == 0 {
-        matches!(frame % 10, 2 | 3 | 5 | 6 | 7)
-    } else {
-        matches!(frame % 11, 2 | 3 | 4 | 6 | 7 | 9)
-    }
-}
 /// Owning only left-stick aim must not erase a physical tilt-stick attack.
 /// Full automated sequences still suppress competing physical aerials/tilts.
 pub fn blocks_physical_c_stick(owned: u32) -> bool {
@@ -294,56 +276,4 @@ pub fn output(stick: [f32; 2], requested: u32) -> gameplay::ControllerOutput {
         consume_trigger: false,
         native_short_hop: false,
     }
-}
-#[derive(Clone, Copy)]
-pub enum Aerial {
-    Neutral,
-    Forward,
-    Back,
-    Up,
-    Down,
-}
-#[derive(Clone, Copy)]
-pub enum Smash {
-    Forward,
-    ForwardUp,
-    Up,
-    Down,
-}
-/// Callers provide a neutral release before this flick, and release Attack on
-/// native startup. Holding A indefinitely would charge, rather than retry.
-pub fn smash_stick(move_: Smash, facing: f32) -> [f32; 2] {
-    match move_ {
-        Smash::Forward => [facing.signum(), 0.0],
-        Smash::ForwardUp => [facing.signum(), 0.5],
-        Smash::Up => [0.0, 1.0],
-        Smash::Down => [0.0, -1.0],
-    }
-}
-pub fn aerial_stick(move_: Aerial, facing: f32) -> [f32; 2] {
-    let facing = if facing < 0.0 { -1.0 } else { 1.0 };
-    match move_ {
-        Aerial::Neutral => [0.0, 0.0],
-        Aerial::Forward => [facing, 0.0],
-        Aerial::Back => [-facing, 0.0],
-        Aerial::Up => [0.0, 1.0],
-        Aerial::Down => [0.0, -1.0],
-    }
-}
-/// Directional A is legal in native jump squat or in the air, never in a
-/// grounded turnaround. Jump-only launch avoids accidental grounded tilts.
-pub fn aerial_ready(status: i32, situation: i32) -> bool {
-    status == crate::fighters::native_states::status::JUMP_SQUAT
-        || matches!(
-            situation,
-            crate::fighters::native_states::situation::GROUND | crate::fighters::native_states::situation::AIR
-        ) && matches!(
-            status,
-            crate::fighters::native_states::status::JUMP
-                | crate::fighters::native_states::status::FALL
-                | crate::fighters::native_states::status::FALL_AERIAL
-        )
-}
-pub fn fast_fall(velocity_y: f32) -> Option<[f32; 2]> {
-    (velocity_y.is_finite() && velocity_y < -0.05).then_some([0.0, -1.0])
 }

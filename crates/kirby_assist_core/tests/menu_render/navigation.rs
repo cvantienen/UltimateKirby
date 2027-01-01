@@ -1,14 +1,14 @@
 #[test]
-fn action_bar_precedes_page_content_and_preserves_status_messages() {
+fn controls_follow_page_content_and_preserve_status_messages() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
     menu.input(0, &profile.menu_options);
     let empty = view::build(profile, &menu, false, 0).unwrap();
     let empty_text = draw(&empty, false);
-    assert!(empty_text.iter().any(|text| text == "L+R3  Actions"));
+    assert!(empty_text.iter().any(|text| text == "L+R3  Select"));
     assert!(empty_text.iter().any(|text| text == empty.commands[0].to_str().unwrap()));
     menu.save_status = Some("Save failed: device unavailable".into());
     let status = view::build(profile, &menu, false, 0).unwrap();
@@ -18,15 +18,54 @@ fn action_bar_precedes_page_content_and_preserves_status_messages() {
         let message = trace.layout_text.iter().position(|(_, text, _, _)| text == "Save failed: device unavailable").unwrap();
         let heading = trace.layout_text.iter().position(|(_, text, _, _)| text.ends_with(" / Ledge")).unwrap();
         assert!(message > heading);
-        let bar = trace.layout_text.iter().position(|(_, text, _, _)| text == "L+R3  Actions").unwrap();
-        assert!(heading < bar && bar < message);
+        let bar = trace.layout_text.iter().position(|(_, text, _, _)| text == "L+R3  Select").unwrap();
+        let content = trace.layout_text.iter().position(|(name, _, _, _)| name == "##menu_values").unwrap();
+        assert!(heading < message && message < content && content < bar);
+        assert!(!trace.text.iter().any(|t| t.contains("Actions")));
     });
 }
 
 #[test]
-fn narrow_reports_keep_navigation_and_replace_it_when_actions_open() {
+fn default_pages_show_their_controls_without_opening_a_menu() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
+    let mut menu = MenuSelection::new(&profile.menu_options);
+    menu.menu_hidden = false;
+    input(&mut menu, profile, 0, true);
+    for page in MenuSelection::PAGE_ORDER.into_iter().chain([7, 8]) {
+        match page {
+            7 => {
+                menu.set_training_category(0);
+                direct_command(&mut menu, profile, "Edit sequence", true);
+            }
+            8 => direct_command(&mut menu, profile, "Next step", true),
+            _ => menu.set_training_category(page),
+        }
+        let snapshot = view::build(profile, &menu, false, 0).unwrap();
+        assert!(snapshot.command_cursor.is_none());
+        for (w, h) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
+            render_default(&snapshot, w, h);
+            TRACE.with(|trace| {
+                let trace = trace.borrow();
+                assert!(!trace.text.iter().any(|text|
+                    matches!(text.as_str(), "Actions" | "MENU ACTIONS") || text.contains("L+R3  Actions")
+                ), "unexpected action menu on page {page}");
+                let frame = trace.finished.iter().find(|r| r.name == "##saved_options").unwrap();
+                assert!(frame.y <= frame.height + 1., "page {page}: {} / {}", frame.y, frame.height);
+                for label in &snapshot.commands {
+                    assert!(trace.layout_text.iter().any(|(name, text, y, h)|
+                        name == "##saved_options" && text.as_bytes() == label.as_bytes() && *y >= 0. && y + h <= frame.height + 1.),
+                        "page {page} at {w}, hidden {label:?} of {:?}", snapshot.commands);
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn narrow_reports_show_controls_only_on_the_connections_page() {
+    let profiles = profiles();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.appearance.width = 240;
@@ -51,28 +90,26 @@ fn narrow_reports_keep_navigation_and_replace_it_when_actions_open() {
 #[test]
 fn global_controls_are_visible_above_the_workspace() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.assistance_off = true;
-    for (page, text) in [(2, "L+L3  All assists: OFF"), (3, "L+L3  All assists: OFF"),
-        (4, "L+L3  Save settings"), (5, "L+L3  All assists: OFF")] {
+    for (page, text) in [(2, "L+L3 Assists OFF"), (3, "L+L3 Assists OFF"),
+        (4, "L+L3 Save"), (5, "L+L3 Assists OFF")] {
         menu.set_training_category(page);
         let snapshot = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&snapshot, false);
         assert!(lines.iter().any(|line| line == text));
         assert!(lines.iter().any(|line| line.contains("ZL/ZR")));
-        assert_eq!(lines.iter().any(|line| line == "L+L3  Save settings"), page == 4);
-        if page == 5 {
-            assert!(snapshot.commands.iter().any(|label| label.as_bytes() == b"Save settings"));
-        }
+        assert_eq!(lines.iter().any(|line| line == "L+L3 Save"), page == 4);
+        assert_eq!(snapshot.commands.iter().any(|label| label.as_bytes() == b"Save settings"), page == 4);
     }
 }
 
 #[test]
 fn ledge_and_button_pages_fit_their_rows_without_a_large_empty_tail() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     for page in [0, 1] {
@@ -89,7 +126,7 @@ fn ledge_and_button_pages_fit_their_rows_without_a_large_empty_tail() {
 #[test]
 fn browser_shows_only_current_breadcrumb_and_page_content() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -110,7 +147,7 @@ fn browser_shows_only_current_breadcrumb_and_page_content() {
 #[test]
 fn assistance_keeps_content_visible_without_a_tab_bar() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(2);
@@ -132,7 +169,7 @@ fn assistance_keeps_content_visible_without_a_tab_bar() {
 #[test]
 fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     menu.menu_hidden = false;
@@ -142,9 +179,9 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
         let trace = trace.borrow();
         assert_eq!(trace.begins, 1);
         assert_eq!(trace.begins, trace.ends);
-        assert!(trace.text.iter().any(|text| text.ends_with(" / TCP")));
+        assert!(trace.text.iter().any(|text| text.ends_with(" / Connections")));
         assert!(trace.text.iter().any(|text| text == "TCP 42420 / Off"));
-        for label in ["Assist sampling", "On", "L+L3  All assists: ON", "Telemetry is read-only", "Read failures", "Queued / dropped"] {
+        for label in ["Assist sampling", "On", "L+L3 Assists ON", "Live Editor 42421", "Read failures", "Queued / dropped"] {
             assert!(trace.text.iter().any(|text| text == label), "{label}");
         }
         assert_eq!(
@@ -157,7 +194,7 @@ fn telemetry_renders_in_the_menu_workspace_without_a_separate_window() {
 #[test]
 fn assistance_status_and_conflicts_share_one_read_only_page() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.set_training_category(MenuSelection::DIAGNOSTICS_CATEGORY);
     menu.menu_hidden = false;
@@ -179,13 +216,14 @@ fn assistance_status_and_conflicts_share_one_read_only_page() {
 
 
 #[test]
-fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
+fn each_page_renders_in_one_compact_pane_without_mutating_menu_state() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
-    for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
-        menu.set_training_category(category as u8);
+    for page in MenuSelection::PAGE_ORDER {
+        menu.set_training_category(page);
+        assert!(!menu.command_labels().iter().any(|label| matches!(label.as_str(), "Category" | "Layout")));
         let before = (menu.choices, menu.revision, menu.row);
         let snapshot = view::build(p, &menu, false, 0).unwrap();
         render_default(&snapshot, 1280.0, 720.0);
@@ -212,7 +250,7 @@ fn compact_menu_uses_one_pane_without_legacy_reader_or_mutation() {
 #[test]
 fn menu_spacing_tracks_text_and_center_workspace_has_no_background() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -274,7 +312,7 @@ fn explicit_same_line_columns_keep_separate_text_and_shared_vertical_position() 
 #[test]
 fn menu_font_scale_does_not_override_saved_dimensions() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     for category in [0, 3] {
         let mut menu = MenuSelection::new(&p.menu_options);
         menu.menu_hidden = false;
@@ -323,7 +361,7 @@ fn compact_controls_keep_labels_and_values_without_stretched_sliders() {
 #[test]
 fn page_bar_selects_destinations_without_entering_recipe_editor() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -340,7 +378,7 @@ fn page_bar_selects_destinations_without_entering_recipe_editor() {
 #[test]
 fn shoulder_opens_buttons_directly() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.menu_hidden = false;
@@ -353,7 +391,7 @@ fn shoulder_opens_buttons_directly() {
 #[test]
 fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     let mut sizes = Vec::new();
@@ -392,7 +430,7 @@ fn categories_fit_content_and_highlighting_settings_does_not_expand_panel() {
 #[test]
 fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
@@ -420,7 +458,7 @@ fn category_picker_fits_rows_at_handheld_and_docked_sizes_without_shrinking_text
 fn directions_adjust_appearance_settings_without_leaving_pages() {
     use kirby_assist_core::manual_controls::{DPAD_LEFT, DPAD_RIGHT, DPAD_UP};
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     input(&mut menu, p, 0, true);
@@ -462,7 +500,7 @@ fn directions_adjust_appearance_settings_without_leaving_pages() {
 #[test]
 fn refreshed_action_cards_keep_labels_and_one_context_hint() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -495,7 +533,7 @@ fn refreshed_action_cards_keep_labels_and_one_context_hint() {
 #[test]
 fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(2);
     let mut snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -523,7 +561,7 @@ fn short_toggle_page_does_not_reserve_an_eight_line_workspace() {
 #[test]
 fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, true);
     menu.set_training_category(0);
@@ -540,9 +578,9 @@ fn short_sequence_choice_list_does_not_reserve_a_third_of_the_workspace() {
 }
 
 #[test]
-fn category_selection_requires_l_and_does_not_render_legacy_actions() {
+fn stick_click_and_l_alone_leave_page_controls_unfocused() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -554,22 +592,13 @@ fn category_selection_requires_l_and_does_not_render_legacy_actions() {
     menu.set_training_category(menu.training_category);
     input(&mut menu, p, MAPPER_L, true);
     assert!(menu.dropdown_title().is_none() && !menu.recipe_editing);
-    let snapshot = view::build(p, &menu, false, 0).unwrap();
-    render_default(&snapshot, 1280.0, 720.0);
-    TRACE.with(|t| {
-        let t = t.borrow();
-        assert!(!t
-            .text
-            .iter()
-            .any(|text| text == "Details" || text == "MENU ACTIONS"));
-        assert!(!t.text.iter().any(|text| text == "Actions"));
-    });
+    assert!(menu.menu_action_cursor.is_none());
 }
 
 #[test]
 fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -579,7 +608,7 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
     assert!(initial.editor_workspace);
     let original = initial.timing.len();
     draw(&initial, false);
-    for label in ["Save sequence", "Previous step", "Next step", "Back to options"] {
+    for label in ["Save sequence", "Navigate", "Clipboard", "Back"] {
         assert!(initial.commands.iter().any(|text| text.to_str().unwrap() == label), "{label}");
     }
     assert!(!initial.commands.iter().any(|label| label.to_bytes() == b"Duplicate step"));
@@ -603,7 +632,7 @@ fn editor_tools_and_list_management_remain_available_with_direct_controls() {
 #[test]
 fn direct_controls_restore_and_undo_appearance() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -634,7 +663,7 @@ fn direct_controls_restore_and_undo_appearance() {
 #[test]
 fn sequence_browsing_hides_steps_until_editing() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.row = MenuRow::Neutral;
     let before = (menu.choices, menu.revision, menu.recipe_editing);
@@ -652,7 +681,7 @@ fn sequence_browsing_hides_steps_until_editing() {
 #[test]
 fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     let snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -662,7 +691,7 @@ fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
         .unwrap()
         .to_str()
         .unwrap()
-        .contains("Appearance -"));
+        .contains("Menu settings -"));
     assert!(!snapshot
         .body
         .iter()
@@ -672,7 +701,7 @@ fn cached_punctuation_has_font_safe_fallback_without_losing_user_text() {
 #[test]
 fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
@@ -741,7 +770,7 @@ fn full_renderer_preserves_category_content_and_balances_all_clipping_paths() {
 #[test]
 fn recipe_views_keep_focused_actions_and_save_status_visible_to_renderer() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let menu = MenuSelection::new(&p.menu_options);
     for mode in [1, 2, 3] {
         let mut snapshot = view::build(p, &menu, false, 0).unwrap();
@@ -808,7 +837,7 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
         }
     }
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, false);
     let mut cached = view::build(p, &menu, false, 0).unwrap();
@@ -828,7 +857,7 @@ fn toast_balances_styles_and_appearance_changes_invalidate_compact_cache() {
 #[test]
 fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     input(&mut menu, p, 0, false);
     for theme in 0..5 {
@@ -867,7 +896,7 @@ fn both_renderers_apply_saved_theme_and_full_panel_stays_on_screen() {
 #[test]
 fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     for (index, label) in MenuSelection::TRAINING_CATEGORIES.iter().enumerate() {
@@ -889,8 +918,8 @@ fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
     menu.appearance.width = 680;
     let actions = view::build(profile, &menu, false, 0).unwrap();
     let lines = draw(&actions, false);
-    assert!(lines.iter().any(|s| s.starts_with("Actions    1 /")));
-    assert!(lines.iter().any(|s| s == "Open Sequence Editor"));
+    assert!(lines.iter().any(|s| s.starts_with("L+R3 Confirm   1 /")));
+    assert!(lines.iter().any(|s| s == "Edit sequence"));
     assert!(!lines.iter().any(|s| s == "SEQUENCE PREVIEW"));
     assert!(!lines.iter().any(|s| s.starts_with("Hold L")));
 }
@@ -898,7 +927,7 @@ fn page_strip_tracks_every_page_and_commands_keep_the_page_visible() {
 #[test]
 fn rule_list_is_interactive_content_even_with_help_hidden() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(2);
@@ -912,7 +941,7 @@ fn rule_list_is_interactive_content_even_with_help_hidden() {
 #[test]
 fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     input(&mut menu, p, 0, true);
@@ -929,12 +958,17 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
         input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
         input(&mut menu, p, MAPPER_L, true);
         let focused = view::build(p, &menu, false, 0).unwrap();
-        if menu.diagnostics_page() || menu.appearance_page() {
+        if menu.diagnostics_page() {
             assert!(focused.command_cursor.is_none() && focused.commands.is_empty());
             continue;
         }
+        if before.commands.len() == 1 {
+            assert!(focused.command_cursor.is_none());
+            assert!(menu.assist_rule_page() || menu.save_settings_requested);
+            continue;
+        }
         assert_eq!(focused.command_cursor, Some(0));
-        assert_eq!(focused.action_bar, Some(c"L+R3 Confirm"));
+        assert!(focused.command_heading.as_ref().unwrap().to_bytes().starts_with(b"L+R3 Confirm"));
         assert_eq!(focused.body, before.body);
         assert_eq!(focused.row, before.row);
         assert_eq!(focused.location, before.location);
@@ -959,7 +993,7 @@ fn moving_command_focus_keeps_the_same_workspace_on_all_pages() {
 #[test]
 fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_actions() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&p.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -975,21 +1009,24 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
     input(&mut menu, p, MAPPER_L, true);
     input(&mut menu, p, MAPPER_L | MENU_STICK_CLICK, true);
     input(&mut menu, p, MAPPER_L, true);
-    let toolbar = view::build(p, &menu, false, 0).unwrap();
-    assert_eq!(toolbar.draft_focus, Some(0));
-    assert_eq!(toolbar.draft, editor.draft);
+    let focused_controls = view::build(p, &menu, false, 0).unwrap();
+    assert_eq!(focused_controls.draft_focus, Some(0));
+    assert_eq!(focused_controls.draft, editor.draft);
     input(&mut menu, p, MAPPER_L | kirby_assist_core::assistance::ledge_trap::DPAD_DOWN, true);
     input(&mut menu, p, MAPPER_L, true);
     direct_command(&mut menu, p, "Confirm focused item", true);
     let picker = view::build(p, &menu, false, 0).unwrap();
     assert!(!picker.draft.is_empty());
+    assert!(picker.directions.contains(&c"L+Left/Right Group"));
     assert_eq!(editor.timing, picker.timing);
     for (width, height) in [(640., 360.), (1280., 720.), (1920., 1080.)] {
-        for view in [&editor, &toolbar, &picker] {
+        for view in [&editor, &focused_controls, &picker] {
             render_default(view, width, height);
             TRACE.with(|t| {
                 let t = t.borrow();
-                assert_eq!(t.window_size, view.appearance.workspace_size(width, height, true));
+                let base = view.appearance.workspace_size(width, height, true);
+                assert!(t.window_size[0] >= base[0] && t.window_size[0] <= width);
+                assert!(t.window_size[1] >= base[1] && t.window_size[1] <= height);
                 assert_eq!(t.position, saved.placement(width, height).0);
                 let ordinary = saved.panel_size(width, height);
                 assert!(t.window_size[0] > ordinary[0] && t.window_size[1] > ordinary[1]);
@@ -1012,7 +1049,7 @@ fn editor_grows_at_its_saved_anchor_and_keeps_draft_visible_when_choosing_action
 fn new_sequence_opens_on_first_step_and_held_picker_shortcut_cannot_edit_it() {
     use kirby_assist_core::manual_controls::DPAD_RIGHT;
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -1041,7 +1078,7 @@ fn new_sequence_opens_on_first_step_and_held_picker_shortcut_cannot_edit_it() {
 #[test]
 fn controller_only_editor_routes_return_to_the_selected_sequence() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, true);
     input(&mut m, p, MAPPER_MINUS, true);
@@ -1059,7 +1096,7 @@ fn controller_only_editor_routes_return_to_the_selected_sequence() {
     command(&mut m, "Back");
     assert!(m.editor_tool_title().is_none());
     command(&mut m, "Steps");
-    assert!(m.workspace_commands().contains(&"Duplicate step"));
+    assert!(m.workspace_commands().contains(&"Edit steps"));
     command(&mut m, "Steps");
     command(&mut m, "Duplicate step");
     command(&mut m, "Delete step");
@@ -1093,7 +1130,7 @@ fn controller_only_editor_routes_return_to_the_selected_sequence() {
 #[test]
 fn controller_only_appearance_and_assist_save() {
     let profiles = profiles();
-    let p = profiles.profile(15).unwrap();
+    let p = profiles.profile(FIXTURE_KIND).unwrap();
     let mut m = MenuSelection::new(&p.menu_options);
     input(&mut m, p, 0, true);
     input(&mut m, p, MAPPER_MINUS, true);
@@ -1125,6 +1162,11 @@ fn controller_only_appearance_and_assist_save() {
         assert!(!m.telemetry_toggle_requested);
         if row >= 12 {
             press(&mut m, MENU_STICK_CLICK);
+            if row == 12 {
+                assert_eq!(m.dropdown_title(), Some("Confirm reset"));
+                press(&mut m, right);
+                press(&mut m, MENU_STICK_CLICK);
+            }
             assert_eq!(m.appearance == Default::default(), row == 12);
         }
         press(&mut m, down);
@@ -1133,21 +1175,9 @@ fn controller_only_appearance_and_assist_save() {
 }
 
 #[test]
-fn obsolete_category_and_layout_commands_are_absent() {
+fn page_controls_preserve_full_width_content_and_stay_inside_display() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
-    let mut menu = MenuSelection::new(&profile.menu_options);
-    menu.menu_hidden = false;
-    for page in MenuSelection::PAGE_ORDER {
-        menu.set_training_category(page);
-        assert!(!menu.command_labels().iter().any(|label| matches!(label.as_str(), "Category" | "Layout")));
-    }
-}
-
-#[test]
-fn inline_toolbar_preserves_full_width_content_and_stays_inside_display() {
-    let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
@@ -1161,7 +1191,7 @@ fn inline_toolbar_preserves_full_width_content_and_stays_inside_display() {
             let content_width = TRACE.with(|trace| {
                 let trace = trace.borrow();
                 assert!(!trace.finished.iter().any(|region| region.name == "##commands"));
-                assert!(trace.text.iter().any(|text| text == "L+R3  Actions"));
+                assert!(trace.text.iter().any(|text| text == "L+R3  Select"));
                 trace.finished.iter().find(|region| region.name == "##page_content").unwrap().width
             });
             menu.menu_action_cursor = Some(0);
@@ -1187,7 +1217,7 @@ fn inline_toolbar_preserves_full_width_content_and_stays_inside_display() {
 #[test]
 fn full_theme_palette_is_scoped_to_menu_and_restored_for_badge_and_toast() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -1213,9 +1243,9 @@ fn full_theme_palette_is_scoped_to_menu_and_restored_for_badge_and_toast() {
 }
 
 #[test]
-fn action_bar_tracks_direct_section_actions_and_field_commands() {
+fn fighter_page_shows_a_direct_section_button_or_field_controls() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(3);
@@ -1223,7 +1253,7 @@ fn action_bar_tracks_direct_section_actions_and_field_commands() {
         menu.appearance.width = width;
         let header = view::build(profile, &menu, false, 0).unwrap();
         let lines = draw(&header, false);
-        assert!(lines.iter().any(|line| line == "L+R3  Expand section"));
+        assert!(lines.iter().any(|line| line == "L+R3  Expand"));
         assert!(!lines.iter().any(|line| line.contains("R3 Actions")));
     }
     input(&mut menu, profile, MAPPER_L, true);
@@ -1242,15 +1272,15 @@ fn action_bar_tracks_direct_section_actions_and_field_commands() {
 
 
 #[test]
-fn long_action_lists_keep_every_editor_command_on_top_and_in_view() {
+fn large_editors_keep_every_selected_control_in_view() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);
     direct_command(&mut menu, profile, "Edit sequence", true);
     let labels = menu.command_labels();
-    assert!(labels.len() > 8);
+    assert!((4..=8).contains(&labels.len()));
     menu.appearance.text_size = 24;
     menu.appearance.width = 240;
     menu.appearance.height = 360;
@@ -1274,9 +1304,9 @@ fn long_action_lists_keep_every_editor_command_on_top_and_in_view() {
 
 
 #[test]
-fn fighter_toolbar_wraps_to_the_last_choice_without_stale_scroll() {
+fn fighter_picker_wraps_to_the_last_choice_without_stale_scroll() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(0);

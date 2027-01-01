@@ -1,6 +1,5 @@
-//! Ordered file inputs: one cursor, one native-progress clock, no move lookup.
-//! Simple inputs never query action readiness, hitboxes, or acceptance. Only
-//! explicitly spatial steps use already-copied opponent/ground observations.
+//! Ordered file inputs use one native-progress clock. A live climb response
+//! can wait for known protection to expire. Editor previews stay literal.
 use super::{
     NativeAttempt, finite2, AssistSettings, ControllerOutput, GameplayContext, Opponent, SEQUENCE_BUTTONS,
 };
@@ -29,6 +28,7 @@ pub struct Timeline {
     clock: NativeAttempt,
     step_start: f32,
     timing_initialized: bool,
+    loop_release: bool,
     entered: bool,
     direction: f32,
     cstick_direction: f32,
@@ -46,6 +46,7 @@ pub struct Timeline {
     manual_epoch: u64,
     shield_handoff: bool,
     continuous_progress: bool,
+    climb_startup: Option<f32>,
     up_b_confirmed: bool,
     airborne_recovery: bool,
     grounded_automatic_actions: bool,
@@ -64,7 +65,7 @@ struct Frame {
     anchor: Option<[f32; 2]>,
     inward: f32,
     grab_reach: f32,
-    fighter_kind: i32,
+    grab_startup: Option<f32>,
     /// Native frames since the tape started (rebased by each `while_held` loop).
     now: f32,
     /// Native frames the current action has been running.
@@ -133,8 +134,8 @@ impl Timeline {
     pub fn guard_automatic_ground_actions(&mut self) {
         self.grounded_automatic_actions = true;
         self.automatic_ground_steps = step_mask(self.sequence.actions(), |a| {
-            literal(*a).is_some_and(|l| {
-                l.buttons & SEQUENCE_GRAB_BUTTONS != 0 || l.buttons & MAPPER_B != 0 && l.stick[1] > 0.5
+            a.literal_input().is_some_and(|(buttons, stick, ..)| {
+                buttons & SEQUENCE_GRAB_BUTTONS != 0 || buttons & MAPPER_B != 0 && stick[1] > 0.5
             })
         });
     }
@@ -172,6 +173,7 @@ impl Timeline {
             clock: NativeAttempt::default(),
             step_start: f32::from(sequence.start_delay),
             timing_initialized: false,
+            loop_release: false,
             right_stick: [0.0; 2],
             blocked: false,
             ledge_facing: None,
@@ -179,6 +181,7 @@ impl Timeline {
             manual_epoch: 0,
             shield_handoff: false,
             continuous_progress: false,
+            climb_startup: None,
             up_b_confirmed: false,
             airborne_recovery: false,
             grounded_automatic_actions: false,
@@ -196,8 +199,18 @@ impl Timeline {
             output: ControllerOutput::default(),
         }
     }
+    pub(super) fn stop_repeating(&mut self) {
+        self.sequence.while_held = false;
+        if self.loop_release {
+            self.finish("completed");
+        }
+    }
+    fn remaining(&self, steps: u32) -> bool {
+        // The next sample may rewind and run the first step immediately.
+        steps_remain(steps, if self.sequence.while_held { 0 } else { self.cursor })
+    }
     pub fn needs_ground(&self) -> bool {
-        steps_remain(self.ground_steps, self.cursor)
+        self.remaining(self.ground_steps)
     }
     pub fn finished(&self) -> bool {
         self.done
@@ -213,28 +226,19 @@ impl Timeline {
         !self.done
             && matches!(self.current(), Some(Action::Walk { .. } | Action::Approach { airborne: false, .. }))
     }
-    /// Optional analog-only tail, eligible for explicit manual handback by the
-    /// automatic reaction owner. Literal ledge/button playback stays unchanged.
-    pub fn drifting(&self) -> bool {
-        !self.done
-            && self.entered
-            && self.output.requested == 0
-            && matches!(self.current(), Some(Action::Drift { .. }))
-    }
-    /// A literal neutral A hold, while this timeline still requests that input.
-    pub fn attack_hold(&self) -> bool {
-        !self.done
-            && self.entered
-            && self.output.requested & MAPPER_A != 0
-            && self.current().and_then(literal).is_some_and(|l| {
-                l.buttons == MAPPER_A && l.stick == [0.; 2] && l.cstick == [0.; 2] && l.hold > 1
-            })
-    }
     pub fn right_stick(&self) -> [f32; 2] {
         self.right_stick
     }
+    pub(super) fn time_climb_attack(&mut self, kind: i32, ctx: GameplayContext) {
+        // Only the first direct attack may wait. Preserve authored setup,
+        // shield cancels and all subsequent inputs exactly as written.
+        use crate::assistance::opening::Contact;
+        if self.current().and_then(Action::literal_input).is_some_and(|(buttons, ..)| buttons == MAPPER_A) {
+            self.climb_startup = Contact::reaction_recipe(&self.sequence, kind, None, ctx, self.enemy).earliest_startup;
+        }
+    }
     pub fn inputs_only(&self) -> bool {
-        !steps_remain(self.spatial_steps, self.cursor)
+        self.climb_startup.is_none() && !self.remaining(self.spatial_steps)
     }
     fn current(&self) -> Option<Action> {
         self.sequence.actions().get(usize::from(self.cursor)).copied()
@@ -305,6 +309,15 @@ impl Timeline {
         // literal controls must not retain an injected guard after a status
         // change/takeoff on a duplicate clock sample. No retry or extra frame.
         if ctx.situation == situation::GROUND {
+            // A delay or wait before a shield cancel is not a shield drop.
+            // Only the step requiring a neutral handoff should release guard.
+            if self.grounded_automatic_actions && !self.done && !self.shield_handoff
+                && shielding(ctx.status) && out == neutral()
+                && (!self.entered || matches!(self.current(), Some(Action::Wait(_)))
+                    || self.reset_before_shield_cancel())
+            {
+                return guard_hold();
+            }
             crate::assistance::out_of_shield::direct_shield_input(
                 shield_input_status(ctx),
                 out,
@@ -314,6 +327,16 @@ impl Timeline {
             out
         }
     }
+    // A one-frame stick reset before an automatic up smash must not start
+    // shield-drop recovery. Ordinary attacks still need that neutral release.
+    fn reset_before_shield_cancel(&self) -> bool {
+        self.current().and_then(Action::literal_input) == Some((0, [0.; 2], [0.; 2], 1))
+            && self.sequence.actions().get(usize::from(self.cursor) + 1)
+                .and_then(|action| action.literal_input())
+                .is_some_and(|(buttons, stick, right, _)|
+                    crate::assistance::out_of_shield::is_direct_shield_cancel(buttons, stick, right))
+    }
+
     /// Samples the inner.
     fn sample_inner(
         &mut self,
@@ -344,7 +367,13 @@ impl Timeline {
         }
         let before = self.clock.elapsed();
         self.clock.advance_pause(ctx, enemy.filter(|e| e.id == self.enemy.id), self.sequence.timeout);
-        let now = self.clock.elapsed();
+        let mut now = self.clock.elapsed();
+        if self.loop_release {
+            if now == 0. && !self.clock.expired { return self.hold_neutral(); }
+            self.loop_release = false;
+            self.clock.consume(now);
+            now = 0.;
+        }
         if let Some(reason) = self.clock_fault(before, now) {
             return self.finish(reason);
         }
@@ -363,8 +392,19 @@ impl Timeline {
         if let Some(enemy) = fresh {
             self.enemy = enemy;
         }
-        if now < f32::from(self.sequence.start_delay) {
+        if self.cursor == 0 && now < self.step_start {
             return self.hold_neutral();
+        }
+        if let Some(startup) = self.climb_startup {
+            let Some(target) = fresh else { return self.release("opponent_target_unavailable"); };
+            if target.status == super::CLIFF_CLIMB && !target.vulnerable
+                && target.vulnerable_in.is_some_and(|time| time > startup + ctx.input_delay)
+            {
+                return self.hold_neutral();
+            }
+            // Start a full pulse even if protection extended past the saved delay.
+            self.step_start = now;
+            self.climb_startup = None;
         }
         let frame = Frame {
             ctx,
@@ -372,9 +412,9 @@ impl Timeline {
             fresh,
             anchor,
             inward,
+            grab_startup: settings.fighter.grab_startup(self.blocked && shielding(ctx.status)),
             grab_reach: ctx.grab_scale.filter(|s| (0.01..=10.).contains(s))
                 .map_or(0., |scale| settings.fighter.grab.standing_range * scale),
-            fighter_kind: settings.fighter_kind,
             now,
             elapsed: 0.0,
         };
@@ -495,7 +535,7 @@ impl Timeline {
             let Some(action) = self.current() else {
                 if !rewound && self.rewind_loop(&mut f) {
                     rewound = true;
-                    if f.now < self.step_start {
+                    if self.loop_release || f.now < self.step_start {
                         return self.hold_neutral();
                     }
                     continue;
@@ -561,15 +601,16 @@ impl Timeline {
         self.finish("transition_limit")
     }
     /// A `while_held` tape repeats after its last action: rebase the native
-    /// clock to the loop start so no extra frame is spent between repetitions.
+    /// clock at the loop boundary. Preserve a release between repeated presses.
     fn rewind_loop(&mut self, f: &mut Frame) -> bool {
         if !(self.sequence.while_held && self.step_start > 0.0 && !self.sequence.actions().is_empty()) {
             return false;
         }
-        let duration = self.step_start;
-        self.clock.consume(duration);
-        f.now -= duration;
+        let release = self.output.requested != 0 || self.output.stick.is_some_and(|s| s != [0.; 2]);
+        self.clock.consume(f.now);
+        f.now = 0.;
         self.step_start = f32::from(self.sequence.start_delay);
+        self.loop_release = release && self.sequence.start_delay == 0;
         self.cursor = 0;
         self.ledge_facing = facing_saved_ledge(f.ctx, f.anchor);
         self.entered = false;

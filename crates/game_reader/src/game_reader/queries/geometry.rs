@@ -2,6 +2,14 @@
 use super::super::recording;
 use super::*;
 
+// Observation time belongs to the lease. Within it, compare exact payloads,
+// including signed zero, without scanning all previously captured shapes.
+pub(super) type GeometryKey = (u32, u8, [u64; 2], u64, u8, [u32; 11], [i32; 4]);
+
+pub(super) fn key(g: &recording::GeometryObservation) -> GeometryKey {
+    (g.object, g.kind, g.args, g.node, g.availability, g.floats.map(f32::to_bits), g.ints)
+}
+
 fn observe_geometry(mut detail: recording::GeometryObservation) {
     if !collecting_recording() {
         return;
@@ -16,19 +24,14 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
     }
     OBSERVATIONS.with(|o| {
         let mut o = o.borrow_mut();
-        if o.geometry.iter().any(|g| {
-            g.object == detail.object
-                && g.kind == detail.kind
-                && g.args == detail.args
-                && g.node == detail.node
-                && g.availability == detail.availability
-                && g.floats.map(f32::to_bits) == detail.floats.map(f32::to_bits)
-                && g.ints == detail.ints
-        }) {
+        let key = key(&detail);
+        let full = o.geometry.len() == o.geometry.capacity();
+        let repeated = if full { o.geometry_seen.contains(&key) } else { !o.geometry_seen.insert(key) };
+        if repeated {
             o.geometry_coverage.deduplicated = o.geometry_coverage.deduplicated.saturating_add(1);
             return;
         }
-        if o.geometry.len() == o.geometry.capacity() {
+        if full {
             o.geometry_coverage.dropped = o.geometry_coverage.dropped.saturating_add(1);
             return;
         }
@@ -37,6 +40,28 @@ fn observe_geometry(mut detail: recording::GeometryObservation) {
         }
         o.geometry.push(detail);
     });
+}
+
+#[cfg(test)]
+#[test]
+fn geometry_capacity_preserves_duplicates_and_rolls_back_the_index() {
+    let _capture = RecordingCapture::enter();
+    clear();
+    let checkpoint = DetailCheckpoint::begin();
+    let append = |i| observe_geometry(geometry_detail(1, 1, 3, [i, 0]));
+    append(0);
+    assert!(!checkpoint.finish(false));
+    let limit = OBSERVATIONS.with(|slot| slot.borrow().geometry.capacity());
+    for i in 0..limit + 2 { append(i as u64); }
+    append(0);
+    OBSERVATIONS.with(|slot| {
+        let batch = slot.borrow();
+        assert_eq!((batch.geometry.len(), batch.geometry_seen.len()), (limit, limit));
+        assert_eq!(batch.geometry[0].args[0], 0);
+        assert_eq!(batch.geometry_coverage.deduplicated, 1);
+        assert_eq!(batch.geometry_coverage.dropped, 2);
+    });
+    clear();
 }
 
 fn geometry_detail(id: u32, update: u64, kind: u8, args: [u64; 2]) -> recording::GeometryObservation {
@@ -169,7 +194,11 @@ pub unsafe fn copied_attack_geometry(
     let recording = collecting_recording();
     let pointer = native::attack_geometry(object, attack_slot, use_secondary_slot);
     // Copy before even an identity getter: native calls may invalidate the address.
-    let copied = if !pointer.is_null() && pointer.is_aligned() {
+    let readable = !pointer.is_null() && pointer.is_aligned();
+    #[cfg(not(test))]
+    let readable = readable && super::super::verified_layout()
+        && super::super::memory::readable(pointer as usize, 0x62);
+    let copied = if readable {
         Some(native::copy_attack_geometry_prefix(pointer))
     } else {
         None

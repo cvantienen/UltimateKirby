@@ -9,6 +9,12 @@ enum Pick {
     Controller(u8),
     Assignment(usize),
     RestoreSection(usize),
+    ResetValue(usize),
+    ResetAll,
+    ResetAppearance,
+    RevertSteps((usize, usize)),
+    Page(u8),
+    Command(&'static str),
     Cancel,
 }
 
@@ -37,6 +43,24 @@ impl MenuSelection {
         let mut rows = Vec::new();
         let mut cursor = 0;
         let title = match action {
+            "Pages" => {
+                cursor = Self::page_position(self.current_page());
+                for page in Self::PAGE_ORDER {
+                    rows.push((Self::TRAINING_CATEGORIES[page as usize].into(), Pick::Page(page)));
+                }
+                "Pages"
+            }
+            "Navigate" | "Edit steps" | "History" | "Clipboard" | "Sequence" | "Rule"
+                if self.recipe_editing && !self.managing() && !self.editor_command_active() => {
+                let mut members = self.available_actions().into_iter().filter_map(|name| {
+                    Self::action_group(name).filter(|&group| group == action).map(|group| (group, name))
+                }).peekable();
+                let Some(&(title, _)) = members.peek() else { return false };
+                for (_, name) in members {
+                    rows.push((self.action_label(name).into(), Pick::Command(name)));
+                }
+                title
+            }
             "Modified settings" if self.tuning_page => {
                 for i in self.modified_settings() {
                     if self.tuning_row == i {
@@ -68,7 +92,7 @@ impl MenuSelection {
                 }
                 "Sequence details"
             }
-            "Controller" if self.tcp_page() => {
+            "Controller" if self.appearance_page() => {
                 for player in 0..8 {
                     if self.connected_players & (1 << player) == 0 { continue; }
                     let label = if self.active_player == player {
@@ -82,13 +106,19 @@ impl MenuSelection {
                 "Controller"
             }
             "Change fighter" if self.browsing_without_fighter => {
-                for id in self.recent_fighters.into_iter().flatten() {
+                let pinned = |kind: i32| self.favorite_fighters & Self::fighter_bit(kind) != 0;
+                for &(kind, name) in self.roster {
+                    if pinned(kind) {
+                        rows.push((format!("Favorite / {}", name.replace('_', " ")), Pick::Fighter(kind)));
+                    }
+                }
+                for id in self.recent_fighters.into_iter().flatten().filter(|&id| !pinned(id)) {
                     if let Some(&(_, name)) = self.roster.iter().find(|&&(kind, _)| kind == id) {
                         rows.push((format!("Recent / {}", name.replace('_', " ")), Pick::Fighter(id)));
                     }
                 }
                 for &(kind, name) in self.roster {
-                    if !self.recent_fighters.contains(&Some(kind)) {
+                    if !pinned(kind) && !self.recent_fighters.contains(&Some(kind)) {
                         rows.push((name.replace('_', " "), Pick::Fighter(kind)));
                     }
                 }
@@ -105,6 +135,29 @@ impl MenuSelection {
                     rows.push((name.to_owned(), Pick::Assignment(i)));
                 }
                 "Assignments"
+            }
+            "Restore selected setting" if self.tuning_page && self.tuning_row < COUNT
+                && self.tuning_visible(self.tuning_row) => {
+                rows.push(("Cancel".into(), Pick::Cancel));
+                rows.push((format!("Reset {}", LABELS[self.tuning_row]), Pick::ResetValue(self.tuning_row)));
+                "Confirm reset"
+            }
+            "Restore saved settings" if self.tuning_page => {
+                rows.push(("Cancel".into(), Pick::Cancel));
+                rows.push(("Revert all fighter settings".into(), Pick::ResetAll));
+                "Confirm reset"
+            }
+            "Restore appearance defaults" if self.appearance_page() => {
+                rows.push(("Cancel".into(), Pick::Cancel));
+                rows.push(("Reset appearance".into(), Pick::ResetAppearance));
+                "Confirm reset"
+            }
+            "Revert steps" if self.recipe_editing => {
+                let Some(slot) = self.row.slot() else { return false };
+                let key = (slot as usize, self.choices[slot as usize]);
+                rows.push(("Cancel".into(), Pick::Cancel));
+                rows.push(("Revert sequence edits".into(), Pick::RevertSteps(key)));
+                "Confirm reset"
             }
             "Restore section" if self.tuning_page => {
                 let Some(section) = self.selected_tuning_section() else { return false; };
@@ -125,8 +178,33 @@ impl MenuSelection {
         true
     }
 
+    fn fighter_bit(kind: i32) -> u128 {
+        1u128.checked_shl(kind as u32).unwrap_or(0)
+    }
+
+    pub(super) fn toggle_favorite_fighter(&mut self, presets: &MenuPresets) {
+        if !self.browsing_without_fighter { return; }
+        let Some(list) = &self.dropdown else { return };
+        let Some((_, Pick::Fighter(kind))) = list.rows.get(self.menu_action_cursor.unwrap_or(0)) else { return };
+        let kind = *kind;
+        self.favorite_fighters ^= Self::fighter_bit(kind);
+        self.open_dropdown("Change fighter", presets);
+        self.menu_action_cursor = self.dropdown.as_ref().and_then(|list| {
+            list.rows.iter().position(|row| matches!(row.1, Pick::Fighter(k) if k == kind))
+        });
+        self.appearance_status = Some("Favorites changed".into());
+        self.content_changed();
+    }
+
     pub(super) fn action_count(&self) -> usize {
         self.dropdown.as_ref().map_or_else(|| self.menu_actions().len(), |list| list.rows.len())
+    }
+
+    pub(super) fn dropdown_command(&self, cursor: usize) -> Option<&'static str> {
+        match self.dropdown.as_ref()?.rows.get(cursor)?.1 {
+            Pick::Command(action) => Some(action),
+            _ => None,
+        }
     }
 
     pub(super) fn choose_dropdown(&mut self, cursor: usize) -> bool {
@@ -140,7 +218,7 @@ impl MenuSelection {
                 self.tuning_expanded |= 1 << Self::tuning_section_index(i);
                 self.tuning_row = i;
             }
-            Some(Pick::Controller(player)) if self.tcp_page()
+            Some(Pick::Controller(player)) if self.appearance_page()
                 && self.connected_players & (1 << player) != 0 && player != self.active_player => {
                 self.player_request = Some(player);
             }
@@ -150,6 +228,26 @@ impl MenuSelection {
             Some(Pick::Assignment(i)) => {
                 if let Some(slot) = self.row.slot() {
                     self.choices[slot as usize] = i;
+                    self.changed();
+                }
+            }
+            Some(Pick::Page(page)) => self.open_category(page),
+            Some(Pick::ResetValue(i)) if self.tuning_page && self.tuning_visible(i) => {
+                self.tuning.0[i] = None;
+                self.tuning_edited();
+                self.changed();
+            }
+            Some(Pick::ResetAll) if self.tuning_page => {
+                self.tuning = self.saved_tuning;
+                self.tuning_row = self.tuning_visible_index(self.tuning_row);
+                self.recipes_edited("Saved settings restored");
+                self.changed();
+            }
+            Some(Pick::ResetAppearance) if self.appearance_page()
+                && self.appearance_row == Self::RESTORE_APPEARANCE => self.apply_appearance_action(),
+            Some(Pick::RevertSteps(key)) if self.recipe_editing => {
+                if self.editor.as_mut().is_some_and(|e| e.revert_steps(key)) {
+                    self.recipes_edited("Restored saved steps");
                     self.changed();
                 }
             }

@@ -25,7 +25,7 @@ pub fn surface_contacts(id: Handle) -> Option<[bool; 4]> {
     read(id, Field::SurfaceContacts)
 }
 
-use kirby_assist_core::shared::observations::gameplay::{MotionTiming, Opponent};
+use kirby_assist_core::{bridge::facts, shared::observations::gameplay::Opponent};
 use std::time::Instant;
 pub mod grabs {
     pub use crate::api::facts::Snapshot;
@@ -61,6 +61,9 @@ fn local() -> u32 {
 pub fn local_accessor(id: u32, index: i32) -> Option<Handle> {
     read::<bool>(id, Field::Route(index))?.then_some(id)
 }
+pub fn native_tick(id: u32) -> Option<u32> {
+    read(id, Field::NativeTick)?
+}
 pub fn projectiles(out: &mut Vec<ProjectileKey>) {
     out.clear();
     let _ = probe(local(), Field::Sources, |bytes| {
@@ -81,32 +84,27 @@ pub fn battle_object_id(id: Handle) -> u32 {
 }
 
 pub struct Sample<'a> {
-    pub local: u32,
-    pub generation: u64,
-    pub update: u64,
-    pub roster_ids: [Option<u32>; 16],
-    pub fighters: [Option<&'a api::Actor>; 16],
+    id: api::SnapshotId,
+    pub index: i32,
+    pub roster_ids: api::objects::FightersInGame,
+    pub fighters: [Option<&'a api::Actor>; api::FIGHTER_CAPACITY],
     pub unresolved_entries: u64,
 }
 impl Sample<'_> {
     pub fn unresolved(&self) -> u64 {
         self.unresolved_entries
     }
-    pub fn stamp(&self) -> api::SnapshotId {
-        api::SnapshotId {
-            generation: self.generation,
-            update: self.update,
-            local: self.local,
-        }
+    pub fn identity(&self) -> api::SnapshotId {
+        self.id
     }
     pub fn fighter(&self, id: u32, _: Instant) -> Option<&api::Actor> {
         self.fighters.iter().flatten().copied().find(|a| a.id == id)
     }
-    pub fn roster(&self, _: Instant) -> Option<[Option<u32>; 16]> {
+    pub fn roster(&self, _: Instant) -> Option<api::objects::FightersInGame> {
         Some(self.roster_ids)
     }
-    pub fn combat_roster(&self, _: Instant) -> Option<[Option<u32>; 16]> {
-        if !self.roster_ids.contains(&Some(self.local)) {
+    pub fn combat_roster(&self, _: Instant) -> Option<api::objects::FightersInGame> {
+        if !self.roster_ids.contains(&Some(self.id.local)) {
             return None;
         }
         Some(std::array::from_fn(|i| {
@@ -115,62 +113,20 @@ impl Sample<'_> {
         }))
     }
     pub fn duel_opponent_id(&self) -> Option<u32> {
-        let mut ids = self.roster_ids.iter().flatten().copied();
-        let (a, b) = (ids.next()?, ids.next()?);
-        if self.unresolved_entries != 0 || ids.next().is_some() || a == b {
-            return None;
-        }
-        if a == self.local {
-            Some(b)
-        } else if b == self.local {
-            Some(a)
-        } else {
-            None
-        }
+        facts::opponent_id(&self.roster_ids, self.unresolved_entries, self.id.local, None)
     }
     pub fn opponent_clock(&self, target: Option<u32>) -> Option<Opponent> {
-        let id = target.or_else(|| self.duel_opponent_id())?;
-        if id == self.local
-            || [self.local, id]
-                .iter()
-                .any(|v| self.roster_ids.iter().flatten().filter(|x| *x == v).count() != 1)
-        {
-            return None;
-        }
-        let own = self.fighter(self.local, Instant::now())?;
-        let enemy = self.fighter(id, Instant::now())?;
-        if [own, enemy]
-            .iter()
-            .any(|a| a.pose_valid != 1 || a.stopped != 0 || a.team == u64::MAX)
-            || own.team == enemy.team
-            || !kirby_assist_core::shared::timing::clock_known(
-                enemy.motion,
-                enemy.frame,
-                enemy.rate,
-            )
-        {
-            return None;
-        }
-        Some(Opponent {
-            id,
-            status: enemy.status,
-            motion: Some(MotionTiming {
-                kind: enemy.motion,
-                frame: enemy.frame,
-                rate: enemy.rate,
-                remaining: None,
-            }),
-            ..Default::default()
-        })
+        let id = facts::opponent_id(&self.roster_ids, self.unresolved_entries, self.id.local, target)?;
+        let now = Instant::now();
+        facts::opponent_clock(self.fighter(self.id.local, now)?, self.fighter(id, now)?)
     }
 }
 pub fn with_current<T>(f: impl FnOnce(&Sample<'_>, Instant) -> T) -> Option<T> {
     super::with_current(|s, t| {
         f(
             &Sample {
-                local: s.local,
-                generation: s.generation,
-                update: s.update,
+                id: s.identity(),
+                index: s.index,
                 roster_ids: s.roster.map(|id| (id != u32::MAX).then_some(id)),
                 fighters: s.actors.each_ref().map(|a| (a.present == 1).then_some(a)),
                 unresolved_entries: s.unresolved,

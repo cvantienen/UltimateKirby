@@ -5,7 +5,6 @@ use kirby_assist_core::assistance::reaction_rules::Trigger;
 use kirby_assist_core::sequence_config::Catalog;
 
 const SHEET: &str = include_str!("../../../../docs/src/SEQUENCE_SYNTAX_CHEATSHEET.md");
-const SETTINGS: &str = include_str!("../../../../docs/src/SETTINGS_REFERENCE.md");
 
 fn validate_toml(text: &str) {
     if text.trim_start().starts_with("[template.") {
@@ -118,11 +117,10 @@ fn every_reaction_token_state_side_and_control_has_a_reference_entry() {
 
 #[test]
 fn active_fighter_keys_and_their_exact_parser_bounds_are_documented() {
-    let mut section = format!("[{FIXTURE_NAME}.settings]\n");
-    for (i, key) in kirby_assist_core::fighters::fighter_tuning::KEYS
-        .into_iter()
-        .enumerate()
-    {
+    use kirby_assist_core::fighters::fighter_tuning::{Tuning, KEYS};
+    // Include the two Kirby-only follow-ups alongside the shared settings.
+    let mut section = String::from("[kirby.settings]\n");
+    for (i, key) in KEYS.into_iter().enumerate() {
         let (lo, hi, _) = Tuning::bounds(i);
         let value = if Tuning::is_bool(i) {
             String::from("false")
@@ -130,20 +128,6 @@ fn active_fighter_keys_and_their_exact_parser_bounds_are_documented() {
             lo.to_string()
         };
         let setting = format!("{key}={value}\n");
-        if let Err(error) = Catalog::parse_toml(&format!("[{FIXTURE_NAME}.settings]\n{setting}")) {
-            assert!(
-                error.contains("unknown fighter setting"),
-                "{key}: {error}"
-            );
-            assert!(error.contains(key), "{error}");
-            continue;
-        }
-        use kirby_assist_core::fighters::fighter_tuning::*;
-        if key.starts_with("reflect_") || key.starts_with("counter_") {
-            assert!(!Tuning::visible(crate::support::FIXTURE_KIND, i));
-            section.push_str(&setting);
-            continue;
-        }
         let row = SHEET
             .lines()
             .find(|line| line.starts_with(&format!("| `{key}` |")))
@@ -156,44 +140,4 @@ fn active_fighter_keys_and_their_exact_parser_bounds_are_documented() {
         section.push_str(&setting);
     }
     validate_toml(&section);
-}
-
-#[test]
-fn removed_saved_names_use_normal_validation_without_migration() {
-    assert!(SETTINGS.contains("### Removed compatibility"));
-    for (token, input) in [
-        ("tech_debug", "[universal.settings]\ntech_debug=true\n"),
-        ("npad_id", "[universal.settings]\nnpad_id=0\n"),
-        (
-            "auto_turn_tilit_active",
-            "[universal.settings]\nauto_turn_tilit_active=true\n",
-        ),
-        (
-            "ledge_throw_outward",
-            "[universal.settings]\nledge_throw_outward=true\n",
-        ),
-        (
-            "auto_defense_lead_frames",
-            &format!("[{FIXTURE_NAME}.settings]\nauto_defense_lead_frames=4\n"),
-        ),
-        ("short_hop", &format!("[{FIXTURE_NAME}.x.legacy]\nbuiltin=short_hop\n")),
-        ("auto_spacing", &format!("[{FIXTURE_NAME}.x.legacy]\nbuiltin=auto_spacing\n")),
-    ] {
-        let error = Catalog::parse(input).unwrap_err();
-        assert!(
-            (error.contains("invalid config line") || error.contains("unknown fighter setting") || error.contains("unknown built-in button action")),
-            "{token}: {error}"
-        );
-        assert!(
-            error.contains("invalid config line") || error.contains("unknown"),
-            "{error}"
-        );
-    }
-    for header in [&format!("{FIXTURE_NAME}.zl.legacy"), "universal.x.legacy"] {
-        let error =
-            Catalog::parse(&format!("[{header}]\nstart_delay=0\nactions=shield:4\n")).unwrap_err();
-        assert!(
-            error.contains("unknown fighter") || error.contains("unknown situation")
-        );
-    }
 }

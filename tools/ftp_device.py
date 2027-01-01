@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ftplib
-import hashlib
 import io
 import json
 import os
@@ -141,28 +140,3 @@ class FTPDevice(switch_mcp.Device):
         self.require_closed()
         with self.connection() as ftp:
             ftp.delete(path)
-
-    def deploy_with_config(self, payloads, plan, *, backup=True):
-        """Publish the frozen Standard pair and selected TOMLs under one rollback boundary."""
-        import sequence_transfer as transfer
-
-        self.require_closed()
-        if plan.destination.device is not self or plan.source.kind != 'local':
-            raise ValueError('Expected a local release and the selected FTP destination')
-        current = transfer.prepare(plan.source, plan.destination, parts=plan.parts)
-        if current.source_files != plan.source_files or current.originals != plan.originals:
-            raise RuntimeError('Configuration changed after preview')
-        files = {'/' + path.as_posix(): data for path, data in payloads}
-        originals = {path: self.read(path) for path in files}
-        for name, data in plan.changes().items():
-            path = transfer.path_for(plan.destination, name)
-            files[path] = data
-            originals[path] = plan.originals[name]
-        for path, data in files.items():
-            print(f'  {path} ({len(data):,} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})')
-        snapshot = self.publish(files, originals, backup=backup) if originals != files else None
-        for path in files:
-            print('Uploaded and verified ' + path)
-        print(f'FTP update complete: all {len(files)} files verified by read-back SHA-256.')
-        return {'verified': True, 'backup': str(snapshot) if snapshot else None,
-                'configuration': {'verified': True, **plan.details()}}

@@ -56,7 +56,7 @@ impl World {
 }
 thread_local! {static WORLD:RefCell<World>=RefCell::new(World::new());}
 mod game {
-    pub use kirby_assist_core::shared::native_input::controller_index;
+    include!("support/controller_route.rs");
     pub(super) use super::Object;
     use super::*;
     pub fn object_pointer_aligned(object: *const Object) -> bool {

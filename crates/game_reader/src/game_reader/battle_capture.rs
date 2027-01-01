@@ -1,5 +1,9 @@
 //! Acquire and publish a coherent snapshot inside a synchronous game callback.
-use super::{frame_clock::counter, reader::Reader, recorder, sampling::{MatchSample, ObjectSample}, transport};
+use super::{
+    frame_clock::counter, reader::Reader, recorder, recording::FrameStamp,
+    sampling::{MatchSample, ObjectSample}, transport,
+};
+use std::time::Instant;
 use crate::live::observations::{self, BattlePhase};
 use std::{cell::{Cell, RefCell}, sync::atomic::{AtomicU64, Ordering}};
 
@@ -8,9 +12,9 @@ struct Capture {
     session: u64,
     generation: u64,
     accepted: Option<u32>,
-    scene: Option<(i32, bool)>,
+    scene: Option<super::sampling::BattleScene>,
     phase_missing: bool,
-    ending: Option<std::time::Instant>,
+    ending: Option<Instant>,
     winners: Option<u8>,
     update: u64,
     objects: Vec<ObjectSample>,
@@ -68,6 +72,9 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
         #[cfg(not(test))]
         let mode = super::scene::current();
         let phase = observations::battle_phase();
+        if capture.accepted != reader.tick || !matches!(phase, Some(BattlePhase::Playing)) {
+            recorder::flush(session);
+        }
         #[cfg(not(test))]
         if from_mapper || reader.tick.is_some() && reader.tick != capture.accepted {
             let code = match &phase {
@@ -97,7 +104,7 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
                 if capture.winners.is_none() && matches!(phase, BattlePhase::Results) {
                     capture.winners = observations::recording_match_result().map(|r| r.winners);
                 }
-                let elapsed = capture.ending.get_or_insert_with(std::time::Instant::now).elapsed();
+                let elapsed = capture.ending.get_or_insert_with(Instant::now).elapsed();
                 if capture.winners.is_some() || elapsed >= std::time::Duration::from_secs(3) {
                     capture.finish(false);
                 }
@@ -133,8 +140,9 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
         if capture.generation == 0 {
             capture.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         }
-        FENCE.set(Some((capture.generation, session)));
+        // A pause or missing scene can close an accepted tick before the clock advances.
         if capture.accepted == Some(tick) { return; }
+        FENCE.set(Some((capture.generation, session)));
         if !capture_pulse(&mut capture, from_mapper, reader, tick) {
             FENCE.set(None);
             Reader::clear();
@@ -143,25 +151,35 @@ pub(crate) unsafe fn pulse(from_mapper: bool, reader: &mut Reader) {
     });
 }
 
+/// Check the same scene, tick, session and age before each capture phase.
+/// The final successful check also timestamps the frame for the worker.
+unsafe fn validate_capture(capture: &Capture, sample: &MatchSample, tick: u32) -> Option<Instant> {
+    if packet_fence() != Some((capture.generation, capture.session))
+        || counter() != Some(tick)
+        || !scene_matches(sample)
+        || sample.stage_id.is_some_and(|id| super::native::stage_id() != id)
+    {
+        return None;
+    }
+    let now = Instant::now();
+    sample.stamp().fresh_at(now).then_some(now)
+}
+
 unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut Reader, tick: u32) -> bool {
     let Some(frame) = reader.read(None) else {
         #[cfg(not(test))]
         super::metadata::failure(1);
         return false;
     };
-    if packet_fence() != Some((capture.generation, capture.session))
-        || counter() != Some(tick) || !scene_matches(&frame)
-        || frame.stage_id.is_some_and(|id| super::native::stage_id() != id)
-    {
+    if validate_capture(capture, &frame, tick).is_none() {
         #[cfg(not(test))]
         super::metadata::failure(2);
         return false;
     }
     // A loading screen can pass without a single mapper or command callback.
     // Never attach the previous battle's inputs or objects to a new stage.
-    if let Some(stage) = frame.stage_id {
-        let scene = (stage, frame.context.training);
-        if capture.scene.is_some_and(|previous| previous != scene) {
+    if let Some((scene, changed)) = frame.battle_scene(capture.scene) {
+        if changed {
             capture.finish(true);
             capture.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
             FENCE.set(Some((capture.generation, capture.session)));
@@ -172,7 +190,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
     // Index items before sampling their properties so short-lived items appear
     // in the very observation that discovered them.
     #[cfg(not(test))]
-    let item_ids = super::items::collect_bounded(&mut capture.items, super::objects::SOURCE_LIMIT).map(|()| capture.items.as_slice());
+    let item_ids = super::items::collect(&mut capture.items).map(|()| capture.items.as_slice());
     #[cfg(not(test))]
     if let Ok(ids) = item_ids {
         for &id in ids {
@@ -197,8 +215,7 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
             *slot = None;
         }
     }
-    if !scene_matches(&sample) || counter() != Some(tick)
-        || sample.stage_id.is_some_and(|id| super::native::stage_id() != id) {
+    if validate_capture(capture, &sample, tick).is_none() {
         #[cfg(not(test))]
         super::metadata::failure(3);
         return false;
@@ -223,20 +240,19 @@ unsafe fn capture_pulse(capture: &mut Capture, from_mapper: bool, reader: &mut R
         super::queries::capture_collision_details(&sample);
         super::queries::capture_object_attacks(&sample, &capture.objects);
     }
-    if packet_fence() != Some((capture.generation, capture.session))
-        || !scene_matches(&sample) || counter() != Some(tick)
-        || sample.stage_id.is_some_and(|id| super::native::stage_id() != id) {
+    let Some(completed) = validate_capture(capture, &sample, tick) else {
         #[cfg(not(test))]
         super::metadata::failure(3);
         return false;
-    }
+    };
+    let stamp = FrameStamp { tick, from_mapper, completed };
     #[cfg(not(test))]
     super::controller_capture::accept(&sample, tick, capture.session);
     // A full queue consumes this tick too: repeated callbacks must not retry it.
     capture.accepted = Some(tick);
     capture.update = sample.update;
     super::queries::finish(|details| {
-        recorder::publish(capture.session, &sample, tick, from_mapper, &capture.objects, details);
+        recorder::stage(capture.session, &sample, stamp, &capture.objects, details);
     });
     true
 }
@@ -257,7 +273,5 @@ unsafe fn scene_matches(sample: &MatchSample) -> bool {
     {
         return false;
     }
-    #[cfg(not(test))]
-    if super::scene::current() != sample.context.mode { return false; }
-    true
+    super::scene::current() == sample.context.mode
 }

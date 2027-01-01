@@ -1,10 +1,26 @@
-//! Existing regression cases for `native_input`. Kept outside the runtime code.
 use crate as core_api;
 #[path = "mapper_model.rs"]
 mod mapper_model;
 use mapper_model::{mapped_automatic_actions, mapped_attack_hold, mapped_literal_buttons};
 use super::controller_route::*;
 use super::*;
+
+include!("../support/controller_route.rs");
+
+#[test]
+fn route_rejects_each_unreadable_link_and_offset_overflow() {
+    for rejected in 0..5 {
+        let mut reads = 0;
+        assert_eq!(super::controller_route::controller_index(0x10000, |_, bytes| {
+            if reads == rejected { return false; }
+            reads += 1;
+            bytes.copy_from_slice(&0x10000usize.to_le_bytes());
+            true
+        }), None);
+        assert_eq!(reads, rejected);
+    }
+    assert_eq!(super::controller_route::controller_index(usize::MAX - 7, |_, _| panic!()), None);
+}
 
 #[test]
 fn scene_menu_hid_conversion_preserves_navigation_without_changing_assist_conversion() {
@@ -35,7 +51,6 @@ fn grab_sources_are_independent_and_never_jump() {
     for grab in [MAPPER_R, MAPPER_Y] {
         assert_eq!(layout.policy_buttons(grab), MAPPER_R);
         assert_eq!(grab & SEQUENCE_JUMP_BUTTONS, 0);
-        assert!(automatic_escape(layout, grab, 0, false, false, 0));
         assert_ne!(mapped_literal_buttons(0, grab) & MAPPED_CATCH, 0);
         assert_eq!(layout.unreserved_buttons(MAPPER_Y | MAPPER_R, grab), SEQUENCE_GRAB_BUTTONS ^ grab);
     }
@@ -285,16 +300,12 @@ fn spacing_overlay_preserves_air_drift_and_ground_neutral_for_each_aim() {
 }
 
 #[test]
-fn both_physical_jumps_block_spacing_in_air_and_on_ground() {
-    use crate::fighters::native_states::status;
+fn both_physical_jumps_pause_movement_assistance() {
     use crate::manual_controls::ManualTakeover;
-
     for jump in [MAPPER_X, MAPPER_ZL] {
         let mut manual = ManualTakeover::default();
         manual.sample(0, [0.; 4]);
         manual.sample(ControlLayout::Default.policy_buttons(jump), [0.; 4]);
-        for pose in [status::WAIT, status::FALL] {
-            assert!(!manual.spacing_attack_clear(pose));
-        }
+        assert!(manual.movement_override(ControlLayout::Default.policy_buttons(jump)));
     }
 }

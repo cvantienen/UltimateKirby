@@ -1,5 +1,4 @@
 //! Conditional actions use copied facts and continue on the satisfying sample.
-use crate::support::FIXTURE_NAME;
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
@@ -7,37 +6,21 @@ use kirby_assist_core::assistance::ledge_trap::InputTimeline;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::assistance::reaction_rules::{Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn context() -> GameplayContext {
     GameplayContext {
-        held: true,
-        gameplay: true,
         can_act: true,
-        motion_kind: 1,
-        motion_frame: 10.,
-        motion_rate: 1.,
-        facing: 1.,
-        safe_ground: [true; 2],
-        ..Default::default()
+        ..support::safe_ground_context(10.)
     }
 }
 fn enemy(x: f32) -> Opponent {
     support::timed_opponent(10., [x, 0.])
 }
 fn timeline(actions: &str, e: Opponent) -> InputTimeline {
-    let catalog = Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions={actions}\n"
-    ))
-    .unwrap();
-    InputTimeline::new(catalog.entries()[0].sequence, e)
+    InputTimeline::new(support::roll_getup(actions), e)
 }
 fn rules(event: &str, actions: &str) -> Resolved {
-    let catalog = Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nreaction={event}:40:20\nactions={actions}\n"
-    ))
-    .unwrap();
-    support::auto_react_rules(catalog.entries()[0].sequence)
+    support::auto_react_rules(support::reaction_sequence(&format!("{event}:40:20"), actions))
 }
 fn react(
     rules: &Resolved,
@@ -144,7 +127,7 @@ fn satisfied_face_and_approach_keep_direct_out_of_shield_up_b_immediate() {
     assert_eq!(out.stick, Some([0.; 2]));
 }
 #[test]
-fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
+fn automatic_setup_enters_the_authored_check_before_pressing_special() {
     for actions in [
         "face:backward,up_special:4",
         "check:enemy_outside:20:0,up_special:4",
@@ -153,7 +136,8 @@ fn automatic_setup_requires_currently_satisfied_goals_and_known_contact() {
         let out = react(&rules("auto_roll", actions),
             kirby_assist_core::fighters::native_states::ESCAPE_F,
             kirby_assist_core::fighters::native_states::GUARD);
-        assert_eq!(out.owned, 0, "{actions}");
+        assert_ne!(out.owned, 0, "{actions}");
+        assert_eq!(out.requested, if actions.starts_with("wait:") { MAPPER_ZR } else { 0 }, "{actions}");
     }
 }
 
@@ -241,23 +225,12 @@ fn first_air_dodge_observation_has_airborne_data_before_any_follow_sample() {
     }
 }
 #[test]
-fn cstick_up_smash_retains_guard_without_an_added_shield_drop() {
-    let out = react(
-        &rules("auto_roll", "cstick:0:1:4"),
-        kirby_assist_core::fighters::native_states::ESCAPE_F,
-        kirby_assist_core::fighters::native_states::GUARD,
-    );
-    assert_eq!(out.requested, MAPPER_RIGHT_STICK_UP | MAPPER_ZR);
-}
-
-#[test]
-fn canonical_zl_is_an_out_of_shield_jump_not_a_shield_or_unrequested_jump() {
-    let out = react(
-        &rules("auto_roll", "input:zl:0:0:1"),
-        kirby_assist_core::fighters::native_states::ESCAPE_F,
-        kirby_assist_core::fighters::native_states::GUARD,
-    );
-    assert_eq!(out.requested, MAPPER_ZL | MAPPER_ZR);
+fn shield_cancels_keep_guard_with_the_requested_jump_or_up_smash() {
+    use kirby_assist_core::fighters::native_states::{ESCAPE_F, GUARD};
+    for (actions, button) in [("cstick:0:1:4", MAPPER_RIGHT_STICK_UP), ("input:zl:0:0:1", MAPPER_ZL)] {
+        let out = react(&rules("auto_roll", actions), ESCAPE_F, GUARD);
+        assert_eq!(out.requested, button | MAPPER_ZR, "{actions}");
+    }
 }
 
 #[test]

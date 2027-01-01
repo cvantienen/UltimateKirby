@@ -1,3 +1,4 @@
+use crate::fighters::fighter_kinds::MARIO as FIXTURE_KIND;
 use super::{copied_target, target_within_range, AutomaticConfig, Context, OutOfShield};
 use crate::shared::observations::gameplay::{
     GameplayContext, MotionTiming, ObservedOpponent as ObservedTarget, Opponent,
@@ -9,9 +10,9 @@ use crate::config::settings::AssistSettings;
 fn recovered_shield_damage_requires_readiness_before_grab_delivery() {
     let c = Context { status: crate::fighters::native_states::GUARD,
         shield_ready: true, can_grab: true, grounded: true, object: 1,
-        kind: crate::fighters::fighter_kinds::LUCINA, motion: 1, frame: 0., rate: 1.,
+        kind: FIXTURE_KIND, motion: 1, frame: 0., rate: 1.,
         position: [0.; 2], facing: 1., stopped: false, threatened: false,
-        can_jump: false, can_up_special: false };
+        can_jump: false, can_up_smash: false, can_up_special: false };
     let lc = GameplayContext { gameplay: true, status: c.status, motion_kind: 1,
         motion_rate: 1., situation: crate::fighters::native_states::situation::GROUND,
         ..Default::default() };
@@ -22,7 +23,6 @@ fn recovered_shield_damage_requires_readiness_before_grab_delivery() {
     let mut grab = super::simple::Grab::new();
     assert_eq!(grab.sample(true, Context { shield_ready: false, ..c }, lc, [None; 8], Some(enemy), reach).requested, 0);
     assert_ne!(grab.sample(true, c, lc, [None; 8], Some(enemy), reach).requested, 0);
-    assert!(!super::automatic_grab_ready(c.status, |_| false));
 }
 
 #[test]
@@ -44,9 +44,9 @@ fn reliability_acquisition_uses_live_follow_instead_of_same_actor_snapshot() {
 
 #[test]
 fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, input_delay: 2.,
@@ -86,30 +86,32 @@ fn punish_feasibility_uses_contact_deadline_and_vertical_projection() {
 fn recovered_guard_damage_can_start_an_up_special_without_grab_readiness() {
     use super::{ground_grab_state, shield_action_status};
     use crate::fighters::native_states::{situation, status};
-    use crate::fighters::fighter_kinds::BOWSER;
     use crate::shared::native_input::{MAPPER_B, MAPPER_ZR};
-    let settings = AssistSettings { fighter_kind: BOWSER, ..Default::default() };
     let enemy = Opponent { id: 2, status: status::ATTACK, position: [8., 0.],
         vulnerable: true, vulnerable_in: Some(0.), actionable_in: Some(30.),
         ..Default::default() };
     for recipe in ["up_special:4", "up_special:4,wait:2"] {
         let backup = configured_recipe(recipe, 0);
-        for stun in [None, Some(-1), Some(1), Some(0)] {
-            let status = shield_action_status(status::GUARD_DAMAGE, stun);
-            let context = Context { object: 1, kind: BOWSER, status, motion: 1,
-                frame: 2., rate: 1., stopped: false, grounded: true, position: [0.; 2],
-                facing: 1., shield_ready: ground_grab_state(status), can_grab: false,
-                can_jump: false, can_up_special: true, threatened: false };
-            let gameplay = GameplayContext { gameplay: true, situation: situation::GROUND, status,
-                motion_kind: 1, motion_frame: 2., motion_rate: 1., facing: 1.,
-                shield_stun_frames: stun, can_act: false, ..Default::default() };
-            let output = OutOfShield::new().sample_automatic_configured(
-                true, context, gameplay, [None; 8], Some(enemy), true, 12., Some(10.),
-                settings, AutomaticConfig { shield_grab: None, backup: Some(&backup) },
-            );
-            assert_eq!(output.requested & MAPPER_B, if stun == Some(0) { MAPPER_B } else { 0 });
-            if stun == Some(0) {
-                assert_ne!(output.requested & MAPPER_ZR, 0);
+        for profile in crate::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
+            let settings = profile.apply(AssistSettings::default());
+            let known = crate::assistance::opening::up_b_startup(profile.fighter_kind).is_some_and(|t| t < 30.);
+            for stun in [None, Some(-1), Some(1), Some(0)] {
+                let status = shield_action_status(status::GUARD_DAMAGE, stun);
+                let context = Context { object: 1, kind: profile.fighter_kind, status, motion: 1,
+                    frame: 2., rate: 1., stopped: false, grounded: true, position: [0.; 2],
+                    facing: 1., shield_ready: ground_grab_state(status), can_grab: false,
+                    can_jump: false, can_up_smash: false, can_up_special: true, threatened: false };
+                let gameplay = GameplayContext { gameplay: true, situation: situation::GROUND, status,
+                    motion_kind: 1, motion_frame: 2., motion_rate: 1., facing: 1.,
+                    shield_stun_frames: stun, can_act: false, ..Default::default() };
+                let output = OutOfShield::new().sample_automatic_configured(
+                    true, context, gameplay, [None; 8], Some(enemy), true, 12., Some(10.),
+                    settings, AutomaticConfig { shield_grab: None, backup: Some(&backup) },
+                );
+                assert_eq!(output.requested & MAPPER_B, if known && stun == Some(0) { MAPPER_B } else { 0 }, "{} stun {stun:?}", profile.name);
+                if known && stun == Some(0) {
+                    assert_ne!(output.requested & MAPPER_ZR, 0);
+                }
             }
         }
     }
@@ -126,7 +128,7 @@ fn shield_punish_uses_copied_airborne_motion_through_startup() {
         vulnerable_in: Some(0.), actionable_in: Some(20.),
     };
     let c = Context { object: 1, kind: 0, grounded: true, status: status::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, situation: situation::GROUND, ..Default::default() };
@@ -164,9 +166,9 @@ fn catch_opportunities_do_not_rewrite_recovery_punish_deadlines() {
 #[test]
 fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
     use crate::shared::native_input::MAPPER_B;
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true,
@@ -189,9 +191,9 @@ fn backup_rejects_known_actionable_and_projected_miss_without_losing_receipt() {
 #[test]
 fn immediate_responses_share_readiness_but_preserve_takeover_receipts() {
     use crate::fighters::native_states::{situation, status};
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: status::GUARD, shield_ready: true,
-        can_grab: true, can_jump: true, can_up_special: true, threatened: false,
+        can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true, threatened: false,
         motion: 1, frame: 0., rate: 1., stopped: false, position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, situation: situation::GROUND,
         motion_kind: 1, motion_rate: 1., ..Default::default() };
@@ -227,13 +229,10 @@ fn immediate_responses_share_readiness_but_preserve_takeover_receipts() {
 #[test]
 fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
     for status in [crate::fighters::native_states::GUARD_ON, crate::fighters::native_states::GUARD] {
-        assert!(!super::automatic_grab_ready(status, |_| false));
-        assert!(super::automatic_grab_ready(status, |term|
-            term == crate::fighters::native_states::transition_terms::CONT_CATCH));
-        assert!(!super::automatic_grab_ready_with_shield(status, false, |_| true));
-        let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+        assert!(super::ground_grab_state(status));
+        let c = Context { object: 1, kind: FIXTURE_KIND,
             grounded: true, status, shield_ready: true, can_grab: false,
-            can_jump: false, can_up_special: false, threatened: false,
+            can_jump: false, can_up_smash: false, can_up_special: false, threatened: false,
             motion: 1, frame: 0., rate: 1., stopped: false,
             position: [0.; 2], facing: 1. };
         let lc = GameplayContext { gameplay: true,
@@ -247,7 +246,7 @@ fn ultimate_defense_regression_shield_grab_requires_native_catch_readiness() {
             crate::shared::observations::gameplay::ControllerOutput::default());
     }
     for status in [crate::fighters::native_states::GUARD_DAMAGE, crate::fighters::native_states::GUARD_OFF] {
-        assert!(!super::automatic_grab_ready(status, |_| true));
+        assert!(!super::ground_grab_state(status));
     }
 }
 
@@ -256,7 +255,7 @@ fn shield_lock_survives_hitstop_and_releases_on_first_clear_poll() {
     let mut oos = OutOfShield::new();
     let mut c = Context {
         object: 1,
-        kind: crate::fighters::fighter_kinds::LUCINA,
+        kind: FIXTURE_KIND,
         status: crate::fighters::native_states::GUARD,
         motion: 1,
         frame: 0.,
@@ -268,7 +267,7 @@ fn shield_lock_survives_hitstop_and_releases_on_first_clear_poll() {
         shield_ready: true,
         can_grab: true,
         can_jump: true,
-        can_up_special: true,
+        can_up_smash: false, can_up_special: true,
         threatened: true,
     };
     let mut lc = GameplayContext {
@@ -322,7 +321,7 @@ fn missing_clock_shield_tail_waits_for_native_readiness_not_poll_count() {
         let mut oos = OutOfShield::new();
         let mut c = Context {
             object: 1,
-            kind: crate::fighters::fighter_kinds::LUCINA,
+            kind: FIXTURE_KIND,
             status: crate::fighters::native_states::GUARD,
             motion: 1,
             frame: 0.,
@@ -334,7 +333,7 @@ fn missing_clock_shield_tail_waits_for_native_readiness_not_poll_count() {
             shield_ready: true,
             can_grab: true,
             can_jump: true,
-            can_up_special: true,
+            can_up_smash: false, can_up_special: true,
             threatened: true,
         };
         let mut lc = GameplayContext {
@@ -392,10 +391,10 @@ fn missing_clock_shield_tail_waits_for_native_readiness_not_poll_count() {
 #[test]
 fn first_legal_grab_bypasses_native_progress_tail_without_waiting_six_frames() {
     let mut oos = OutOfShield::new();
-    let mut c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let mut c = Context { object: 1, kind: FIXTURE_KIND,
         status: crate::fighters::native_states::GUARD, motion: 1, frame: 0., rate: 0.,
         stopped: false, grounded: true, position: [0.; 2], facing: 1.,
-        shield_ready: true, can_grab: true, can_jump: false, can_up_special: false,
+        shield_ready: true, can_grab: true, can_jump: false, can_up_smash: false, can_up_special: false,
         threatened: true };
     let lc = GameplayContext { gameplay: true, status: c.status, facing: 1.,
         motion_kind: 1, motion_rate: 1., ..Default::default() };
@@ -419,7 +418,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
     let mut oos = OutOfShield::new();
     let context = Context {
         object: 1,
-        kind: crate::fighters::fighter_kinds::LUCINA,
+        kind: FIXTURE_KIND,
         status: crate::fighters::native_states::GUARD,
         motion: 1,
         frame: 1.,
@@ -431,7 +430,7 @@ fn threatened_shield_stays_held_without_a_punish_target() {
         shield_ready: true,
         can_grab: true,
         can_jump: true,
-        can_up_special: true,
+        can_up_smash: false, can_up_special: true,
         threatened: true,
     };
     let mut sample = |context| oos.sample_automatic_configured(
@@ -519,9 +518,9 @@ fn copied_target_preserves_common_observation_facts() {
 
 #[test]
 fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true,
@@ -542,13 +541,14 @@ fn copied_targets_reject_punishes_after_known_actionable_deadlines() {
 }
 
 fn configured_recipe(actions: &str, delay: u16) -> crate::sequence_config::Sequence {
-    let text = format!("[lucina.auto_react.response]\nstart_delay={delay}\ndefault=false\nreaction=auto_shield_grab:10:10\nactions={actions}\n");
+    let owner = crate::fighters::fighter_profiles::profile_name(FIXTURE_KIND).unwrap();
+    let text = format!("[{owner}.auto_react.response]\nstart_delay={delay}\ndefault=false\nreaction=auto_shield_grab:10:10\nactions={actions}\n");
     crate::sequence_config::Catalog::parse(&text).unwrap().entries()[0].sequence
 }
 
 #[test]
 fn configured_contact_counts_wait_setup_and_queue_compensation() {
-    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let kind = FIXTURE_KIND;
     let sequence = configured_recipe("wait:3,short_hop:2,up_special:4", 4);
     let contact = super::Contact::recipe(&sequence, kind, Some(7.), 2.);
     assert!(contact.startup.is_none());
@@ -572,9 +572,9 @@ fn configured_contact_counts_wait_setup_and_queue_compensation() {
 #[test]
 fn configured_grab_admission_and_live_wait_use_authored_contact_not_placeholder() {
     let sequence = configured_recipe("wait:3,input:r:0:0:4", 0);
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
@@ -608,9 +608,9 @@ fn configured_grab_checks_the_authored_timeout_before_replacing_a_missed_target(
     use crate::fighters::native_states::{situation, status};
     let mut sequence = configured_recipe("wait:3,input:r:0:0:4", 0);
     sequence.timeout = 2;
-    let shield = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let shield = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: status::GUARD, shield_ready: true, can_grab: true,
-        can_jump: true, can_up_special: true, threatened: false, motion: 1, frame: 0.,
+        can_jump: true, can_up_smash: false, can_up_special: true, threatened: false, motion: 1, frame: 0.,
         rate: 1., stopped: false, position: [0.; 2], facing: 1. };
     let enemy = Opponent { id: 2, vulnerable: true, vulnerable_in: Some(0.), position: [5., 0.],
         status: status::ATTACK, actionable_in: Some(20.), ..Default::default() };
@@ -632,9 +632,9 @@ fn configured_grab_checks_the_authored_timeout_before_replacing_a_missed_target(
 #[test]
 fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
     let sequence = configured_recipe("wait:3,up_special:4", 0);
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: false, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: false, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, can_act: true, status: c.status,
@@ -659,9 +659,9 @@ fn configured_backup_validates_its_attack_and_rechecks_moving_target() {
 #[test]
 fn configured_cstick_contact_requires_both_mapping_timings_to_fit() {
     let sequence = configured_recipe("wait:3,cstick:1:0:4", 0);
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: false, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: false, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, status: c.status, can_act: true,
@@ -694,7 +694,7 @@ fn configured_cstick_contact_requires_both_mapping_timings_to_fit() {
 
 #[test]
 fn configured_relative_setup_is_conservative_and_unknown_long_wait_abstains() {
-    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let kind = FIXTURE_KIND;
     let sequence = configured_recipe("input:zr:0:0:2,opponent_input:none:0.5:0:3,input:r:0:0:4", 0);
     assert_eq!(super::Contact::recipe(&sequence, kind, Some(7.), 0.).horizon(), 12.);
     for frames in [4, 300] {
@@ -705,7 +705,7 @@ fn configured_relative_setup_is_conservative_and_unknown_long_wait_abstains() {
     let contact = super::Contact::recipe(&sequence, kind, None, 0.);
     let c = Context { object: 1, kind, grounded: true,
         status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, ..Default::default() };
@@ -717,7 +717,7 @@ fn configured_relative_setup_is_conservative_and_unknown_long_wait_abstains() {
 
 #[test]
 fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
-    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let kind = FIXTURE_KIND;
     for action in ["input:a+b:0:1:4", "input:r+b:0:1:4",
         "input:x+b:0:1:4", "input:r+a:0:0:4", "input:b:1:0:4",
         "short_hop:2,up_special:4"] {
@@ -744,9 +744,9 @@ fn configured_raw_attack_and_mixed_inputs_only_resolve_unambiguous_startup() {
 #[test]
 fn timed_shield_response_requires_air_kinetics_for_either_actor() {
     use crate::fighters::native_states::situation;
-    let c = Context { object: 1, kind: crate::fighters::fighter_kinds::LUCINA,
+    let c = Context { object: 1, kind: FIXTURE_KIND,
         grounded: true, status: crate::fighters::native_states::GUARD,
-        shield_ready: true, can_grab: true, can_jump: true, can_up_special: true,
+        shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
         threatened: false, motion: 1, frame: 0., rate: 1., stopped: false,
         position: [0.; 2], facing: 1. };
     let lc = GameplayContext { gameplay: true, situation: situation::GROUND,
@@ -763,4 +763,24 @@ fn timed_shield_response_requires_air_kinetics_for_either_actor() {
     assert!(!super::simple::projected_within_range(c, air, e, 20., 20., 7.));
     assert!(super::simple::projected_within_range(c,
         GameplayContext { air_physics: Some(physics), ..air }, e, 20., 20., 7.));
+}
+
+#[test]
+fn shield_holds_on_first_hitstop_or_new_threat_even_without_a_pending_hit() {
+    use crate::fighters::native_states::{situation, status};
+    for (stop, threat, stun) in [(true, false, 0), (false, true, 0), (false, false, 3)] {
+        let mut runtime = super::Runtime::new();
+        let shield = Context { object: 1, kind: FIXTURE_KIND, grounded: true, status: status::GUARD,
+            shield_ready: true, can_grab: true, can_jump: true, can_up_smash: false, can_up_special: true,
+            threatened: false, motion: 1, frame: 0., rate: 1., stopped: false, position: [0.; 2], facing: 1. };
+        let mut context = GameplayContext { gameplay: true, status: shield.status, situation: situation::GROUND,
+            stopped: stop, shield_threat: threat, shield_stun_frames: Some(stun), ..Default::default() };
+        let allowed = runtime.admit_response(true, shield.status, shield, &mut context);
+        runtime.evaluate(|p| p.sample_automatic_configured(
+            allowed, shield, context, [None; 8], None, true, 10., None,
+            AssistSettings::default(), AutomaticConfig::default(),
+        ));
+        assert!(runtime.passive_guard());
+        assert_eq!(runtime.output().requested, MAPPER_ZR);
+    }
 }

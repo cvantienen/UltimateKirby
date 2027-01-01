@@ -2,7 +2,6 @@ use crate as core_api;
 #[path = "mapper_taunts.rs"]
 mod mapper_taunts;
 use mapper_taunts::suppress_reserved_taunts;
-// Existing regression cases for `manual_controls`. Kept outside the runtime code.
 use super::*;
 
 #[test]
@@ -606,21 +605,19 @@ fn controller_handoff_preserves_real_guard_edges_and_unrelated_jumps() {
 }
 
 #[test]
-fn physical_axis_edges_keep_movement_and_action_epochs_distinct() {
-    for (axes, epoch, action_epoch) in [
-        ([0.3, 0., 0., 0.], 1, 0),
-        ([0., 0., -0.3, 0.], 1, 1),
-        ([0.2, 0., 0., 0.], 0, 0),
-        ([f32::NAN, 0., 0., f32::INFINITY], 0, 0),
+fn physical_axis_edges_advance_handback_only_once() {
+    for (axes, epoch) in [
+        ([0.3, 0., 0., 0.], 1),
+        ([0., 0., -0.3, 0.], 1),
+        ([0.2, 0., 0., 0.], 0),
+        ([f32::NAN, 0., 0., f32::INFINITY], 0),
     ] {
         let mut input = ManualTakeover::new();
         input.sample(0, [0.; 4]);
         input.sample(0, axes);
         assert_eq!(input.epoch(), epoch);
-        assert_eq!(input.action_epoch(), action_epoch);
         input.sample(0, axes);
         assert_eq!(input.epoch(), epoch, "held axes cannot create another edge");
-        assert_eq!(input.action_epoch(), action_epoch);
     }
 }
 

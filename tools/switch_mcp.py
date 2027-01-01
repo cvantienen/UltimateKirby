@@ -1,6 +1,7 @@
 """Workbench-owned Switch MCP stdio sessions. No arbitrary browser tool calls."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -227,6 +228,31 @@ class Device:
 
     def rename(self, source, target):
         self.session.call('fs_rename', from_path=source, to_path=target)
+
+    def deploy_with_config(self, payloads, plan, *, backup=True):
+        """Publish the frozen Standard pair and selected TOMLs under one rollback boundary."""
+        import sequence_transfer as transfer
+
+        self.require_closed()
+        if plan.destination.device is not self or plan.source.kind != 'local':
+            raise ValueError('Expected a local release and the selected destination')
+        current = transfer.prepare(plan.source, plan.destination, parts=plan.parts)
+        if current.source_files != plan.source_files or current.originals != plan.originals:
+            raise RuntimeError('Configuration changed after preview')
+        files = {'/' + path.as_posix(): data for path, data in payloads}
+        originals = {path: self.read(path) for path in files}
+        for name, data in plan.changes().items():
+            path = transfer.path_for(plan.destination, name)
+            files[path] = data
+            originals[path] = plan.originals[name]
+        for path, data in files.items():
+            print(f'  {path} ({len(data):,} bytes; SHA-256 {hashlib.sha256(data).hexdigest()})')
+        snapshot = self.publish(files, originals, backup=backup) if originals != files else None
+        for path in files:
+            print('Uploaded and verified ' + path)
+        print(f'{self.name} update complete: all {len(files)} files verified by read-back SHA-256.')
+        return {'verified': True, 'backup': str(snapshot) if snapshot else None,
+                'configuration': {'verified': True, **plan.details()}}
 
     def publish(self, changes, originals, *, backup=True):
         if not changes or changes.keys() != originals.keys():

@@ -18,7 +18,7 @@ fn threat_seen_during_guard_lockout_is_retained_until_ready() {
 }
 
 #[test]
-fn delayed_scan_reaches_measured_contact_without_advancing_the_trigger() {
+fn delayed_scan_and_guard_share_the_same_configured_contact_deadline() {
     use crate::shared::observations::projectile_geometry::body_contact;
     let scan = |forecast, delay| {
         let center = [12., 1., 0.];
@@ -31,8 +31,9 @@ fn delayed_scan_reaches_measured_contact_without_advancing_the_trigger() {
     let time = scan(5., 6.);
     assert_eq!(time, Some(10.));
     let threat = IncomingAssessment::ObservedGeometry { source: Some(2), time, hit: true };
-    assert!(threat.imminent(6.));
-    assert!(!threat.imminent(5.));
+    assert!(Envelope { forecast: 5. }.with_delivery_delay(5.).includes(threat));
+    assert!(!Envelope { forecast: 5. }.with_delivery_delay(4.).includes(threat));
+    assert!(!Envelope { forecast: 0. }.with_delivery_delay(12.).includes(threat));
     assert!(!threat.contact_within(6., 1.));
     assert!(threat.contact_within(9., 1.));
 }
@@ -47,34 +48,40 @@ fn simultaneous_measured_contacts_choose_the_same_source_in_either_order() {
 }
 
 #[test]
-fn legacy_estimates_never_override_a_real_contact() {
-    use IncomingAssessment::*;
-    let measured = ObservedGeometry { source: Some(3), time: Some(5.), hit: true };
-    for estimate in [PredictedStrike { source: 2, time: 1. }, CatalogEstimate { source: Some(2), time: Some(1.) }] {
-        assert_eq!(measured.merge(estimate), measured);
-        assert_eq!(estimate.merge(measured), measured);
-        assert!(!estimate.requires_guard());
-        assert!(!estimate.imminent(1.));
-        assert!(estimate.contact().is_none());
-    }
-    assert!(measured.imminent(1.));
-    assert!(!measured.imminent(0.));
+fn moving_capsule_can_raise_guard_before_the_last_four_updates() {
+    use crate::shared::observations::projectile_geometry::body_contact;
+    let scan = Envelope { forecast: 6. }.with_delivery_delay(6.);
+    let hit = Hitbox { start: [30.3, 1., 0.], end: [34., 5., 0.], radius: 1., velocity: [-3., 0.] };
+    let time = body_contact(hit, [0.; 3], [0.; 2], [1., 2., 1.], scan.forecast, [None; 2]);
+    assert!(time.is_some_and(|t| t > 9. && t < 10.));
+    let incoming = IncomingAssessment::ObservedGeometry { source: Some(2), time, hit: true };
+    assert!(scan.includes(incoming));
+    assert!(!Envelope { forecast: 6. }.includes(incoming));
+    assert!(!Envelope { forecast: 6. }.with_delivery_delay(13.).includes(incoming));
 }
 
 #[test]
-fn reliability_audit_invalid_attack_forecast_fails_closed() {
-    let motion = crate::shared::timing::motion_hash("attack_air_f");
-    for forecast in [f32::NAN, f32::INFINITY, -1.] {
-        assert!(!referenced_imminent_attack_with(5, motion, 12., 1., forecast));
+fn invalid_contact_times_never_override_a_measured_threat() {
+    let hit = |time| IncomingAssessment::ObservedGeometry { source: Some(2), time: Some(time), hit: true };
+    let valid = hit(2.);
+    for invalid in [f32::NAN, f32::INFINITY, -1.] {
+        assert!(!hit(invalid).contact_within(0., LOOKAHEAD_FRAMES));
+        assert!(!valid.contact_within(0., invalid));
+        assert_eq!(hit(invalid).merge(valid), valid);
+        assert_eq!(valid.merge(hit(invalid)), valid);
     }
 }
-/// Verified fair startup warns, while unknown motions remain unpredicted.
+
 #[test]
-fn verified_fair_startup_is_warned_and_unknown_motion_is_not_invented() {
-    let m = crate::shared::timing::motion_hash("attack_air_f");
-    let imminent = |motion, frame| referenced_imminent_attack_with(5, motion, frame, 1., LOOKAHEAD_FRAMES);
-    assert!(imminent(m, 12.0));
-    assert!(!imminent(m, 1.0));
-    assert!(!imminent(0, 12.0));
-    assert!(!imminent(m, f32::NAN));
+fn shared_attack_warning_respects_air_lead_and_delivery_cutoff() {
+    use crate::fighters::native_states::situation::{AIR, GROUND};
+    let hit = |time| IncomingAssessment::ObservedGeometry { source: Some(4), time: Some(time), hit: true };
+    let forecast = Envelope { forecast: 5. };
+    for (situation, delay, boundary) in [(GROUND, 3., 8.), (AIR, 3., 4.), (AIR, 0., 1.)] {
+        let window = forecast.contact_window(situation, delay);
+        assert!(window.includes(hit(boundary)));
+        assert!(!window.includes(hit(boundary.next_up())));
+        assert!(!forecast.contact_window(situation, 13.).includes(hit(0.)));
+        assert!(!Envelope { forecast: 0. }.contact_window(situation, delay).includes(hit(0.1)));
+    }
 }

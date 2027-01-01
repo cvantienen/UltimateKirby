@@ -55,7 +55,7 @@ pub(super) fn query(address: usize) -> Option<Mapping> {
 }
 
 #[cfg(not(test))]
-pub(super) fn readable(address: usize, length: usize) -> bool {
+pub(crate) fn readable(address: usize, length: usize) -> bool {
     query(address).is_some_and(|mapping| mapping.permissions & 1 != 0 && mapping.contains(address, length))
 }
 

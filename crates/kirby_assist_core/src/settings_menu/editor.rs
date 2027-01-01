@@ -495,6 +495,7 @@ pub(super) struct RecipeEditor {
     undo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
     redo: std::collections::VecDeque<Box<((usize, usize), Recipe)>>,
     recipes: BTreeMap<(usize, usize), Recipe>,
+    saved: BTreeMap<(usize, usize), Box<Sequence>>,
     pub cursor: usize,
     compact_steps: bool,
     pub limited: bool,
@@ -525,6 +526,9 @@ impl RecipeEditor {
         self.range_start = None;
         self.recipes.entry(key).or_insert_with(|| {
             let mut recipe = Recipe::new(source);
+            if let Some(compiled) = recipe.compile() {
+                self.saved.insert(key, Box::new(compiled));
+            }
             recipe.button_recipe = super::PresetSlot::ALL.get(key.0).is_some_and(|slot| slot.is_button());
             recipe
         });
@@ -544,10 +548,16 @@ impl RecipeEditor {
     pub fn edited(&self, key: (usize, usize)) -> bool {
         self.recipes.get(&key).is_some_and(|recipe| recipe.modified)
     }
+    #[cfg(test)]
     pub fn mark_saved(&mut self, key: (usize, usize)) {
+        if let Some(seq) = self.compiled(key) { self.record_save(key, seq); }
+    }
+
+    pub(super) fn record_save(&mut self, key: (usize, usize), sequence: Sequence) {
         if let Some(recipe) = self.recipes.get_mut(&key) {
-            recipe.modified = false;
-            recipe.edited = 0;
+            self.saved.insert(key, Box::new(sequence));
+            recipe.modified = recipe.compile() != Some(sequence);
+            if !recipe.modified { recipe.edited = 0; }
         }
     }
     pub fn release_tools(&mut self) {
@@ -560,6 +570,7 @@ impl RecipeEditor {
     /// Retains the recipes.
     pub fn retain_recipes(&mut self, mut retain: impl FnMut((usize, usize), Option<Sequence>, bool) -> bool) {
         self.recipes.retain(|key, recipe| retain(*key, recipe.compile(), recipe.modified));
+        self.saved.retain(|key, _| self.recipes.contains_key(key));
     }
     pub fn is_empty(&self) -> bool {
         self.recipes.is_empty()
@@ -571,6 +582,7 @@ impl RecipeEditor {
         self.modal = None;
         self.return_modal = None;
         self.recipes.remove(&key);
+        self.saved.remove(&key);
     }
     pub fn while_held(&self, key: (usize, usize)) -> Option<bool> {
         self.recipes.get(&key).map(|recipe| recipe.sequence.while_held)
@@ -636,7 +648,8 @@ impl RecipeEditor {
         })
     }
     fn commit_edit(&mut self, key: (usize, usize), mut next: Recipe) -> bool {
-        self.limited = next.compile().is_none();
+        let compiled = next.compile();
+        self.limited = compiled.is_none();
         if self.limited {
             self.last_edit = Some("Input limit reached; remove an action or delay first".into());
             return false;
@@ -644,8 +657,8 @@ impl RecipeEditor {
         let Some(current) = self.recipes.get_mut(&key) else {
             return false;
         };
-        next.modified = true;
-        next.edited = current.edited | current.changed_steps(&next);
+        next.modified = compiled.as_ref() != self.saved.get(&key).map(Box::as_ref);
+        next.edited = if next.modified { current.edited | current.changed_steps(&next) } else { 0 };
         let previous = std::mem::replace(current, next);
         self.range_start = None;
         self.redo.retain(|u| u.0 != key);
@@ -667,7 +680,8 @@ impl RecipeEditor {
             return false;
         }
         if next.sequence == current.sequence && next.before == current.before && next.kinds == current.kinds {
-            self.limited = next.compile().is_none();
+            let compiled = next.compile();
+        self.limited = compiled.is_none();
             return false;
         }
         let mut summary = String::from("Last change: ");

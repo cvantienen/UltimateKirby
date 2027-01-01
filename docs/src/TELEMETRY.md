@@ -2,7 +2,7 @@
 
 `libgame_reader.nro` can run alone. TCP defaults to **off**. For standalone recording, put `tcp=true` alone in `/ultimate/game_reader/telemetry.conf` on the SD card, then launch the game. This file is read only at startup. Remove it or set `tcp=false` and restart to disable automatic listening. Invalid or oversized files (over 128 bytes) leave TCP off. The game writes no telemetry files.
 
-With the paired plugin installed, use **TCP** → **Actions** with **L + R3**. The **Toggle Assist sampling** control affects only that client, not TCP or other observers. Select **Toggle TCP telemetry** and confirm with **L + R3**. These session controls do not modify the startup file. Disable TCP when finished.
+With the paired plugin installed, use **Connections** → **Actions** with **L + R3**. The **Toggle Assist sampling** control affects only that client, not TCP or other observers. Select **Toggle TCP telemetry** and confirm with **L + R3**. These session controls do not modify the startup file. Disable TCP when finished.
 
 Use a trusted private LAN only. The Switch listens on TCP port **42420**. The read-only stream includes gameplay and controller data without authentication or encryption. Never forward the port. No battle logs are written to the SD card.
 
@@ -64,7 +64,7 @@ python3 tools/receive_telemetry.py --replay session.kbtm --jsonl > replay.jsonl
 
 ### Online Spectate
 
-Native mode `0x07020000` (scene context 13) was observed across multiple spectated matches. Earlier readers sent this mode with context ID 0. The logger accepts both and labels playback Spectate. Player HUDs stay visible in spectator view. Coverage reports fighters with all 18 effective button selectors and four stick axes against the number of active fighters. Identity-only packets, including eliminated fighters, do not supply neutral inputs. Native entry, roster slot and on-screen order can differ. The local spectator’s HID mask is not an opponent’s controller. Preview misses, global tick gaps, and transport drops measure different things; check the recording indicator separately from connection status.
+Native mode `0x07020000` (scene context 13) was observed across multiple spectated matches. Earlier readers sent this mode with context ID 0. The logger accepts both and labels playback Spectate. Player HUDs stay visible in spectator view. Coverage reports fighters with all 18 effective button selectors and four stick axes against the number of active fighters. Identity-only packets, including eliminated fighters, do not supply neutral inputs. Native entry, roster slot and on-screen order can differ. When the initialized native mode reports Spectate, the reader rejects local fighter sampling for Assist and passive mapper observers. The recorder still captures the roster and marks local polls as unrouted. A mode change during a poll prevents synchronization to the previous mode. The local spectator’s HID mask is not an opponent’s controller. Preview misses, global tick gaps, and transport drops measure different things; check the recording indicator separately from connection status.
 
 ### Battle Arena spectating
 
@@ -102,7 +102,11 @@ The 256-byte header embeds recording quality and omission counters. The followin
 | 0x7003 | `<IffB>` object, ground contact X/Y and passability, not platform extent |
 | 0x7004 | `<IHBI>` object, query ID, reason and count. Reasons: unavailable, nonfinite, capacity, unverified manager/entry, unsupported or unstable mode (1–5). Up to 64 distinct issues per frame. |
 
-Use the updated decoder for these extensions. `synchronized_inputs` are carried by a later frame; join by generation and **their own** tick/update, never the transport frame. A poll crossing ticks can appear only as a detached packet. The final poll may have no later frame. Only uniquely verified human routes get player IDs. JSONL `quality_report` separates critical failures from optional gaps; `observations` names instrumented failures. Aggregate-only omissions cannot identify a specific failed getter. `stage_observations` groups camera boundaries in SDK order, ledges and passable contacts. `action_state`, `resources` and `recovery` describe observed transitions and meters, not guaranteed legal moves.
+Switching TCP off invalidates the session immediately. An earlier connection completing its handshake cannot reactivate capture after a restart. The recorder holds an accepted tick open for mapper polls. It queues the frame when the tick changes or play ends, so the last poll can be included even without another battle tick. Join `synchronized_inputs` by generation and **their own** tick and update. Older recordings may carry them in a later frame. A poll crossing ticks can appear only as a detached packet.
+
+The reader checks session, scene, simulation tick and sample age before changing scenes, before collecting supplemental details and before accepting a frame. The worker checks elapsed time at capture completion so a pause or queue delay does not invalidate an otherwise fresh observation.
+
+Only uniquely verified human routes get player IDs. JSONL `quality_report` separates critical failures from optional gaps; `observations` names instrumented failures. Aggregate-only omissions cannot identify a specific failed getter. `stage_observations` groups camera boundaries in SDK order, ledges and passable contacts. `action_state`, `resources` and `recovery` describe observed transitions and meters, not guaranteed legal moves.
 
 `match_class` reports training, battle, unknown or evidence-based online candidates. Quickplay with a routed human, CPU and no time limit suggests warm-up. An all-human Arena roster with unmapped local polls suggests spectating. Neither is proof. Non-playing scene context can identify menus. Results retry on callback for three seconds after leaving play; a new match closes the previous generation even if ranks never became available. Winner bits denote player entries, including ties.
 

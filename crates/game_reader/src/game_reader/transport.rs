@@ -32,6 +32,8 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static ERROR: AtomicBool = AtomicBool::new(false);
 static SESSION: AtomicU64 = AtomicU64::new(0);
+// A worker can finish the hello while the user switches TCP off and back on.
+static SESSION_EPOCH: AtomicU64 = AtomicU64::new(0);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static FRAMES: AtomicU64 = AtomicU64::new(0);
@@ -43,21 +45,10 @@ static FPS: AtomicU64 = AtomicU64::new(0);
 static RATE: AtomicU64 = AtomicU64::new(0);
 static QUEUE: OnceLock<Mutex<Queue>> = OnceLock::new();
 
-pub struct Status {
-    pub enabled: bool,
-    pub connected: bool,
-    pub error: bool,
-    pub frames: u64,
-    pub dropped: u64,
-    pub read_failures: u64,
-    pub queued: usize,
-    pub bytes: u64,
-    pub fps: u64,
-    pub bytes_per_sec: u64,
-}
-
-pub fn status() -> Status {
-    Status {
+// The standalone rustc harness runs the transport without the plugin SDK.
+#[cfg(not(test))]
+pub fn status() -> game_reader_api::Status {
+    game_reader_api::Status {
         enabled: ENABLED.load(Acquire),
         connected: session() != 0,
         error: ERROR.load(Relaxed),
@@ -68,11 +59,13 @@ pub fn status() -> Status {
         bytes: BYTES.load(Relaxed),
         fps: FPS.load(Relaxed),
         bytes_per_sec: RATE.load(Relaxed),
+        ..Default::default()
     }
 }
 
 pub fn session() -> u64 {
-    SESSION.load(Acquire)
+    let id = SESSION.load(Acquire);
+    if id != 0 && active(SESSION_EPOCH.load(Relaxed)) { id } else { 0 }
 }
 pub fn dropped() {
     DROPS.fetch_add(1, Relaxed);
@@ -266,6 +259,7 @@ fn serve(mut socket: TcpStream, epoch: u64, queue: &Mutex<Queue>) -> io::Result<
     send(&mut socket, &control, epoch)?;
     let origin = Instant::now();
     queue.lock().unwrap().origin = origin;
+    SESSION_EPOCH.store(epoch, Relaxed);
     SESSION.store(id, Release);
     let mut encoded = Vec::with_capacity(LIMIT);
     let mut outgoing = Vec::with_capacity(HEADER + LIMIT);
@@ -433,8 +427,26 @@ mod tests {
         assert!(queue.ready.iter().all(|slot| slot.packet[HEADER..] == [3]));
     }
 
+    static SESSION_TEST: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn late_hello_cannot_resume_capture_after_disable_and_reenable() {
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let epoch = EPOCH.load(Acquire);
+        ENABLED.store(true, Release);
+        SESSION_EPOCH.store(epoch.wrapping_sub(2), Relaxed);
+        SESSION.store(99, Release);
+        assert_eq!(session(), 0);
+        SESSION_EPOCH.store(epoch, Relaxed);
+        assert_eq!(session(), 99);
+        ENABLED.store(false, Release);
+        assert_eq!(session(), 0);
+        SESSION.store(0, Release);
+    }
+
     #[test]
     fn loopback_fences_sessions_and_rejects_inbound_commands() {
+        let _guard = SESSION_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let queue = QUEUE.get_or_init(|| Mutex::new(Queue::new()));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         ENABLED.store(true, Release);

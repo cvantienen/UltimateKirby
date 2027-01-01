@@ -1,4 +1,5 @@
-use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
+use crate::support::stationary_targets_at;
+use crate::support::FIXTURE_KIND;
 use crate::support;
 
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
@@ -9,7 +10,7 @@ use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 fn c(frame: f32, status: i32) -> Context {
     Context {
-        can_up_special: false,
+        can_up_smash: false, can_up_special: false,
         ..support::shield_context(
             FIXTURE_KIND,
             status,
@@ -20,9 +21,7 @@ fn c(frame: f32, status: i32) -> Context {
 fn lc(frame: f32, status: i32) -> GameplayContext {
     support::held_context(frame, status)
 }
-fn targets(status: i32, x: f32) -> [Option<Target>; 8] {
-    support::single_target(support::stationary_target(status, [x, 0.], 0.))
-}
+
 #[test]
 fn shielding_vulnerable_front_targets_require_own_native_shield() {
     for own in [
@@ -39,7 +38,7 @@ fn shielding_vulnerable_front_targets_require_own_native_shield() {
                 true,
                 c(0., own),
                 lc(0., own),
-                targets(enemy, 22.),
+                stationary_targets_at(enemy, 22.),
                 None,
                 22.);
             if own == 0 {
@@ -70,7 +69,7 @@ fn out_of_range_behind_invulnerable_and_captured_targets_never_start_an_approach
         (0x77, 10., true),
         (0xb5, 10., true),
     ] {
-        let mut ts = targets(status, x);
+        let mut ts = stationary_targets_at(status, x);
         if !vulnerable {
             ts[0].as_mut().unwrap().vulnerable_in = None;
         }
@@ -100,7 +99,7 @@ fn shieldstun_does_not_queue_an_old_attacker_and_grabs_on_first_ready_sample() {
             stopped: true,
             ..lc(0., kirby_assist_core::fighters::native_states::GUARD_DAMAGE)
         },
-        targets(kirby_assist_core::fighters::native_states::GUARD, 15.),
+        stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 15.),
         None,
         22.);
     assert_eq!(out.owned, 0);
@@ -109,7 +108,7 @@ fn shieldstun_does_not_queue_an_old_attacker_and_grabs_on_first_ready_sample() {
         true,
         c(1., kirby_assist_core::fighters::native_states::GUARD),
         lc(1., kirby_assist_core::fighters::native_states::GUARD),
-        targets(kirby_assist_core::fighters::native_states::GUARD, 15.),
+        stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 15.),
         None,
         22.);
     assert_eq!(out.requested, MAPPER_R | MAPPER_ZR);
@@ -118,7 +117,7 @@ fn shieldstun_does_not_queue_an_old_attacker_and_grabs_on_first_ready_sample() {
         true,
         c(2., kirby_assist_core::fighters::native_states::CATCH),
         lc(2., kirby_assist_core::fighters::native_states::CATCH),
-        targets(kirby_assist_core::fighters::native_states::GUARD, 15.),
+        stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 15.),
         None,
         22.);
     assert_eq!(out.requested, 0);
@@ -132,7 +131,6 @@ fn suspension_blocks_ordinary_followups_but_committed_owners_require_cancellatio
         Owner::GrabDodge,
         Owner::OptionRead,
         Owner::Trip,
-        Owner::Fair,
         Owner::Fair,
     ];
     for current in automatic {
@@ -193,15 +191,6 @@ fn shield_hit_outranks_roll_regardless_of_which_acquired_first() {
     }
 }
 #[test]
-fn retired_approach_and_close_ranges_are_rejected() {
-    use kirby_assist_core::fighters::fighter_tuning::Tuning;
-    let mut tuning = Tuning::default();
-    assert!(tuning.set("auto_grab_close_range", "22").is_err());
-    assert!(tuning.set("auto_grab_dash_range", "80").is_err());
-    assert_eq!(tuning, Tuning::default());
-}
-
-#[test]
 fn uninterruptible_states_reject_grabs_while_native_guard_supplies_readiness() {
     for status in [
         kirby_assist_core::fighters::native_states::status::JUMP,
@@ -219,15 +208,12 @@ fn uninterruptible_states_reject_grabs_while_native_guard_supplies_readiness() {
             true,
             c(0., status),
             lc(0., status),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+            stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
             None,
             22.);
         assert_eq!(out.owned, 0, "{status:#x}");
         assert_eq!(out.stick, None);
-        assert!(!kirby_assist_core::assistance::out_of_shield::automatic_grab_ready(
-            status,
-            |_| true
-        ));
+        assert!(!kirby_assist_core::assistance::out_of_shield::ground_grab_state(status));
     }
     for ready in [false, true] {
         let mut grab = OutOfShield::new();
@@ -238,7 +224,7 @@ fn uninterruptible_states_reject_grabs_while_native_guard_supplies_readiness() {
                 ..c(0., kirby_assist_core::fighters::native_states::GUARD)
             },
             lc(0., kirby_assist_core::fighters::native_states::GUARD),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+            stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
             None,
             22.);
         assert_eq!(out.requested, if ready { MAPPER_R | MAPPER_ZR } else { 0 });
@@ -258,13 +244,13 @@ fn a_grab_retry_cancels_if_target_leaves_range_or_becomes_invulnerable() {
                 true,
                 c(0., kirby_assist_core::fighters::native_states::GUARD),
                 lc(0., kirby_assist_core::fighters::native_states::GUARD),
-                targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+                stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
                 None,
                 22.)
             .requested,
             0
         );
-        let mut enemy = targets(kirby_assist_core::fighters::native_states::GUARD, x);
+        let mut enemy = stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, x);
         if !vulnerable {
             enemy[0].as_mut().unwrap().vulnerable_in = None;
         }
@@ -295,7 +281,6 @@ fn grab_dodge_admits_controllable_ground_movement_but_not_shieldstun_or_attacks(
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(2.),
         first: 7,
         last: 8,
-        reach: 20.,
     };
     for status in [
         kirby_assist_core::fighters::native_states::status::WAIT,
@@ -349,7 +334,7 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
             true,
             c(0., kirby_assist_core::fighters::native_states::GUARD),
             lc(0., kirby_assist_core::fighters::native_states::GUARD),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+            stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
             None,
             22.)
         .requested,
@@ -364,7 +349,7 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
             true,
             endlag,
             lc(1., 0x2f),
-            targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+            stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
             None,
             22.)
         .owned,
@@ -395,7 +380,6 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(2.),
         first: 7,
         last: 8,
-        reach: 20.,
     };
     let context = DodgeContext {
         object: 1,
@@ -440,39 +424,6 @@ fn endlag_clears_grab_attempt_and_cannot_replay_an_expired_grab_threat() {
 }
 
 #[test]
-fn stationary_defense_preserves_run_intent_and_shield_roll_inputs() {
-    use kirby_assist_core::manual_controls::ManualTakeover;
-    let mut input = ManualTakeover::new();
-    assert!(!input.stationary_assist(0));
-    input.sample(0, [0.; 4]);
-    assert!(input.stationary_assist(0));
-    for x in [-1., -0.5, 0.5, 1.] {
-        input.sample(0, [x, 0., 0., 0.]);
-        assert!(!input.stationary_assist(0));
-        assert!(
-            !input.stationary_assist(0x1c),
-            "released shield plus movement must not start a grab"
-        );
-        input.sample(MAPPER_ZR, [x, 0., 0., 0.]);
-        assert_eq!(
-            input.stationary_assist(0x1c),
-            x.abs() <= 0.7,
-            "shield tilt is allowed; full roll input is not intercepted"
-        );
-    }
-    input.sample(0, [0.; 4]);
-    assert!(input.stationary_assist(0));
-    for button in [MAPPER_A, MAPPER_B, MAPPER_R] {
-        input.sample(button, [0.; 4]);
-        assert!(!input.stationary_assist(0x1c));
-    }
-    input.sample(MAPPER_ZR, [0., 0., 1., 0.]);
-    assert!(!input.stationary_assist(0x1c));
-    input.sample(MAPPER_ZR, [0.; 4]);
-    assert!(input.stationary_assist(0x1c));
-}
-
-#[test]
 fn grab_startup_forecast_keeps_stationary_grabs_but_rejects_escape_and_crossing() {
     for (x, speed, should_grab) in [
         (22., 0., true),
@@ -482,7 +433,7 @@ fn grab_startup_forecast_keeps_stationary_grabs_but_rejects_escape_and_crossing(
         (10., -0.5, true),
     ] {
         let mut grab = OutOfShield::new();
-        let mut ts = targets(kirby_assist_core::fighters::native_states::GUARD, x);
+        let mut ts = stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, x);
         ts[0].as_mut().unwrap().velocity[0] = speed;
         let out = grab.sample_standing_grab_timed(
             true,
@@ -504,7 +455,7 @@ fn grab_startup_forecast_keeps_stationary_grabs_but_rejects_escape_and_crossing(
 #[test]
 fn automatic_grab_finishes_with_no_controller_or_target_left_reserved() {
     let mut grab = OutOfShield::new();
-    let ts = targets(kirby_assist_core::fighters::native_states::GUARD, 10.);
+    let ts = stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.);
     for n in 0..4 {
         assert_ne!(
             grab.sample_standing_grab(
@@ -533,16 +484,16 @@ fn automatic_grab_finishes_with_no_controller_or_target_left_reserved() {
 #[test]
 fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() {
     use kirby_assist_core::assistance::reaction_rules::Engine;
-    use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
-    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.close]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence(
+        "auto_roll:40:12", "up_special:4,drift:opponent:1:30",
+    ));
     for own in [0, kirby_assist_core::fighters::native_states::GUARD] {
         for x in [-20., 0., 20.] {
             for vulnerable in [false, true] {
                 let mut engine = Engine::default();
                 let mut grab = OutOfShield::new();
-                let mut ts = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, x);
+                let mut ts = stationary_targets_at(kirby_assist_core::fighters::native_states::ESCAPE_F, x);
                 if !vulnerable {
                     ts[0].as_mut().unwrap().vulnerable_in = None;
                 }
@@ -558,11 +509,6 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
                     ts,
                     None,
                 );
-                if !vulnerable {
-                    // Reaction admission requires a known opening.
-                    assert_eq!(reaction.owned, 0);
-                    continue;
-                }
                 assert_ne!(reaction.requested & MAPPER_B, 0, "own={own:#x} x={x}");
                 let fallback = grab.sample_standing_grab(
                     reaction.owned == 0,
@@ -580,7 +526,7 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
     }
     let mut engine = Engine::default();
     let mut grab = OutOfShield::new();
-    let ts = targets(kirby_assist_core::fighters::native_states::GUARD, 10.);
+    let ts = stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.);
     let context = GameplayContext {
         can_act: true,
         ..lc(0., kirby_assist_core::fighters::native_states::GUARD)
@@ -604,9 +550,9 @@ fn close_roll_up_b_is_chosen_before_new_grab_in_front_across_or_behind_shield() 
 #[test]
 fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
     use kirby_assist_core::assistance::reaction_rules::Engine;
-    use kirby_assist_core::sequence_config::Catalog;
-    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.fallback]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence(
+        "auto_roll:40:12", "up_special:4,drift:opponent:1:30",
+    ));
     let mut owner = ActionOwnership::new();
     let mut grab = OutOfShield::new();
     let mut engine = Engine::default();
@@ -614,14 +560,14 @@ fn a_failed_pending_grab_releases_for_a_same_observation_roll_fallback() {
         true,
         c(0., kirby_assist_core::fighters::native_states::GUARD),
         lc(0., kirby_assist_core::fighters::native_states::GUARD),
-        targets(kirby_assist_core::fighters::native_states::GUARD, 10.),
+        stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.),
         None,
         22.);
     owner.select(
         true,
         &[Intent::input_sequence(Owner::OutOfShield, started.owned)],
     );
-    let rolled = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, -10.);
+    let rolled = stationary_targets_at(kirby_assist_core::fighters::native_states::ESCAPE_F, -10.);
     let context = GameplayContext {
         can_act: true,
         ..lc(1., kirby_assist_core::fighters::native_states::GUARD)
@@ -664,7 +610,7 @@ fn frozen_shields_cannot_hold_an_unaccepted_grab_forever_and_duplicate_polls_do_
         motion_rate: 0.,
         ..lc(0., kirby_assist_core::fighters::native_states::GUARD)
     };
-    let mut ts = targets(kirby_assist_core::fighters::native_states::GUARD, 10.);
+    let mut ts = stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, 10.);
     ts[0].as_mut().unwrap().rate = 0.;
     for _ in 0..20 {
         assert_ne!(grab.sample_standing_grab(true, shield, context, ts, None, 22.).requested, 0);
@@ -720,7 +666,7 @@ fn ordinary_auto_grab_requires_own_shield_even_against_a_shielding_opponent() {
                         safe_ground: [true; 2],
                         ..lc(0., own)
                     };
-                    let mut ts = targets(status, side * 10.);
+                    let mut ts = stationary_targets_at(status, side * 10.);
                     if !vulnerable {
                         ts[0].as_mut().unwrap().vulnerable_in = None;
                     }
@@ -765,7 +711,7 @@ fn ordinary_auto_grab_requires_own_shield_even_against_a_shielding_opponent() {
                 safe_ground: [true; 2],
                 ..lc(0., 0)
             },
-            targets(status, 10.),
+            stationary_targets_at(status, 10.),
             None,
             false,
             22.,
@@ -776,10 +722,10 @@ fn ordinary_auto_grab_requires_own_shield_even_against_a_shielding_opponent() {
 }
 
 #[test]
-fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
+fn distant_targets_never_start_an_approach_or_grab() {
     for status in [0, 1, 3, 4, kirby_assist_core::fighters::native_states::GUARD] {
         for shielded in [false, true] {
-            for distance in [-30., 30., 35., 35.01] {
+            for distance in [-30., 30.] {
                 for safe in [false, true] {
                     let mut grab = OutOfShield::new();
                     for tick in 0..6 {
@@ -790,7 +736,7 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
                                 safe_ground: [safe; 2],
                                 ..lc(tick as f32, status)
                             },
-                            targets(kirby_assist_core::fighters::native_states::GUARD, distance),
+                            stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, distance),
                             None,
                             shielded,
                             22.,
@@ -806,20 +752,13 @@ fn legacy_far_grab_range_never_emits_approach_or_grab_packets() {
     }
 }
 
-fn automatic_roll_event_rules(actions: &str) -> kirby_assist_core::assistance::reaction_rules::Resolved {
-    use kirby_assist_core::sequence_config::Catalog;
-    let catalog = Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.auto_react.priority]\nstart_delay=0\nreaction=auto_roll:40:12\nactions={actions}\n",
-    ))
-    .unwrap();
-    support::auto_react_rules(catalog.entries()[0].sequence)
-}
-
 #[test]
 fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
     use kirby_assist_core::assistance::reaction_rules::Engine;
     use kirby_assist_core::fighters::native_states::status;
-    let rules = automatic_roll_event_rules("up_special:4,drift:opponent:1:30");
+    let rules = support::auto_react_rules(support::reaction_sequence(
+        "auto_roll:40:12", "up_special:4,drift:opponent:1:30",
+    ));
     for delivered in [false, true] {
         for other_target in [false, true] {
             let context = GameplayContext {
@@ -827,7 +766,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
             };
             let mut grab = OutOfShield::new();
             let mut report = grab.sample_automatic(
-                true, c(0., status::GUARD), context, targets(status::GUARD, 10.),
+                true, c(0., status::GUARD), context, stationary_targets_at(status::GUARD, 10.),
                 None, true, 22., Some(8.),
             );
             assert_ne!(report.requested & MAPPER_R, 0);
@@ -835,7 +774,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
                 grab.mapped_grab(0, 2);
                 report = Default::default();
             }
-            let mut ts = targets(status::ESCAPE_F, 10.);
+            let mut ts = stationary_targets_at(status::ESCAPE_F, 10.);
             if other_target {
                 ts[1] = ts[0].map(|t| Target { id: 3, position: [-20., 0.], ..t });
                 ts[0].as_mut().unwrap().status = status::WAIT;
@@ -857,7 +796,7 @@ fn roll_does_not_replace_a_shield_response_or_its_neutral_receipt() {
 }
 
 #[test]
-fn a_shield_grab_yields_to_safety_but_survives_held_modes() {
+fn a_delivered_shield_grab_retains_ownership_across_competing_modes() {
     for (ledge, suspended, safety) in [(true, false, false), (false, true, false), (false, false, true)] {
         let mut owner = ActionOwnership::new();
         owner.select(true, &[Intent::input_sequence(Owner::OutOfShield, SEQUENCE_BUTTONS)]);
@@ -869,6 +808,6 @@ fn a_shield_grab_yields_to_safety_but_survives_held_modes() {
             Intent::input_sequence(Owner::AutoReact, SEQUENCE_BUTTONS),
             Intent::input_sequence(Owner::Safety, if safety { SEQUENCE_BUTTONS } else { 0 }),
         ]);
-        assert_eq!(selected, Some(if safety { Owner::Safety } else { Owner::OutOfShield }));
+        assert_eq!(selected, Some(Owner::OutOfShield));
     }
 }

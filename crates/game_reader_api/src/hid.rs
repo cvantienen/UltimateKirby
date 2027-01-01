@@ -1,5 +1,5 @@
 //! Native HID sampling; the master worker retains ownership of its 16 ms loop.
-use game_reader_api::input::HANDHELD_NPAD_ID;
+use crate::input::HANDHELD_NPAD_ID;
 
 const NPAD_STYLE_FULL_KEY: u32 = 0x1;
 const NPAD_STYLE_HANDHELD: u32 = 0x2;
@@ -9,8 +9,23 @@ const NPAD_STYLE_JOY_RIGHT: u32 = 0x10;
 const NPAD_STYLE_GAMECUBE: u32 = 0x40;
 const NPAD_CONNECTED: u32 = 0x1;
 
-pub(crate) unsafe fn selected_hid_buttons(player: u32) -> Option<u64> {
-    let ids = [player, if player == 0 { HANDHELD_NPAD_ID } else { u32::MAX }];
+/// Read a physical pad without a fighter handle or a mapper subscription.
+pub fn selected_hid_buttons(player: u32) -> Option<u64> {
+    if player >= 8 {
+        return None;
+    }
+    unsafe { read_pad(player) }
+}
+
+unsafe fn read_pad(player: u32) -> Option<u64> {
+    let ids = [
+        player,
+        if player == 0 {
+            HANDHELD_NPAD_ID
+        } else {
+            u32::MAX
+        },
+    ];
     for id in ids {
         if id == u32::MAX {
             continue;

@@ -63,82 +63,6 @@ impl ContactEstimate {
     }
 }
 
-/// One observed target event; a rewind or identity change starts another event.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PunishEvent {
-    pub target: u32,
-    pub status: i32,
-    pub motion: Option<(u64, f32)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PunishCancellation {
-    ScopeEnded,
-    TargetChanged,
-    IncomingThreat,
-}
-
-/// Copied eligibility for one proposed contact, not proof of native collision.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PunishOpportunity {
-    pub event: PunishEvent,
-    pub ready: bool,
-    pub vulnerable_in: Option<f32>,
-    pub actionable_in: Option<f32>,
-    pub delivery_allowance: f32,
-    /// Includes delivery allowance exactly once.
-    pub contact: ContactEstimate,
-    pub cancellation: Option<PunishCancellation>,
-}
-
-impl PunishOpportunity {
-    pub fn from_opponent(enemy: Opponent, contact: ContactEstimate, delivery_allowance: f32) -> Self {
-        Self {
-            event: PunishEvent {
-                target: enemy.id,
-                status: enemy.status,
-                motion: enemy.motion.map(|motion| (motion.kind, motion.frame)),
-            },
-            ready: true,
-            vulnerable_in: enemy.vulnerable_in,
-            actionable_in: enemy.actionable_in,
-            delivery_allowance,
-            contact,
-            cancellation: None,
-        }
-    }
-
-    pub fn cancel_unless_current(&mut self, enemy: Opponent, scope: bool) {
-        if !scope {
-            self.cancellation = Some(PunishCancellation::ScopeEnded);
-        } else if enemy.id != self.event.target || enemy.status != self.event.status
-            || self.event.motion.is_some_and(|(kind, frame)| {
-                enemy.motion.is_none_or(|motion| !crate::shared::timing::same_motion_event(
-                    (self.event.target, self.event.status, kind, frame),
-                    (enemy.id, enemy.status, motion.kind, motion.frame),
-                ))
-            })
-        {
-            self.cancellation = Some(PunishCancellation::TargetChanged);
-        }
-    }
-
-    fn eligible(self) -> bool {
-        self.ready && self.cancellation.is_none()
-            && FORECAST_FRAMES.contains(&self.delivery_allowance)
-            && FORECAST_FRAMES.contains(&self.contact.in_frames)
-    }
-
-    pub fn within_known_opening(self) -> bool {
-        self.eligible() && self.contact.within_known_opening(self.vulnerable_in, self.actionable_in)
-    }
-
-    /// Preserves callers that intentionally permit unknown timing bounds.
-    pub fn within_vulnerability_window(self) -> bool {
-        self.eligible() && self.contact.within_vulnerability_window(self.vulnerable_in, self.actionable_in)
-    }
-}
-
 /// Validated native air kinetics for short movement forecasts.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AirPhysics {
@@ -335,32 +259,27 @@ pub struct GameplayContext {
     pub ground_brake: Option<f32>,
     /// Selected walk input within the observed native walk and dash thresholds.
     pub walk_stick: Option<f32>,
-    /// Signed fast-retreat axis after checking the extended floor path.
-    pub retreat_stick: Option<f32>,
+    /// Smallest mapped axis that still produces a walk.
+    #[serde(default)]
+    pub walk_stick_min: Option<f32>,
+    /// Measured player hurtboxes for spacing before a move has been observed.
+    #[serde(default)]
+    pub spacing_self: Option<super::projectile_geometry::BodyBounds>,
     /// Native body scale for projecting measured standing grab capsules.
     pub grab_scale: Option<f32>,
-    /// Target ID, bottom relative to the target's floor, depth relative to us, and measured dimensions.
-    pub spacing_body: Option<(u32, f32, f32, [f32; 3])>,
+    /// Target ID, measured world-space hurtbox bounds and the player's depth.
+    pub spacing_body: Option<(u32, super::projectile_geometry::BodyBounds, f32)>,
     /// Facing uses its sign (+right/-left); position/velocity remain absolute
     /// world axes. Multiplying dx by facing asks if the target is in front.
     pub facing: f32,
-    /// The controlled fighter's previous status kind.
-    pub previous_status: i32,
     /// Whether the controlled fighter can currently perform a grab.
     pub can_grab: bool,
-    /// Whether the controlled fighter can currently perform a tilt.
-    pub can_tilt: bool,
-    /// Direction-specific native readiness; None preserves legacy can_tilt callers.
-    pub can_forward_tilt: Option<bool>,
-    pub can_up_tilt: Option<bool>,
-    /// Whether the controlled fighter can currently perform a down tilt.
+    /// Native tilt transitions are independent and default to unavailable.
+    pub can_forward_tilt: bool,
+    pub can_up_tilt: bool,
     pub can_down_tilt: bool,
     /// Whether the controlled fighter can currently perform a down special.
     pub can_down_special: bool,
-    /// Whether the controlled fighter can currently perform a dash attack.
-    pub can_dash_attack: bool,
-    /// Whether the controlled fighter can currently perform a down smash.
-    pub can_down_smash: bool,
     /// Configured controller-delivery allowance in game frames, not network ping.
     pub input_delay: f32,
     /// Opt-in file-sequence queue compensation; captured once at acquisition.
@@ -373,10 +292,6 @@ pub struct GameplayContext {
     pub can_air_attack: bool,
     /// The controlled fighter's current air physics, if applicable.
     pub air_physics: Option<AirPhysics>,
-    /// The controlled fighter's short hop speed, if applicable.
-    pub short_hop_speed: Option<f32>,
-    /// The controlled fighter's full hop speed, if applicable.
-    pub full_hop_speed: Option<f32>,
     /// The number of frames the controlled fighter is in shield stun, if applicable.
     pub shield_stun_frames: Option<i32>,
     /// A currently observed incoming attack still requires shield protection.
@@ -385,8 +300,6 @@ pub struct GameplayContext {
     pub shield_hit: bool,
     /// A ready native guard permits a fresh response to a currently vulnerable target.
     pub shield_proximity: bool,
-    /// The ID of the attacker causing the shield stun, if applicable.
-    pub shield_attacker: Option<u32>,
     /// Native hit infliction during Kirby's current assisted attack.
     pub hit_confirmed: bool,
     /// Ground support along a short swept lookahead, left then right.

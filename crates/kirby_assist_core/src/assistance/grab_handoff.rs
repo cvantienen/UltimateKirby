@@ -10,8 +10,6 @@ pub struct GrabHandoff {
     pending: bool,
     target: Option<u32>,
     owner: Option<Owner>,
-    delivery: crate::assistance::move_input::DeliveryBudget,
-    previous_request: bool,
     previous_catch: bool,
     native_clock: NativeAttempt,
     native_context: Option<GameplayContext>,
@@ -33,8 +31,6 @@ impl GrabHandoff {
             pending: false,
             target: None,
             owner: None,
-            delivery: crate::assistance::move_input::DeliveryBudget::new(),
-            previous_request: false,
             previous_catch: false,
             native_clock: NativeAttempt::new(),
             native_context: None,
@@ -56,11 +52,6 @@ impl GrabHandoff {
     pub fn can_queue(status: i32, situation: i32) -> bool {
         status >= 0 && !receipt_ends(status, situation)
     }
-    /// Admission must retain a queued Grab from another owner. Discarding its
-    /// receipt can turn a new ledge Special into a throw when Catch arrives late.
-    pub fn reserve_ledge_inputs(&self) -> bool {
-        !self.pending || self.owner == Some(Owner::Ledge)
-    }
     pub fn grab_packet(mut out: ControllerOutput) -> ControllerOutput {
         if out.requested & SEQUENCE_GRAB_BUTTONS != 0 {
             out.requested &= SEQUENCE_GRAB_BUTTONS | MAPPER_ZR;
@@ -69,21 +60,10 @@ impl GrabHandoff {
         }
         out
     }
-    /// Records the time of the latest fighter observation.
-    pub fn observe(&mut self, valid: bool, status: i32, situation: i32) {
-        if !valid || receipt_ends(status, situation) || self.delivery.exhausted() {
-            self.clear_receipt();
-            if !valid {
-                self.previous_request = false;
-                self.previous_catch = false;
-            }
-        }
-    }
-    /// Forget the receipt but keep the request/catch edge memory and the last
+    /// Forget the receipt but keep the mapped Catch edge and the last
     /// native sample, so a held button is not mistaken for a new request.
     fn clear_receipt(&mut self) {
         *self = Self {
-            previous_request: self.previous_request,
             previous_catch: self.previous_catch,
             native_context: self.native_context,
             ..Self::new()
@@ -204,28 +184,23 @@ impl GrabHandoff {
         native_catch: bool,
         eligible: bool,
     ) {
-        let new_grab_request = requested_grab && !self.previous_request;
-        let new_native_catch = native_catch && !self.previous_catch;
-        let fresh = new_grab_request || new_native_catch;
-        if eligible && !self.pending && fresh {
+        // Raw R/Y may be remapped or rejected. Only a mapped Catch can later
+        // turn another input into a throw. Keep manual Catch protected too.
+        if eligible && !self.pending && native_catch && !self.previous_catch {
             self.clear_receipt();
             self.pending = true;
-            self.owner = owner;
-            if new_grab_request {
+            if requested_grab {
+                self.owner = owner;
                 self.target = target;
             }
             if let Some(c) = self.native_context {
                 self.native_clock.advance_pause(c, None, u16::MAX);
             }
         }
-        self.previous_request = requested_grab;
         self.previous_catch = native_catch;
-        if self.pending {
-            self.delivery.record_poll(tick);
-            if (requested_grab || native_catch) && self.last_packet != Some(tick) {
-                self.packets = self.packets.saturating_add(1);
-                self.last_packet = Some(tick);
-            }
+        if self.pending && (requested_grab || native_catch) && self.last_packet != Some(tick) {
+            self.packets = self.packets.saturating_add(1);
+            self.last_packet = Some(tick);
         }
     }
 }

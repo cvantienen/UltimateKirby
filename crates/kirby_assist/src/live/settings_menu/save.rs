@@ -169,7 +169,7 @@ impl Drop for LiveAccess {
     }
 }
 pub(super) enum Completion {
-    Fighter(ResultMessage),
+    Fighter(Box<ResultMessage>),
     Settings(Result<MenuPreferences, String>),
 }
 
@@ -231,7 +231,7 @@ pub(super) fn poll_completion() -> Option<Completion> {
     let result = worker.handle.join().unwrap_or_else(|_| {
         let error = "Save worker stopped unexpectedly; save not confirmed. Retry Save".into();
         match worker.identity {
-            Some(id) => Completion::Fighter(ResultMessage::failure(id, error)),
+            Some(id) => Completion::Fighter(Box::new(ResultMessage::failure(id, error))),
             None => Completion::Settings(Err(error)),
         }
     });
@@ -241,7 +241,7 @@ pub(super) fn poll_completion() -> Option<Completion> {
 #[cfg(test)]
 pub(super) fn poll() -> Option<ResultMessage> {
     match poll_completion()? {
-        Completion::Fighter(result) => Some(result),
+        Completion::Fighter(result) => Some(*result),
         Completion::Settings(_) => panic!("Expected a fighter save"),
     }
 }
@@ -290,7 +290,7 @@ fn start_worker(job: Job, available: bool, operation: impl FnOnce(&Job) -> Resul
     spawn_worker(available, Some(job.identity()), move || {
         let outcome = operation(&job);
         let message = completion_message(&job, &outcome);
-        Completion::Fighter(ResultMessage::from_job(job, outcome.is_ok(), message))
+        Completion::Fighter(Box::new(ResultMessage::from_job(job, outcome.is_ok(), message)))
     })
 }
 

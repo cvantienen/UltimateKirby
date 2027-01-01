@@ -1,15 +1,17 @@
 //! File-only menu and reference-data invariants.
 use super::*;
-use crate::{live_input::LiveConfig, settings_menu::MenuSelection};
+use crate::settings_menu::MenuSelection;
 
 impl FighterProfiles {
-    pub(crate) fn from_test_file() -> Self {
-        let catalog = crate::sequence_config::Catalog::parse(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/legacy_sequences.txt"
-        )))
-        .unwrap();
-        Self::with_catalog(&catalog)
+    pub(crate) fn with_ledge_recipes() -> Self {
+        let mut source = String::new();
+        for &name in PROFILE_NAMES {
+            for slot in ["neutral", "jump", "roll", "attack", "drop"] {
+                source.push_str(&format!("[{name}.{slot}.first]\nstart_delay=2\nactions='shield:4,grab'\n"));
+                source.push_str(&format!("[{name}.{slot}.second]\nstart_delay=1\nactions='jab'\n"));
+            }
+        }
+        Self::with_catalog(&crate::sequence_config::Catalog::parse_toml(&source).unwrap())
     }
 
     pub(crate) fn with_catalog(catalog: &crate::sequence_config::Catalog) -> Self {
@@ -70,51 +72,22 @@ fn registered_fighters_have_no_embedded_options_or_scheduling_fallback() {
     }
 }
 #[test]
-fn startup_builds_every_fighter_and_five_menus_from_the_file_only() {
-    let profiles = FighterProfiles::from_test_file();
+fn all_profiles_expose_only_the_supplied_ledge_recipes() {
+    let profiles = FighterProfiles::with_ledge_recipes();
     profiles.validate().unwrap();
     for profile in profiles.profiles.values() {
         for list in profile.menu_options.lists.iter().take(5) {
-            assert!(!list.options.is_empty(), "{}", profile.name);
+            assert_eq!(list.options.len(), 2, "{}", profile.name);
             assert!(list.selected < list.options.len());
             assert!(list.options.iter().all(|choice| choice.sequence.len != 0));
         }
     }
 }
 #[test]
-fn non_ledge_numeric_settings_cannot_override_selected_file_scheduling() {
-    for (key, value) in [
-        ("ledge_nair_hit_lead_frames", "19"),
-        ("ledge_stone_startup_frames", "13"),
-        ("ledge_stone_hit_lead_frames", "1"),
-    ] {
-        let source = format!("ledge_trap=true\n{key}={value}");
-        assert_eq!(
-            LiveConfig::parse(&source).unwrap_err(),
-            format!("invalid config line 2: {key}={value}")
-        );
-    }
-    let config = LiveConfig::parse("ledge_trap=true").unwrap();
-    let profiles = FighterProfiles::from_test_file();
-    let profile = profiles
-        .profile(crate::fighters::fighter_kinds::KIRBY)
-        .unwrap();
-    let menu = MenuSelection::new(&profile.menu_options);
-    let a = menu.settings(&profile.menu_options, profile.apply(config.assist));
-    let b = menu.settings(
-        &profile.menu_options,
-        profile.apply(AssistSettings {
-            enabled: true,
-            ..AssistSettings::default()
-        }),
-    );
-    assert_eq!(a.sequence_overrides, b.sequence_overrides);
-}
-#[test]
 fn file_menu_rebuild_replaces_removed_sections_instead_of_retaining_choices() {
-    let mut profiles = FighterProfiles::from_test_file();
+    let mut profiles = FighterProfiles::with_ledge_recipes();
     let file =
-        crate::sequence_config::Catalog::parse("[kirby.neutral.only]\nstart_delay=2\nactions=jab")
+        crate::sequence_config::Catalog::parse_toml("[kirby.neutral.only]\nstart_delay=2\nactions='jab'")
             .unwrap();
     profiles.add_sequence_choices(&file).unwrap();
     let kirby = profiles
@@ -170,90 +143,42 @@ fn malformed_reactions_never_become_profile_or_refreshed_menu_defaults() {
 }
 
 #[test]
-fn retired_ledge_timing_keys_are_rejected_in_older_config_files() {
-    for key in [
-        "ledge_nair_hit_lead_frames",
-        "ledge_stone_hit_lead_frames",
-        "ledge_stone_startup_frames",
-        "ledge_drop_request_timeout_frames",
-        "ledge_roll_hit_window_frames",
-        "ledge_grab_buffer_frames",
-        "ledge_getup_attack",
-    ] {
-        assert_eq!(
-            LiveConfig::parse(&format!("# saved setting\n{key}=retired")).unwrap_err(),
-            format!("invalid config line 2: {key}=retired")
-        );
-    }
-}
-
-#[test]
-fn invalid_fighter_grab_data_fails_before_hooks_install() {
+fn every_registered_fighter_requires_a_matching_profile_and_valid_grab_data() {
     let mut catalog = FighterProfiles::default();
-    catalog
-        .profiles
-        .get_mut(&crate::fighters::fighter_kinds::KIRBY)
-        .unwrap()
-        .grab
-        .grab
-        .standing_range = f32::NAN;
-    assert!(catalog.validate().is_err());
+    for &name in PROFILE_NAMES {
+        let kind = profile_kind(name).unwrap();
+        let mut removed = catalog.profiles.remove(&kind).unwrap();
+        assert!(catalog.validate().is_err(), "{name}");
+        let reach = removed.grab.grab.standing_range;
+        removed.grab.grab.standing_range = f32::NAN;
+        catalog.profiles.insert(kind, removed);
+        assert!(catalog.validate().is_err(), "{name}");
+        catalog.profiles.get_mut(&kind).unwrap().grab.grab.standing_range = reach;
+    }
+    catalog.validate().unwrap();
 }
 
 #[test]
 fn profile_grab_facts_follow_the_matching_reference_row() {
+    use crate::fighters::{
+        fighter_data::ordinary_grab,
+        native_states::{CATCH, CATCH_DASH, CATCH_TURN},
+    };
     let profiles = FighterProfiles::default();
 
     for profile in profiles.profiles.values() {
         let grab_data = profile.grab.grab;
 
-        if let Some(reference) = crate::fighters::fighter_data::ordinary_grab(
-            profile.fighter_kind,
-            crate::fighters::native_states::CATCH,
-        ) {
-            assert_eq!(
-                grab_data.standing_startup, reference.first,
-                "{}",
-                profile.name
-            );
-            assert_eq!(
-                grab_data.standing_active_frames,
-                reference.last - reference.first + 1,
-                "{}",
-                profile.name
-            );
-            assert_eq!(
-                grab_data.standing_range,
-                reference.reach.unwrap_or(0.0),
-                "{}",
-                profile.name
-            );
-        }
-
-        for (status, reference_frame, profile_frame) in [
-            (
-                crate::fighters::native_states::CATCH_DASH,
-                crate::fighters::fighter_data::ordinary_grab(
-                    profile.fighter_kind,
-                    crate::fighters::native_states::CATCH_DASH,
-                ),
-                grab_data.dash_startup,
-            ),
-            (
-                crate::fighters::native_states::CATCH_TURN,
-                crate::fighters::fighter_data::ordinary_grab(
-                    profile.fighter_kind,
-                    crate::fighters::native_states::CATCH_TURN,
-                ),
-                grab_data.pivot_startup,
-            ),
+        for (status, startup) in [
+            (CATCH, grab_data.standing_startup),
+            (CATCH_DASH, grab_data.dash_startup),
+            (CATCH_TURN, grab_data.pivot_startup),
         ] {
-            if let Some(reference) = reference_frame {
-                assert_eq!(
-                    profile_frame, reference.first,
-                    "{} status {status:#x}",
-                    profile.name
-                );
+            let Some(reference) = ordinary_grab(profile.fighter_kind, status) else { continue };
+            assert_eq!(startup, reference.first, "{} status {status:#x}", profile.name);
+            if status == CATCH {
+                assert_eq!(grab_data.standing_active_frames, reference.last - reference.first + 1, "{}", profile.name);
+                assert_eq!(grab_data.standing_range, reference.reach.unwrap_or(0.), "{}", profile.name);
             }
         }
 
@@ -285,7 +210,30 @@ fn registered_fighters_only_expose_the_two_confirmed_followups_on_kirby() {
         for capability in [Capability::FairFollowup, Capability::TripFollowup] {
             assert_eq!(supports(kind, capability), kind == crate::fighters::fighter_kinds::KIRBY);
         }
-        assert!(!supports(kind, Capability::MeleeCounter));
-        assert!(!supports(kind, Capability::ProjectileReflector));
     }
+}
+
+#[test]
+fn counter_windows_use_the_defensive_start_and_require_an_unambiguous_down_special() {
+    use crate::assistance::autopilot_guard::counter_window;
+    for profile in FighterProfiles::default().all_profiles() {
+        let startup = match profile.name {
+            "incineroar" => Some(3.),
+            "lucario" | "littlemac" => Some(5.),
+            "marth" | "lucina" => Some(6.),
+            "shulk" | "corrin" | "palutena" => Some(7.),
+            "roy" | "chrom" | "greninja" | "bayonetta" => Some(8.),
+            "ike" => Some(9.),
+            _ => None,
+        };
+        let kind = profile.fighter_kind;
+        assert_eq!(supports(kind, Capability::DownSpecialCounter), startup.is_some(), "{}", profile.name);
+        for delay in [0., 1.5, 12.] {
+            assert_eq!(counter_window(kind, delay), startup.map(|s| 0.0..=s + delay + 10.), "{}", profile.name);
+        }
+        for delay in [-1., f32::NAN, 12.01] {
+            assert!(counter_window(kind, delay).is_none());
+        }
+    }
+    assert!(counter_window(-1, 0.).is_none());
 }

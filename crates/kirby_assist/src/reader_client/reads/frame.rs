@@ -287,19 +287,22 @@ impl FrameReads {
         Some(((walk * 120.).ceil() / 127., max))
     }
 
-    /// Average horizontal speed over a short input delay. Only native braking
-    /// states decelerate here. Never project past rest or reverse direction.
-    pub unsafe fn projected_speed_x(&self, object: game::Handle, frames: f32) -> f32 {
+    pub unsafe fn active_brake(&self, object: game::Handle) -> Option<f32> {
         use kirby_assist_core::fighters::native_states::{situation, status};
-        let vx = self.speed_x(object);
-        if frames <= 0. || vx == 0. || self.situation_kind(object) != situation::GROUND
+        if self.situation_kind(object) != situation::GROUND
             || !matches!(self.status_kind(object), status::WALK_BRAKE | status::RUN_BRAKE | status::TURN_RUN_BRAKE)
-        {
-            return vx;
-        }
-        let Some(brake) = self.ground_brake(object) else { return vx; };
-        let moving = frames.min(vx.abs() / brake);
-        (vx - vx.signum() * 0.5 * brake * moving) * (moving / frames)
+        { return None; }
+        self.ground_brake(object)
+    }
+
+    /// Average speed for an endpoint prediction. Live collision sweeps instead
+    /// integrate this same brake throughout the contact interval.
+    pub unsafe fn projected_speed_x(&self, object: game::Handle, frames: f32) -> f32 {
+        use kirby_assist_core::shared::observations::trajectory::braking_distance;
+        let vx = self.speed_x(object);
+        if !frames.is_finite() || frames <= 0. || vx == 0. { return vx; }
+        let Some(brake) = self.active_brake(object) else { return vx; };
+        braking_distance(vx, brake, frames) / frames
     }
 
     /// Reads the native air regime once per fighter in this observation,

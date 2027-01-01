@@ -123,6 +123,15 @@ pub const fn bits_if(condition: bool, bits: u32) -> u32 {
     }
 }
 
+/// libnx assigns No1..No8 the IDs 0..7. Handheld shares player one's slot.
+pub fn local_player_for_npad(npad: u32) -> Option<u32> {
+    match npad {
+        0..=7 => Some(npad),
+        HANDHELD_NPAD_ID => Some(0),
+        _ => None,
+    }
+}
+
 /// Bind the configured physical controller to its current game mapper slot.
 /// Controller identity and mapper slot are separate namespaces: controller 0
 /// can occupy another mapper slot after entering a different battle lobby.
@@ -131,14 +140,8 @@ pub fn selected_controller_mapper(
     controller_npad: u32,
     mapper_index: i32,
 ) -> Option<i32> {
-    // libnx hid.h: No1..No8 = 0..7; Handheld has its own ID. It is the
-    // console's local Player 1 input, rather than an additional battle slot.
-    let local_player = if controller_npad == HANDHELD_NPAD_ID {
-        0
-    } else {
-        controller_npad
-    };
-    (selected_player < 8 && local_player == selected_player && (0..8).contains(&mapper_index))
+    (local_player_for_npad(controller_npad)? == selected_player
+        && (0..MAPPER_SLOT_COUNT).contains(&mapper_index))
         .then_some(mapper_index)
 }
 
@@ -187,50 +190,26 @@ pub mod controller_route {
     pub const INPUT_INDEX_FIELD_OFFSET_BYTES: usize = 8;
     pub const MINIMUM_NATIVE_POINTER_ADDRESS: usize = 0x1000;
 
-    /// Resolve the input-mapper index through the game's controller ownership chain.
-    /// A ControlModule's +8 field is NOT its controller index.
-    /// # Safety
-    /// `accessor` and every non-null pointer in this game-version-specific chain
-    /// must point to live, sufficiently large, aligned native allocations.
-    pub unsafe fn controller_index(accessor: *const u8) -> Option<i32> {
-        if !native_pointer_address(accessor) {
-            return None;
-        }
-        // Each step loads the pointer stored at an offset in the previous object.
-        // add(offset) alone moves an address; read() follows the stored pointer.
-        // A non-null pointer is still not proof of validity: native lifetime/version
-        // checks remain the caller's responsibility, as documented in Safety above.
-        let control = read_native_pointer(
-            accessor,
+    /// Read every link through the caller's bounded, callback-local snapshot.
+    pub fn controller_index(mut address: usize, mut read: impl FnMut(usize, &mut [u8]) -> bool) -> Option<i32> {
+        let valid = |base: usize| base >= MINIMUM_NATIVE_POINTER_ADDRESS && base.is_multiple_of(align_of::<usize>());
+        if !valid(address) { return None; }
+        for offset in [
             MODULE_ACCESSOR_CONTROL_MODULE_POINTER_OFFSET_BYTES,
-        )?;
-        let first =
-            read_native_pointer(control, CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES)?;
-        let second =
-            read_native_pointer(first, INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES)?;
-        let input = read_native_pointer(second, CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES)?;
-        let index = input
-            .add(INPUT_INDEX_FIELD_OFFSET_BYTES)
-            .cast::<i32>()
-            .read();
+            CONTROL_MODULE_INPUT_CONTEXT_POINTER_OFFSET_BYTES,
+            INPUT_CONTEXT_CONTROLLER_RECORD_POINTER_OFFSET_BYTES,
+            CONTROLLER_RECORD_INDEX_POINTER_OFFSET_BYTES,
+        ] {
+            let field = address.checked_add(offset)?;
+            let mut bytes = [0; size_of::<usize>()];
+            if !read(field, &mut bytes) { return None; }
+            address = usize::from_le_bytes(bytes);
+            if !valid(address) { return None; }
+        }
+        let mut bytes = [0; 4];
+        if !read(address.checked_add(INPUT_INDEX_FIELD_OFFSET_BYTES)?, &mut bytes) { return None; }
+        let index = i32::from_le_bytes(bytes);
         (0..MAPPER_SLOT_COUNT).contains(&index).then_some(index)
-    }
-
-    /// Follow the pointer stored `offset` bytes into `object`; same safety contract
-    /// as `controller_index`.
-    unsafe fn read_native_pointer(object: *const u8, offset: usize) -> Option<*const u8> {
-        let pointer = object.add(offset).cast::<*const u8>().read();
-        native_pointer_address(pointer).then_some(pointer)
-    }
-
-    // These checks reject null, small sentinel and misaligned addresses. They do
-    // NOT prove mapped memory or object lifetime; callers must validate the live
-    // native callback identity/readiness before entering this chain.
-    /// Checks whether native pointer address.
-    fn native_pointer_address(pointer: *const u8) -> bool {
-        let address = pointer as usize;
-        address >= MINIMUM_NATIVE_POINTER_ADDRESS
-            && address.is_multiple_of(std::mem::align_of::<usize>())
     }
 }
 pub use controller_route::controller_index;

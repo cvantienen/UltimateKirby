@@ -59,10 +59,10 @@ fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_man
         let kind = profile.fighter_kind;
         let slot_name = slot.token();
         let source =
-            format!("[{}.{slot_name}.first]\nstart_delay=2\nactions=shield:4,wait:2,grab\n", profile.name);
+            format!("[{}.{slot_name}.first]\nstart_delay=2\nactions='shield:4,wait:2,grab'\n", profile.name);
         let presets = profile.menu_options;
         let mut menu = MenuSelection::new(&presets);
-        menu.load_saved_recipes(&presets, &Catalog::parse(&source).unwrap(), kind);
+        menu.load_saved_recipes(&presets, &Catalog::parse_toml(&source).unwrap(), kind);
         let index = slot.templates();
         let key = (slot as usize, index);
         menu.choices[slot as usize] = index;
@@ -91,10 +91,10 @@ fn first_saved_edit_survives_editor_release_reopen_and_next_session_in_every_man
         reopened.ensure(key, menu.choice(&presets, slot, index).unwrap().sequence);
         assert_eq!(reopened.compiled(key), Some(saved));
         let text =
-            crate::sequence_config::persist::update(&source, kind, slot, "first", saved, false)
+            crate::sequence_config::toml_format::persist::update(&source, kind, slot, "first", saved, false)
                 .unwrap();
         let mut next = MenuSelection::new(&presets);
-        next.load_saved_recipes(&presets, &Catalog::parse(&text).unwrap(), kind);
+        next.load_saved_recipes(&presets, &Catalog::parse_toml(&text).unwrap(), kind);
         assert_eq!(next.recipe_snapshot(&presets, slot, index), Some(saved));
     }
 }
@@ -253,7 +253,7 @@ fn registered_fighters(profiles: &FighterProfiles) -> impl Iterator<Item = (i32,
 }
 
 #[test]
-fn menu_production_pages_navigate_all_registered_fighters_without_editor_or_retired_rows() {
+fn battle_pages_cycle_all_visible_rows_without_opening_the_editor_or_requesting_saves() {
     let profiles = FighterProfiles::default();
     let mut checked = 0;
     for (kind, presets) in registered_fighters(&profiles) {

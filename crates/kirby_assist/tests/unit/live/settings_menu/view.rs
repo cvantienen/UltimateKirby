@@ -22,8 +22,8 @@ fn direct_menu_keeps_contextual_controls_and_appearance_actions() {
     selection.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     selection.menu_hidden = false;
     let snapshot = build(profile, &selection, false, 0).unwrap();
-    assert!(snapshot.commands.is_empty());
-    assert_eq!(snapshot.shortcut, Some(c"L+L3  Save settings"));
+    assert_eq!(snapshot.commands[0].as_bytes(), b"Save settings");
+    assert_eq!(snapshot.shortcut, Some(c"L+L3 Save"));
     assert_eq!(snapshot.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(matches!(snapshot.body_widgets[12], PanelWidget::Action { .. }));
     assert!(matches!(snapshot.body_widgets[13], PanelWidget::Action { .. }));
@@ -50,8 +50,8 @@ fn compact_status_is_cached_without_help() {
 
 #[test]
 fn selected_recipe_timing_uses_current_choice_and_stays_out_of_categories() {
-    let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-        "[kirby.neutral.preview]\nstart_delay=3\nactions=wait:2,neutral_air\n",
+    let catalog = kirby_assist_core::sequence_config::Catalog::parse_toml(
+        "[kirby.neutral.preview]\nstart_delay=3\nactions='wait:2,neutral_air'\n",
     ).unwrap();
     let mut profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
@@ -156,7 +156,6 @@ fn numeric_widgets_keep_text_without_native_slider_state() {
 }
 
 #[test]
-/// Ensures toggle labels correspond to their selected indices.
 fn toggle_rows_keep_matching_labels_and_positions() {
     assert_eq!(toggle_value(false), ("OFF".to_owned(), 0, 2));
     assert_eq!(toggle_value(true), ("ON".to_owned(), 1, 2));
@@ -209,7 +208,7 @@ fn focused_pages_keep_location_and_selected_widgets_without_duplicate_navigation
     let appearance = build(profile, &selection, false, 0).unwrap();
     assert_eq!(appearance.body.len(), MenuSelection::APPEARANCE_ROWS);
     assert!(appearance.focus.is_some_and(|focus| focus < appearance.body.len()));
-    assert!(appearance.location.to_str().unwrap().contains("Appearance"));
+    assert!(appearance.location.to_str().unwrap().contains("Menu settings"));
 }
 
 #[test]
@@ -227,7 +226,7 @@ fn assistance_separates_fighter_overrides_and_explains_disabled_followups() {
     assert!(snap.summary.unwrap().to_str().unwrap().contains("Blocked: enable Combo follow-ups"));
     selection.tuning.0[TRIP_FOLLOWUP] = Some(0.);
     let snap = build(profile, &selection, false, 0).unwrap();
-    assert_eq!(snap.summary.unwrap().to_str().unwrap(), "Unsaved / Disabled");
+    assert_eq!(snap.summary.unwrap().to_str().unwrap(), "Fighter / Unsaved / Disabled");
     selection.y_fighter_kind = fighter_kinds::LUCINA;
     assert!(!selection.row_visible(MenuRow::TripFollowup));
     assert!(selection.row_visible(MenuRow::TiltTurn));

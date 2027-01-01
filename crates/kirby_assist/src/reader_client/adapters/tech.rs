@@ -5,14 +5,16 @@
 //! a reason to press Guard.
 
 use crate::game_reader as game;
-pub(super) use super::tech_types::{TechAssessment, TECH_INPUT_DELAY_FRAMES};
+pub(super) use super::tech_types::TechAssessment;
+#[cfg(test)]
+pub(super) use super::tech_types::TECH_INPUT_DELAY_FRAMES;
 
 /// Reads the fighter's consumed Guard and independent damage-reaction clock.
 /// # Safety
 /// `object` must be a live fighter with the pinned native control/work modules.
 pub(super) unsafe fn input_feedback(object: game::Handle, status: i32) -> (bool, Option<f32>) {
     use kirby_assist_core::fighters::native_states::{status as native, work_ids};
-    use kirby_assist_core::assistance::survival::tech_prediction::{is_tech_status, is_tumble_status};
+    use kirby_assist_core::assistance::survival::tech_input::{is_tech_status, is_tumble_status};
 
     // Ordinary aerial damage has a recovery clock even when tech is unavailable.
     let guard = is_tech_status(status)
@@ -27,18 +29,12 @@ pub(super) unsafe fn input_feedback(object: game::Handle, status: i32) -> (bool,
 ///
 /// # Safety
 /// `object` must remain a valid fighter module accessor for these reads.
-#[allow(clippy::too_many_arguments)] // Shared signature with the host observation fixture.
 pub(super) unsafe fn assess_tech(
     reads: &super::frame::FrameReads,
     object: game::Handle,
     enabled: bool,
-    _horizon: f32,
-    _input_delay: f32,
     stopped: bool,
-    history: &mut kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
 ) -> TechAssessment {
-    // An interrupted forecast cannot contribute acceleration to a later hit.
-    *history = Default::default();
     let status = reads.status_kind(object);
     let situation = reads.situation_kind(object);
     let no_contact = || TechAssessment {
@@ -50,7 +46,7 @@ pub(super) unsafe fn assess_tech(
     if !enabled {
         return no_contact();
     }
-    if !kirby_assist_core::assistance::survival::tech_prediction::is_tech_status(status) {
+    if !kirby_assist_core::assistance::survival::tech_input::is_tech_status(status) {
         return no_contact();
     }
     // A collision forecast alone cannot make Guard safe during native air escape.
@@ -85,7 +81,8 @@ pub(super) unsafe fn assess_tech(
         status,
         situation,
         passive_disabled,
-        floor_enabled,
+        // Grounded launch hitstop still reports the takeoff surface as floor.
+        floor_enabled && !stopped && (f32::MIN..=0.).contains(&reads.speed_y(object)),
         wall_enabled,
         ceiling_enabled,
     );
@@ -93,7 +90,7 @@ pub(super) unsafe fn assess_tech(
     // are moving into, with its corresponding native passive term enabled.
     let early_touch = !native_contact && !passive_disabled && !stopped
         && situation == kirby_assist_core::fighters::native_states::situation::AIR
-        && kirby_assist_core::assistance::survival::tech_prediction::is_tumble_status(status)
+        && kirby_assist_core::assistance::survival::tech_input::is_tumble_status(status)
         && (floor_enabled || wall_enabled || ceiling_enabled)
         && game::surface_contacts(object).is_some_and(|[down, left, right, up]| {
             let vx = reads.speed_x(object);

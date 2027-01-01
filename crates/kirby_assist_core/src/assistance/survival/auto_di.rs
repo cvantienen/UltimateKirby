@@ -1,7 +1,6 @@
 //! Input-only, bounded DI heuristic. No guaranteed KO/combo escape prediction.
 //! Uses launch direction/speed, not guessed percentages or hardcoded stage edges.
 //! DI/LSI reference: rubendal/SSBU-Calculator, js/formulas.js (DI and LSI).
-use super::{is_new_hit, stick_engaged, LAUNCH_DI_FRAMES, MAX_DAMAGE_STOP_DI_FRAMES};
 mod trajectory {
     //! Bounded, collision-free survival forecast. This scores controller inputs;
     //! stage collision, recovery options and the game's KO decision remain native.
@@ -140,20 +139,17 @@ mod trajectory {
 
     /// Select a launch direction using the observed blast-zone clearance.
     pub fn choose_trajectory(settings: Settings, context: Context, trajectory: Trajectory) -> Option<Decision> {
-        if !trajectory.valid() {
+        if !trajectory.valid() || !super::usable(settings, context.launch) {
             return None;
         }
         if settings.mode == Mode::Escape {
-            let escape = super::choose(settings, context)?;
+            let escape = super::escape_direction(context)?;
             let projected = trajectory.score(predicted_launch(context.launch, escape.stick));
             // Never select separation into a predicted KO or spend the last
             // eight units of clearance when neutral has more room.
             if projected >= trajectory.score(context.launch).min(1008.) && projected >= 1000. {
                 return Some(escape);
             }
-        }
-        if !super::usable(settings, context.launch) {
-            return None;
         }
         let mut best = [0.; 2];
         let mut score = trajectory.score(context.launch);
@@ -189,11 +185,11 @@ mod trajectory {
     }
 }
 pub use trajectory::{choose_trajectory, BlastZone, Trajectory};
-/// Available `Mode` choices for the Smash assistance menu.
+/// Strategy for selecting the launch direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
-    Adaptive,
     #[default]
+    #[serde(alias = "Adaptive")]
     Survival,
     Escape,
 }
@@ -201,12 +197,10 @@ pub enum Mode {
 pub struct Settings {
     pub enabled: bool,
     pub mode: Mode,
-    /// Legacy adaptive threshold, retained for existing config compatibility.
-    pub survival_speed: f32,
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: true, mode: Mode::Survival, survival_speed: 3.0 }
+        Self { enabled: crate::config::fighter::DAMAGE_DEFAULTS[0], mode: Mode::Survival }
     }
 }
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -219,24 +213,10 @@ pub struct Context {
     /// Away from attributed attacker/sole opponent; zero means unknown.
     pub outward: f32,
 }
-/// Available `Reason` choices for the Smash assistance menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     TrajectorySurvival,
-    SideSurvival,
-    VerticalSurvival,
     ComboEscape,
-}
-impl Reason {
-    /// Returns the display label for the value.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::TrajectorySurvival => "maximize predicted blast-zone clearance",
-            Self::SideSurvival => "reduce sideways launch (survival heuristic)",
-            Self::VerticalSurvival => "flatten vertical launch (survival heuristic)",
-            Self::ComboEscape => "increase separation from the attributed attacker",
-        }
-    }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
@@ -282,68 +262,30 @@ fn usable(settings: Settings, launch: [f32; 2]) -> bool {
     settings.enabled
         && launch.iter().all(|v| v.is_finite())
         && (0.05..=30.0).contains(&launch[0].hypot(launch[1]))
-        && settings.survival_speed.is_finite()
-        && (0.1..=30.0).contains(&settings.survival_speed)
 }
-/// Choose a direction from launch and attacker information alone.
-pub fn choose(settings: Settings, context: Context) -> Option<Decision> {
-    if !usable(settings, context.launch) || !context.outward.is_finite() {
+
+/// Only request separation from a known attacker. The trajectory check
+/// rejects candidates that would sacrifice blast-zone safety.
+fn escape_direction(context: Context) -> Option<Decision> {
+    if !context.outward.is_finite() || context.outward.abs() <= 0.5 {
         return None;
     }
-    let speed = context.launch[0].hypot(context.launch[1]);
-    let away = if context.outward.abs() > 0.5 { context.outward.signum() } else { 0.0 };
-    // Launch speed alone cannot tell whether separating from an attacker is
-    // safe near a blast zone. Legacy Adaptive now uses survival behavior too;
-    // aggressive separation requires the explicit Escape setting.
-    let escape = settings.mode == Mode::Escape;
-    if escape && away == 0.0 {
-        return None;
-    }
-    // For nearly vertical launches either horizontal direction may be equally
-    // good. Without an attacker direction, abstain rather than guess a side.
-    if !escape && context.launch[0].abs() < 0.01 && away == 0.0 {
-        return None;
-    }
+    let away = context.outward.signum();
     const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
     const STICKS: [[f32; 2]; 9] =
         [[0.0, 0.0], [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0], [-D, -D], [D, -D], [-D, D], [D, D]];
-    let side = context.launch[0].abs() >= context.launch[1].abs();
-    let axis = usize::from(!side);
     let mut best = [0.0; 2];
     let mut best_score = f32::NEG_INFINITY;
     for stick in STICKS {
         let result = predicted_launch(context.launch, stick);
-        // Survival must not trade angle for a higher launch speed from LSI.
-        if !escape
-            && (result[0].hypot(result[1]) > speed + 0.00001
-                || result[axis].abs() > context.launch[axis].abs() + 0.00001)
-        {
-            continue;
-        }
-        // Escape DI favors horizontal separation, not increasing upward speed.
-        let score = if escape {
-            result[0] * away - (result[1] - context.launch[1]).max(0.0) * 0.1
-        } else if side {
-            -result[0].abs()
-        } else {
-            -result[1].abs()
-        };
-        let score = score + stick[0] * away * 0.0001;
+        let score = result[0] * away - (result[1] - context.launch[1]).max(0.0) * 0.1
+            + stick[0] * away * 0.0001;
         if score > best_score {
             best_score = score;
             best = stick;
         }
     }
-    Some(Decision {
-        stick: best,
-        reason: if escape {
-            Reason::ComboEscape
-        } else if side {
-            Reason::SideSurvival
-        } else {
-            Reason::VerticalSurvival
-        },
-    })
+    Some(Decision { stick: best, reason: Reason::ComboEscape })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -361,25 +303,10 @@ impl LaunchKey {
 
 #[derive(Default)]
 pub struct AutoDi {
-    last: Option<(u32, u64)>,
-    fallback_key: Option<LaunchKey>,
-    decision: Option<Decision>,
-    manual: bool,
     trajectory_cache: Option<(LaunchKey, Trajectory, Option<Decision>)>,
 }
+
 impl AutoDi {
-    pub fn manual_override(&self) -> bool {
-        self.manual
-    }
-    pub fn decision(&self) -> Option<Decision> {
-        self.decision
-    }
-    /// An automated damage response owns its stick through the launch phase.
-    /// Physical intent is handled by the shared owner, never by a second veto.
-    pub fn sample_exclusive(&mut self, settings: Settings, context: Context) -> Option<[f32; 2]> {
-        self.manual = false;
-        self.sample(settings, context, [0.; 2])
-    }
     fn cached_trajectory_decision(
         &mut self,
         settings: Settings,
@@ -397,26 +324,8 @@ impl AutoDi {
         decision
     }
 
-    fn observe_hit(&mut self, context: Context) {
-        if is_new_hit(self.last, context.object, context.remaining) {
-            *self = Self::default();
-        }
-        self.last = Some((context.object, context.remaining));
-    }
-
-    /// Re-evaluate when the observed launch or trajectory changes; repeated
-    /// observations with identical facts reuse the decision through release.
-    pub fn sample_exclusive_with_trajectory(
-        &mut self,
-        settings: Settings,
-        context: Context,
-        trajectory: Option<Trajectory>,
-    ) -> Option<[f32; 2]> {
-        self.sample_launch(settings, context, trajectory, 0.)
-    }
-
-    /// Use the same hitstop boundary as SDI. Skip the fallback direction
-    /// search when the live response requires a validated trajectory.
+    /// Reserve the final hitstop frames for launch DI, including the
+    /// zero-count observation immediately before native vector correction.
     pub fn sample_launch(
         &mut self,
         settings: Settings,
@@ -434,41 +343,7 @@ impl AutoDi {
             *self = Self::default();
             return None;
         };
-        self.observe_hit(context);
-        self.manual = false;
-        self.fallback_key = None;
-        self.decision = self.cached_trajectory_decision(settings, context, trajectory);
-        self.decision.map(|d| d.stick)
-    }
-    pub fn sample(&mut self, settings: Settings, context: Context, physical: [f32; 2]) -> Option<[f32; 2]> {
-        if !settings.enabled
-            || !context.damage_stop
-            || context.remaining > MAX_DAMAGE_STOP_DI_FRAMES
-            || !physical.iter().all(|v| v.is_finite())
-        {
-            *self = Self::default();
-            return None;
-        }
-        self.observe_hit(context);
-        // A direction already held when the hit connects is still the player's
-        // input. Never require a release/re-flick before handing DI back.
-        self.manual |= stick_engaged(physical);
-        if self.manual {
-            return None;
-        }
-        let key = LaunchKey::new(context, settings);
-        if self.fallback_key != Some(key) {
-            self.decision = choose(settings, context);
-            self.fallback_key = Some(key);
-        }
-        // Earlier hitstop belongs to SDI. Hold through the zero-count native
-        // damage-stop release observation too: dropping the stick there can
-        // erase DI immediately before native damage-vector correction.
-        if context.remaining <= LAUNCH_DI_FRAMES {
-            self.decision.map(|d| d.stick)
-        } else {
-            None
-        }
+        self.cached_trajectory_decision(settings, context, trajectory).map(|d| d.stick)
     }
 }
 

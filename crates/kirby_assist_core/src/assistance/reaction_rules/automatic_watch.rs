@@ -6,18 +6,23 @@ use super::*;
 pub struct SimpleStart {
     pub distance: f32,
     pub height: f32,
-    pub up_special: bool,
     pub ground_transition: Option<i32>,
 }
 
 /// Only gate the immediate first report. Delayed steps and authored
 /// movement have their own clocks, and must not use today's permissions.
-pub(super) fn first_ground_transition(sequence: &Sequence) -> Option<i32> {
+pub(in crate::assistance) fn first_ground_transition(sequence: &Sequence) -> Option<i32> {
     use native_states::transition_terms::*;
     use crate::shared::native_input::{MAPPER_A, SEQUENCE_JUMP_BUTTONS};
     if sequence.start_delay != 0 { return None; }
-    let actions = sequence.actions();
+    let mut actions = sequence.actions();
+    // An already satisfied condition can lead straight to an attack in this
+    // report. Timed movement and waits still use their own playback clock.
+    while let [Action::Check { .. } | Action::Face(_) | Action::Range(_) | Action::Empty, tail @ ..] = actions {
+        actions = tail;
+    }
     let action = *actions.first()?;
+    if is_up_special(action) { return Some(CONT_SPECIAL_HI); }
     let first = action.literal_input()?;
     let (buttons, stick, right, _) = first;
     // A single neutral report resets a held direction (including idle
@@ -71,6 +76,12 @@ fn simple_ready(context: GameplayContext) -> bool {
         || airborne_ready(context))
 }
 
+fn in_range(context: GameplayContext, target: &Target, start: SimpleStart) -> bool {
+    valid_event(target)
+        && (target.position[0] - context.position[0]).abs() <= start.distance
+        && (target.position[1] - context.position[1]).abs() <= start.height
+}
+
 /// Native Up-B availability remains specific to Up-B recipes. Ordinary custom
 /// responses use grounded control readiness, with a lazy shield-readiness query
 /// only for an in-range candidate. All native queries happen before STATE locks.
@@ -95,25 +106,18 @@ pub fn simple_readiness(
         let Some(start) = starts[event] else {
             continue;
         };
-        if result[event] || !valid_event(target) {
+        if result[event] || !in_range(context, target, start) {
             continue;
         }
-        let reach = [start.distance, start.height];
-        let inside = (target.position[0] - context.position[0]).abs() <= start.distance
-            && (target.position[1] - context.position[1]).abs() <= start.height;
-        if !inside && !target.actionable_in.is_some_and(|time| {
-            crate::assistance::auto_spacing::proximity_entry(
-                context, target.opponent(target.situation, Some(time)), time, reach,
-            ).is_some()
-        }) {
-            continue;
-        }
-        result[event] = if start.up_special {
-            context.can_act || context.situation == situation::AIR
-        } else if crate::assistance::out_of_shield::ground_grab_state(context.status) {
-            *shield.get_or_insert_with(&mut shield_ready)
-        } else {
-            true
+        use native_states::transition_terms::*;
+        result[event] = match start.ground_transition {
+            Some(CONT_SPECIAL_HI) => context.can_act,
+            // The live collector checks the exact transition for direct cancels.
+            // A legal up smash does not also need permission to grab or jump.
+            Some(CONT_ATTACK_HI4_START | CONT_JUMP_SQUAT_BUTTON | CONT_CATCH) => true,
+            _ if crate::assistance::out_of_shield::ground_grab_state(context.status) =>
+                *shield.get_or_insert_with(&mut shield_ready),
+            _ => true,
         };
     }
     result
@@ -177,10 +181,14 @@ fn airborne_ready(context: GameplayContext) -> bool {
             || native_states::airborne_damage_input(context.status, context.situation, context.reaction_remaining))
 }
 
-/// Whether a sequence begins with an immediate upward special input.
+fn is_up_special(action: Action) -> bool {
+    use crate::shared::native_input::MAPPER_B;
+    matches!(action.held_input(), Some((MAPPER_B, [0., 1.], [0., 0.], 1..)))
+}
+
+/// Receipt handling may skip only an actual, immediate first B press.
 pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
-    sequence.actions().first().and_then(|a| a.held_input())
-        .is_some_and(|(buttons, stick, ..)| buttons == crate::shared::native_input::MAPPER_B && stick[1] > 0.5)
+    sequence.start_delay == 0 && sequence.actions().first().copied().is_some_and(is_up_special)
 }
 
 impl Engine {
@@ -188,7 +196,6 @@ impl Engine {
     fn simple_candidate<'a>(
         &mut self,
         rules: &'a Resolved,
-        kind: i32,
         context: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
@@ -201,7 +208,7 @@ impl Engine {
                 self.feedback = Feedback::Readiness;
                 continue;
             }
-            if !ready || !valid_event(&target) || context.situation == situation::AIR && !recipe.airborne {
+            if !ready || context.situation == situation::AIR && !recipe.airborne {
                 continue;
             }
             let consumed = self.tracks.iter().flatten().any(|t| t.used && t.continues(&target));
@@ -211,20 +218,17 @@ impl Engine {
             if consumed && !retry {
                 continue;
             }
-            let sequence = rules.simple_sequence(index)?;
-            if recipe.offensive {
-                if let Some(reason) = Self::simple_rejection(kind, context, &target, sequence, recipe.start) {
-                    self.feedback = reason;
-                    continue;
-                }
-            } else {
-                let dx = (target.position[0] - context.position[0]).abs();
-                let dy = (target.position[1] - context.position[1]).abs();
-                if !(dx.is_finite() && dx <= sequence.reaction.max && dy <= sequence.reaction.height) {
-                    continue;
-                }
+            // The configured range is the trigger. Invincibility, recovery and
+            // the selected move's startup do not delay a dodge response.
+            if !in_range(context, &target, recipe.start) {
+                self.feedback = Feedback::Range;
+                continue;
             }
-            return Some((target, sequence));
+            if context.shield_threat {
+                self.feedback = Feedback::IncomingThreat;
+                continue;
+            }
+            return Some((target, rules.simple_sequence(index)?));
         }
         None
     }
@@ -290,7 +294,7 @@ impl Engine {
         }
         // A completed tape may hand off this observation once. The mapper
         // still inserts a release if the new response needs a held button.
-        let Some(enemy) = self.admit_simple(rules, settings.fighter_kind, context, &targets, readiness) else {
+        let Some(enemy) = self.admit_simple(rules, context, &targets, readiness) else {
             return release;
         };
         self.play_simple(settings, context, Some(enemy))
@@ -322,46 +326,15 @@ impl Engine {
         output
     }
 
-    fn simple_rejection(kind: i32, context: GameplayContext, t: &Target, sequence: &Sequence, start: SimpleStart) -> Option<Feedback> {
-        use native_states::transition_terms::*;
-        let enemy = t.opponent(t.situation, t.actionable_in);
-        let contact = crate::assistance::opening::Contact::reaction_recipe(
-            sequence, kind, crate::fighters::fighter_data::standing_grab_startup(kind), context, enemy,
-        );
-        // A frozen pose can still have a known recovery window. Do not
-        // extrapolate stale travel through that pose.
-        if t.rate == 0. && t.velocity != [0.; 2] {
-            Some(Feedback::UnknownTiming)
-        } else if context.shield_threat {
-            Some(Feedback::IncomingThreat)
-        } else if contact.startup.is_none() {
-            Some(Feedback::UnknownTiming)
-        } else if !contact.within_opening(enemy, context.input_delay, 0., false) {
-            Some(Feedback::Opening)
-        } else if !contact.projected_range(&context, enemy, start.distance, start.height, context.input_delay) {
-            Some(Feedback::Range)
-        } else if context.situation == situation::GROUND && context.velocity[0] != 0.
-            && matches!(start.ground_transition, Some(CONT_ATTACK_S4_START | CONT_ATTACK_HI4_START | CONT_ATTACK_LW4_START))
-        {
-            // A smash brakes the run. Require the target to be in reach even
-            // without relying on continued running throughout startup.
-            let mut planted = context;
-            planted.velocity[0] = 0.;
-            (!contact.projected_range(&planted, enemy, start.distance, start.height, context.input_delay))
-                .then_some(Feedback::Range)
-        } else { None }
-    }
-
     /// Commit the first ready, unconsumed event.
     fn admit_simple(
         &mut self,
         rules: &Resolved,
-        kind: i32,
         context: GameplayContext,
         targets: &[Option<Target>; 8],
         readiness: [bool; 3],
     ) -> Option<Opponent> {
-        let (t, sequence) = self.simple_candidate(rules, kind, context, targets, readiness)?;
+        let (t, sequence) = self.simple_candidate(rules, context, targets, readiness)?;
         let mut sequence = *sequence;
         if let Some(track) = self.tracks.iter_mut().flatten().find(|track| track.id == t.id) {
             track.used = true;

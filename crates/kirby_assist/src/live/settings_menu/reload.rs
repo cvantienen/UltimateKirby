@@ -20,10 +20,11 @@ fn validate(kind: i32, source: &str, profiles: &FighterProfiles) -> Result<Catal
 }
 
 fn check_clean(menu: Option<&SettingsMenu>, kind: i32) -> Result<(), String> {
-    if menu
-        .and_then(|m| m.selections.get(&kind))
-        .is_some_and(MenuSelection::has_edits)
-    {
+    let Some(selection) = menu.and_then(|m| m.selections.get(&kind)) else { return Ok(()) };
+    if selection.has_pending_rename() {
+        return Err("Finish or cancel the in-game rename before live saving".into());
+    }
+    if selection.has_edits() {
         return Err(
             "Unsaved in-game fighter edits; save or discard them before live saving".into(),
         );
@@ -55,7 +56,9 @@ pub(crate) fn live_save(kind: i32, expected: &str, updated: &str) -> Result<(), 
             replacement.len(),
         )?;
     }
+    // Check for conflicting disk edits even on a no-op, then leave playback alone.
     save::commit_live(&paths, expected, updated)?;
+    if expected == updated { return Ok(()); }
 
     // Only the worker waits for an in-flight controller overlay to be restored.
     // Retire the old packed data and selection after releasing both guards.
@@ -94,22 +97,7 @@ fn publish(
     let Some(old) = menu.selections.get_mut(&kind) else {
         return;
     };
-    next.tuning_values = old.tuning_values;
-    next.native_body_available = old.native_body_available;
-    next.auto_tech = old.auto_tech;
-    next.auto_react = old.auto_react;
-    next.auto_shield = old.auto_shield;
-    next.combo_assist = old.combo_assist;
-    next.manual_assist = old.manual_assist;
-    next.idle_crouch = old.idle_crouch;
-    next.tilt_turn = old.tilt_turn;
-    next.held_ledge_disabled = old.held_ledge_disabled;
-    next.spacing_disabled = old.spacing_disabled;
-    next.clipboard = old.clipboard.take();
-    next.clipboard_fighter = old.clipboard_fighter;
-    next.reset_inputs();
-    next.menu_hidden = old.menu_hidden;
-    next.set_training_category(old.current_page());
+    next.restore_after_reload(old);
     std::mem::swap(old, next);
     if menu.kind == Some(kind) {
         menu.invalidate();
@@ -150,9 +138,44 @@ owned_menu_tests! { reload;
             let updated = format!("# edited\n{SOURCE}");
             save::commit_live(&paths, SOURCE, &updated).unwrap();
             assert!(save::commit_live(&paths, SOURCE, "").is_err());
+            assert!(save::commit_live(&paths, SOURCE, SOURCE).is_err());
+            save::commit_live(&paths, &updated, &updated).unwrap();
             assert_eq!(std::fs::read_to_string(&paths.0).unwrap(), updated);
             assert_eq!(std::fs::read_to_string(&paths.2).unwrap(), SOURCE);
             std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        fn live_reload_keeps_the_selected_l_mode_without_replaying_a_hold() {
+            use kirby_assist_core::shared::native_input::{MAPPER_DPAD_UP, MAPPER_L};
+            let profiles = FighterProfiles::default();
+            let profile = profiles.profile(MARIO).unwrap();
+            let presets = &profile.menu_options;
+            let source = "[mario.dpad_up.swap]\nbuiltin='l_mode_swap'\ndefault=true\n";
+            let catalog = validate(MARIO, source, &profiles).unwrap();
+            let mut selection = super::super::selection_from_catalog(profile, MARIO, &catalog);
+            selection.menu_hidden = true;
+            for buttons in [0, MAPPER_DPAD_UP, 0, MAPPER_L] { selection.input(buttons, presets); }
+            assert!(selection.auto_spacing_held());
+            let mut menu = SettingsMenu { kind: Some(MARIO), ..Default::default() };
+            menu.selections.insert(MARIO, selection);
+            let mut library = SequenceLibrary::from_catalog(catalog);
+            for extra in ["", "[mario.settings]\nshield_forecast=4\n"] {
+                let catalog = validate(MARIO, &format!("{source}{extra}"), &profiles).unwrap();
+                let mut next = super::super::selection_from_catalog(profile, MARIO, &catalog);
+                let mut replacement = SequenceLibrary::from_catalog(catalog);
+                publish(&mut library, &mut replacement, Some(&mut menu), MARIO, &mut next);
+                let current = menu.current_mut().unwrap();
+                assert!(current.l_spacing_selected());
+                assert!(!current.auto_spacing_held());
+                current.input(0, presets);
+                current.input(MAPPER_L, presets);
+                assert!(current.auto_spacing_held());
+            }
+            let current = menu.current_mut().unwrap();
+            current.input(0, presets);
+            current.input(MAPPER_DPAD_UP, presets);
+            assert!(!current.l_spacing_selected());
         }
 
         #[test]

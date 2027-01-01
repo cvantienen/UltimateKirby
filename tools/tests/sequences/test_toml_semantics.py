@@ -67,6 +67,7 @@ def test_web_editor_distance_conditions_survive_runtime_save_and_reload(tmp_path
     if not shutil.which('node'):
         pytest.skip('Node required for browser draft checks')
     monkeypatch.setattr(validation, 'validate_semantics', RUNTIME_VALIDATOR)
+    monkeypatch.setattr(transfer.tool_paths, 'backup_root', lambda: tmp_path / 'backups')
     path = tmp_path / 'kirby.toml'
     path.write_bytes(b'# unchanged\r\n[kirby.x.test]\r\nstart_delay=0\r\n'
                      b'actions="check:enemy_within:5:7, up_special" # retain\r\n'
@@ -100,3 +101,33 @@ process.stdout.write(api.patch(draft,t,{actions:[...steps,'up_special'].join(', 
     session.load(endpoint)
     assert 'check:enemy_next_x_outside:12.5:7' in session.controls['steps']['kirby.x.test']
     assert path.read_bytes().endswith(b'# retain\r\n[kirby.y.other]\r\nstart_delay=0\r\nactions="b:4"')
+
+
+def test_projected_catalog_rechecks_retained_files_before_commit(tmp_path, monkeypatch):
+    source, target = tmp_path / 'source', tmp_path / 'target'
+    for root in [source, target]:
+        (root / 'fighters').mkdir(parents=True)
+    (source / 'fighters/kirby.toml').write_text('[kirby.settings]\nauto_di_default=true\n')
+    kept = target / 'fighters/yoshi.toml'
+    kept.write_text('[yoshi.settings]\nauto_di_default=false\n')
+    monkeypatch.setattr(validation, 'validate_semantics', RUNTIME_VALIDATOR)
+    plan = transfer.prepare(transfer.Endpoint('local', str(source)), transfer.Endpoint('local', str(target)), 'kirby')
+    kept.write_text('[yoshi.settings]\nunknown_setting=true\n')
+    with pytest.raises(ValueError, match='yoshi.toml'):
+        transfer.commit(plan, backup=False)
+    assert not (target / 'fighters/kirby.toml').exists()
+
+
+def test_aggregate_limit_applies_to_individually_valid_fighters(monkeypatch):
+    monkeypatch.setattr(validation, 'validate_semantics', RUNTIME_VALIDATOR)
+    fighters = ['kirby','yoshi','mario','lucina','link','bowser','peach','samus','pikachu']
+    with pytest.raises(ValueError, match='4 MiB'):
+        validation.validate_catalog({name + '.toml': (f'[{name}.settings]\nauto_di_default=true\n#'
+                                     + ' ' * 490000).encode() for name in fighters})
+
+
+def test_editor_reports_counter_timing_from_the_active_fighter():
+    for owner, expected in [('lucina', 6), ('ike', 9), ('incineroar', 3), ('palutena', 7), ('kirby', None)]:
+        controls = RUNTIME_VALIDATOR(f'[{owner}.settings]\n'.encode(), owner, editor=True)
+        assert controls['counter_startup'] == expected
+        assert all(item['key'] != 'counter_startup' for item in controls['settings'])

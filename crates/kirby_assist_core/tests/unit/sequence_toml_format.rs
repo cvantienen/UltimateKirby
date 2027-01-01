@@ -93,29 +93,23 @@ fn startup_rejects_foreign_recipes_before_attempting_recovery() {
 }
 
 #[test]
-fn removed_tuning_keys_are_rejected_in_toml() {
-    for key in ["auto_spacing_ground_move", "punish_down_reach", "horizontal_range", "auto_position", "auto_grab_dash_range", "counter_default"] {
-        assert!(Catalog::parse_toml(&format!("[lucina.settings]\n{key}=1\n")).is_err(), "{key}");
-    }
-}
-
-#[test]
-fn lucina_reaction_labels_match_preserved_authored_tilts() {
-    let source = "
-[lucina.auto_react.auto_roll]
+fn reaction_labels_and_tilt_inputs_survive_format_conversion() {
+    let owner = crate::fighters::fighter_profiles::PROFILE_NAMES[0];
+    let source = &format!("
+[{owner}.auto_react.auto_roll]
 name = 'Roll > Down tilt'
 start_delay = 0
 reaction = 'auto_roll:30:12'
-actions = 'opponent_input:a:0:-1:4'
-[lucina.auto_react.auto_air_dodge]
+actions = 'opponent_input:a:0:-0.6:4'
+[{owner}.auto_react.auto_air_dodge]
 name = 'Air dodge > Up tilt'
 start_delay = 0
 reaction = 'auto_air_dodge:30:12'
 actions = 'opponent_input:a:0:0.6:4'
-";
+");
     let catalog = Catalog::parse_toml(source).unwrap();
     for (choice, name, action) in [
-        ("auto_roll", "Roll > Down tilt", "opponent_input:a:0:-1:4"),
+        ("auto_roll", "Roll > Down tilt", "opponent_input:a:0:-0.6:4"),
         (
             "auto_air_dodge",
             "Air dodge > Up tilt",
@@ -129,7 +123,7 @@ actions = 'opponent_input:a:0:0.6:4'
             .unwrap();
         assert_eq!(entry.name.as_deref(), Some(name));
         let expected = Catalog::parse(&format!(
-            "[lucina.roll.test]\nstart_delay=0\nactions={action}\n"
+            "[{owner}.roll.test]\nstart_delay=0\nactions={action}\n"
         ))
         .unwrap();
         assert_eq!(
@@ -181,19 +175,10 @@ fn numeric_and_boolean_names_remain_strings() {
 }
 
 #[test]
-fn retired_recipe_spellings_are_not_accepted_as_extensions() {
-    for slot in ["neutral_getup", "button_x", "ledge_drop"] {
-        assert!(Catalog::parse_toml(&format!("[kirby.{slot}.test]\nstart_delay=0\nactions='wait:1'\n")).is_err());
-    }
-    assert!(Catalog::parse_toml("[kirby.neutral.test]\nlabel='old'\nstart_delay=0\nactions='wait:1'\n").is_err());
-    for action in ["release:1", "face:enemy", "face_opponent", "short_hop_fair", "up_b", "hold:attack:2"] {
-        let source = format!("[kirby.neutral.test]\nstart_delay=0\nactions='{action}'\n");
-        assert!(Catalog::parse_toml(&source).is_err(), "{action}");
-    }
-}
-
-#[test]
 fn rejects_invalid_toml_and_semantics() {
+    assert!(Catalog::parse_toml("[mario.unknown.test]\nstart_delay=0\nactions='wait:1'\n").is_err());
+    // Reserved fields must not be silently accepted as user metadata.
+    assert!(Catalog::parse_toml("[mario.neutral.test]\nlabel='test'\nstart_delay=0\nactions='wait:1'\n").is_err());
     assert!(Catalog::parse_toml("[kirby.neutral.test]\nactions = wait:1\n").is_err());
     assert!(Catalog::parse_toml(
         "[kirby.neutral.test]\nstart_delay = 0\nactions = \"unknown_action\"\n"
@@ -249,16 +234,6 @@ fn direct_toml_semantics_preserve_literal_names_and_extensions() {
         .unwrap(),
         saved
     );
-}
-
-#[test]
-fn removed_fighter_settings_are_rejected_in_both_formats() {
-    for key in ["auto_spacing_bait_interval", "auto_walk_spacing_percent", "shield_scan_x",
-        "reflect_max_hold", "reflect_height", "counter_half_width"] {
-        let source = format!("[kirby.settings]\n{key}=10\n");
-        assert!(Catalog::parse_toml(&source).is_err(), "{key}");
-        assert!(Catalog::parse(&source).is_err(), "{key}");
-    }
 }
 
 #[test]

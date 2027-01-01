@@ -1,6 +1,7 @@
 use super::*;
+use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
 use crate::fighters::fighter_profiles::FighterProfiles;
-use crate::sequence_config::{persist, Catalog};
+use crate::sequence_config::{toml_format::persist, Catalog};
 fn tap(m: &mut MenuSelection, p: &MenuPresets, b: u32) {
     let list = m.mode_rule_list && !m.recipe_editing;
     if list && b == MAPPER_X {
@@ -63,7 +64,7 @@ fn mode_rule_addition_bounds_retained_deleted_drafts() {
 }
 
 #[test]
-fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_context() {
+fn leaving_the_rule_editor_restores_bindings_and_keeps_the_draft() {
     let presets = MenuPresets::default();
     let mut menu = MenuSelection::new(&presets);
     menu.input(0, &presets);
@@ -79,22 +80,25 @@ fn leaving_rule_editor_for_categories_restores_bindings_and_releases_rule_contex
     let slot = menu.row.slot().unwrap();
     let index = menu.choices[slot as usize];
     let draft = menu.recipe_snapshot(&presets, slot, index);
-    super::super::select_menu_action(&mut menu, &presets, "Categories", true);
+    crate::settings_menu::tests::page_input(&mut menu, &presets, MAPPER_ZL, true);
+    assert_eq!(menu.training_category, 1);
     assert!(menu.dropdown_title().is_none());
     assert!(!menu.assist_rule_page() && !menu.mode_rule_list);
     assert_eq!(menu.choices, choices);
     assert_eq!(menu.recipe_snapshot(&presets, slot, index), draft);
     assert!(!menu.recipe_editing);
-    menu.set_training_category(1);
-    assert!(!menu.assist_rule_page());
     assert!(!menu.display_rows().is_empty());
 }
 
 #[test]
 fn rules_are_separate_sorted_and_idle_list_does_not_rebuild() {
-    let source="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_special:4\n[bowser.auto_react.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n[bowser.auto_react.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n[bowser.auto_react.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_special:4\n";
+    let source = &format!("[{FIXTURE_NAME}.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n\
+         [{FIXTURE_NAME}.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_grab:12:18\nactions=up_special:4\n\
+         [{FIXTURE_NAME}.auto_react.regrab]\nstart_delay=0\nreaction=auto_shield_backup:18:30\nactions=down_smash:4\n\
+         [{FIXTURE_NAME}.auto_react.late]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=grab:4\n\
+         [{FIXTURE_NAME}.auto_react.first]\nstart_delay=0\nreaction=auto_roll:12:18\nactions=up_special:4\n");
     let catalog = crate::sequence_config::Catalog::parse(source).unwrap();
-    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     for slot in PresetSlot::MANUAL {
         for i in m.visible_choices(&p, slot) {
@@ -169,9 +173,11 @@ fn new_oos_rule_and_duplicate_keep_their_family_and_never_enter_ledge_choices() 
 }
 #[test]
 fn r3_edits_menu_responses_cycles_them_and_restores_manual_choices() {
-    let text="[bowser.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n[bowser.auto_react.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n[bowser.auto_react.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_special:4\n";
+    let text = &format!("[{FIXTURE_NAME}.roll.manual]\nstart_delay=0\ndefault=true\nactions=grab:4\n\
+         [{FIXTURE_NAME}.auto_react.first]\nstart_delay=0\nreaction=auto_roll:20:18\nactions=down_smash:4\n\
+         [{FIXTURE_NAME}.auto_react.second]\nstart_delay=0\nreaction=auto_spot_dodge:20:18\nactions=up_special:4\n");
     let profiles = FighterProfiles::with_catalog(&crate::sequence_config::Catalog::parse(text).unwrap());
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     m.show();
     m.modes_menu = true;
@@ -240,15 +246,16 @@ fn empty_mode_creates_tagged_draft_and_minus_preserves_manual_defaults() {
 }
 #[test]
 fn shield_events_share_the_right_menu_and_save_roundtrip() {
-    let source="[bowser.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_grab:22:12\nactions=input:r:0:0:4\n[bowser.auto_react.spot]\nstart_delay=0\nreaction=auto_shield_backup:30:12\nactions=up_special:4\n";
-    let c = Catalog::parse(source).unwrap();
-    let p = FighterProfiles::with_catalog(&c).profile(15).unwrap().menu_options;
+    let source = &format!("[{FIXTURE_NAME}.auto_react.oos]\nstart_delay=0\nreaction='auto_shield_grab:22:12'\nactions='input:r:0:0:4'\n\
+         [{FIXTURE_NAME}.auto_react.spot]\nstart_delay=0\nreaction='auto_shield_backup:30:12'\nactions='up_special:4'\n");
+    let c = Catalog::parse_toml(source).unwrap();
+    let p = FighterProfiles::with_catalog(&c).profile(FIXTURE_KIND).unwrap().menu_options;
     let m = MenuSelection::new(&p);
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 2);
     assert_eq!(m.mode_entries(&p, MenuRow::AutoReact).len(), 2);
     for e in c.entries() {
-        let saved = persist::update(source, 15, e.slot, &e.choice, e.sequence, false).unwrap();
-        let round = Catalog::parse(&saved).unwrap();
+        let saved = persist::update(source, FIXTURE_KIND, e.slot, &e.choice, e.sequence, false).unwrap();
+        let round = Catalog::parse_toml(&saved).unwrap();
         assert_eq!(
             round
                 .entries()
@@ -268,9 +275,23 @@ fn open_rules(m: &mut MenuSelection, p: &MenuPresets) {
 
 fn local_action(menu: &mut MenuSelection, presets: &MenuPresets, label: &str, training: bool) {
     menu.input_with_permissions(0, presets, true, training);
+    if !menu.menu_actions().contains(&label) {
+        let group = MenuSelection::action_group(label).unwrap();
+        local_action(menu, presets, group, training);
+        let cursor = menu.command_labels().iter().position(|item| item == label).unwrap();
+        for _ in 0..cursor {
+            menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
+            menu.input_with_permissions(MAPPER_L, presets, true, training);
+        }
+        menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
+        menu.input_with_permissions(MAPPER_L, presets, true, training);
+        return;
+    }
+    let controls = menu.menu_actions();
     menu.input_with_permissions(MAPPER_L | MENU_STICK_CLICK, presets, true, training);
     menu.input_with_permissions(MAPPER_L, presets, true, training);
-    let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
+    let index = controls.iter().position(|action| *action == label).unwrap();
+    if controls.len() == 1 { return; }
     for _ in 0..index {
         menu.input_with_permissions(MAPPER_L, presets, true, training);
         menu.input_with_permissions(MAPPER_L | DPAD_RIGHT, presets, true, training);
@@ -382,7 +403,7 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
     let mut text = String::new();
     for t in Trigger::AUTO_EVENTS {
         text.push_str(&format!(
-            "[bowser.auto_react.{}]\nstart_delay=0\nreaction={}:35:24\nactions={}\n",
+            "[{FIXTURE_NAME}.auto_react.{}]\nstart_delay=0\nreaction={}:35:24\nactions={}\n",
             t.token(),
             t.token(),
             if t == Trigger::AutoShieldGrab {
@@ -393,10 +414,10 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
         ));
     }
     let c = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let p = FighterProfiles::with_catalog(&c).profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&c).profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
 
-    m.y_fighter_kind = 15;
+    m.y_fighter_kind = FIXTURE_KIND;
     m.show_modes();
     m.input(0, &p);
     assert_eq!(m.mode_entries(&p, MenuRow::AutoReact).len(), 6);
@@ -429,10 +450,10 @@ fn all_auto_recipes_share_a_list_and_keep_fallback_grab_tuning() {
 #[test]
 fn add_missing_auto_event_stays_inactive_until_actions_are_configured() {
     let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-    let p = profiles.profile(15).unwrap().menu_options;
+    let p = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
 
-    m.y_fighter_kind = 15;
+    m.y_fighter_kind = FIXTURE_KIND;
     m.open_mode_list(MenuRow::AutoReact);
     m.mode_rule_cursor = 4;
     m.add_mode_rule(&p, MenuRow::AutoReact, &m.mode_entries(&p, MenuRow::AutoReact));
@@ -451,14 +472,14 @@ fn automatic_menu_opens_configured_grab_lists() {
     let mut text = String::new();
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
         text.push_str(&format!(
-            "[bowser.auto_react.{event}]\nstart_delay=0\nreaction={event}:80:30\nactions=up_special:4\n"
+            "[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\nreaction={event}:80:30\nactions=up_special:4\n"
         ));
     }
     let catalog = crate::sequence_config::Catalog::parse(&text).unwrap();
-    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
 
-    m.y_fighter_kind = 15;
+    m.y_fighter_kind = FIXTURE_KIND;
     m.show_modes();
     m.input(0, &p);
     assert_eq!(m.resolve_reactions(&p).unwrap().len, 3);
@@ -476,7 +497,6 @@ fn automatic_menu_opens_configured_grab_lists() {
     assert_eq!(m.mode_entries(&p, MenuRow::OutOfShield).len(), 0);
 }
 
-/// Constructs the non grab events start blank for bowser yoshi and lucina.
 #[test]
 fn new_non_grab_events_start_blank_across_the_roster() {
     let profiles = FighterProfiles::default();
@@ -548,10 +568,10 @@ fn new_rule_keeps_sparse_draft_indices_and_skips_deleted_id_collisions() {
 #[test]
 fn conflicting_draft_suspends_only_the_ambiguous_event() {
     let catalog = Catalog::parse(
-        "[bowser.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n\
-         [bowser.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n",
+        &format!("[{FIXTURE_NAME}.auto_react.first]\nreaction=auto_roll:40:12\nstart_delay=0\nactions=up_special:4\n\
+         [{FIXTURE_NAME}.auto_react.second]\nreaction=auto_spot_dodge:35:12\nstart_delay=0\nactions=up_special:4\n"),
     ).unwrap();
-    let p = FighterProfiles::with_catalog(&catalog).profile(15).unwrap().menu_options;
+    let p = FighterProfiles::with_catalog(&catalog).profile(FIXTURE_KIND).unwrap().menu_options;
     let mut m = MenuSelection::new(&p);
     let slot = PresetSlot::AutoReact;
     let duplicate = m.recipe_snapshot(&p, slot, 0).unwrap();

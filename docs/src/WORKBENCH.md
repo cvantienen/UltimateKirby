@@ -23,8 +23,8 @@ To use another file, set `KIRBY_SWITCH_MCP_CONFIG` to the path of a trusted JSON
 
 ## Live Editor
 
-1. In the mod, press **Minus**, navigate to **TCP**, then choose **L + R3 → Toggle Live Editor**. This listener is off at startup and independent of the Game Logger.
-2. In Workbench open **Live Editor**, enter the Switch’s private IPv4 address and the 12-character code displayed on the TCP page. Pair on a trusted network only. Port `42421` authenticates requests and replies with HMAC-SHA256 but does **not** encrypt the TOML. Never expose the port publicly.
+1. In the mod, press **Minus**, navigate to **Connections**, then choose **L + R3 → Toggle Live Editor**. This listener is off at startup and independent of the Game Logger.
+2. In Workbench open **Live Editor**, enter the Switch’s private IPv4 address and the 12-character code displayed on the Connections page. Pair on a trusted network only. Port `42421` authenticates requests and replies with HMAC-SHA256 but does **not** encrypt the TOML. Never expose the port publicly.
 3. Choose **Edit live fighter**, select a fighter and load its SD file. Inspect sequences, existing settings and inherited values. Use **Override** to write a default into the draft. The raw TOML remains editable. Named presets live under `presets/<fighter>/` in Workbench state. Saving, renaming or switching a preset does not change the Switch.
 4. Preview the diff and confirm **Save fighter**. The assist plugin checks the loaded revision and fighter ownership, rejects conflicting in-game edits, writes and verifies just the canonical `fighters/<id>.toml`, then refreshes the runtime selection. The client waits for an acknowledgement. If it is lost, reconnect and reload before trying again. An accepted save may finish even if the connection closes.
 5. Disconnect and toggle Live Editor off when done. A new connection needs the current code. Sessions expire after 15 minutes without requests. Only one client can edit at a time. The code rotates on disconnect or after five failed attempts.

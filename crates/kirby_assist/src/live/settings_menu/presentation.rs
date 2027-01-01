@@ -218,8 +218,14 @@ fn action_icon(label: &CStr) -> MenuIcon {
 pub(super) unsafe fn icon_label(label: &CStr, icon: MenuIcon, scale: f32, tint: ImVec4_c) {
     draw_icon(icon, scale, tint);
     let inset = igGetTextLineHeightWithSpacing() * 0.9;
+    let width = (igGetContentRegionAvail().x - inset).max(1.);
     igIndent(inset);
-    section(label, tint);
+    if measure_text(label, width).y > 3. * igGetTextLineHeightWithSpacing() {
+        // A long filename or error must leave the controller commands accessible.
+        style::inline_text(label, width, tint);
+    } else {
+        section(label, tint);
+    }
     igUnindent(inset);
 }
 
@@ -235,7 +241,7 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     let _palette = palette::apply(view.appearance);
     let text_size = view.appearance.font_size(display.y);
     let gap = 4.0 * scale;
-    let [width, height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
+    let [mut width, mut height] = view.appearance.workspace_size(display.x, display.y, view.editor_workspace);
     igPushFont(std::ptr::null_mut(), text_size);
     let dashboard = if view.telemetry {
         telemetry_report(view.telemetry_section)
@@ -243,9 +249,28 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         diagnostics::deactivate_telemetry_report();
         None
     };
+    push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 2.0 * scale);
     // Short pages fit their contents within the configured maximum height.
     let line = igGetTextLineHeightWithSpacing();
-    let inside = (width - 12.0 * scale).max(1.0);
+    // More than two rows of tools need additional room, especially in
+    // the sequence editor. Leave small pages at their saved dimensions.
+    if view.commands.len() > 8 && view.dropdown.is_none() {
+        width = width.max((line * 34.).min(display.x * 0.92));
+        height = height.max((line * 26.).min(display.y * 0.93));
+    }
+    // Only widen a narrow panel if wrapping would crowd out the active row.
+    let mut inside = (width - 12.0 * scale).max(1.0);
+    let mut minimum = minimum_card_height(view, inside, line, scale);
+    if minimum > height && inside < 14. * line {
+        width = width.max((14. * line + 12. * scale).min(display.x * 0.92));
+        inside = (width - 12.0 * scale).max(1.0);
+        minimum = minimum_card_height(view, inside, line, scale);
+    }
+    if minimum > display.y && width < display.x * 0.92 {
+        width = display.x * 0.92;
+        inside = (width - 12. * scale).max(1.);
+        minimum = minimum_card_height(view, inside, line, scale);
+    }
     let max_height = height;
     let height = if view.editor_workspace { height } else if let Some(report) = dashboard.as_ref() {
         let lines_per_row = if inside >= line * 20.0 { 1.15 } else { 2.2 };
@@ -261,7 +286,12 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
         let groups = view.values.iter().filter(|v| row_group(v.row).is_some()).count();
         height.min(rows + line * (3.0 + groups as f32) + status + 24.0 * scale)
     } else { height };
-    let height = (height + line * 2. + 10.0 * scale).min(max_height);
+    let height = if height < max_height {
+        let controls = ControlGrid::fit(view, inside, max_height, scale);
+        (height + controls.height + line + 8. * scale).min(max_height)
+    } else { max_height };
+    // Reserve the fixed controls and the focused command before sizing the scrollable content.
+    let height = height.max(minimum.min(display.y));
     for (slot, value) in [
         (ImGuiCol_WindowBg, {
             let (r, g, b) = view.appearance.surface();
@@ -278,7 +308,6 @@ pub(super) unsafe fn draw_card(view: &Snapshot, display: ImVec2_c, scale: f32) {
     igPushStyleVar_Float(ImGuiStyleVar_WindowBorderSize as _, 1.0 * scale);
     igPushStyleVar_Float(ImGuiStyleVar_WindowRounding as _, view.appearance.rounding as f32 * scale);
     push_style_spacing(ImGuiStyleVar_WindowPadding as _, 6.0 * scale, 5.0 * scale);
-    push_style_spacing(ImGuiStyleVar_ItemSpacing as _, gap, 2.0 * scale);
     igPushStyleVar_Float(ImGuiStyleVar_FrameRounding as _, 3.0 * scale);
     push_style_spacing(ImGuiStyleVar_FramePadding as _, 4.0 * scale, 2.0 * scale);
     let (mut position, pivot) = view.appearance.placement(display.x, display.y);
@@ -310,101 +339,155 @@ unsafe fn value_row_height(value: &view::SavedChoice, width: f32, scale: f32) ->
     style::choice_height(&value.label, &value.value, width, scale)
 }
 
-/// The compact heading and navigation leave the controller-focused list room to scroll.
-unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
-    let width = igGetContentRegionAvail().x.max(1.);
-    icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
-    let line = igGetTextLineHeightWithSpacing();
-    let gap = 12.0 * scale;
-    let mut used = 0.0;
+/// Controls belong to the current page. Keep complete rows together and
+/// center the selected row when a large editor or list exceeds the viewport.
+struct ControlGrid {
+    columns: usize,
+    first: usize,
+    end: usize,
+    height: f32,
+}
+
+impl ControlGrid {
+    unsafe fn fit(view: &Snapshot, width: f32, available: f32, scale: f32) -> Self {
+        let count = view.commands.len();
+        if count == 0 {
+            return Self { columns: 1, first: 0, end: 0, height: 0. };
+        }
+        let line = igGetTextLineHeightWithSpacing();
+        let widest = if view.dropdown.is_some() {
+            // The roster picker can contain the whole cast. Measure only visible rows.
+            line * 9.
+        } else {
+            view.commands.iter().map(|s| measure_text(s, f32::MAX).x).fold(0., f32::max)
+        };
+        let cell = (widest + 20. * scale).max(line * 5.);
+        let columns = ((width / cell) as usize).clamp(1, count.min(4));
+        let rows = count.div_ceil(columns);
+        let cell_width = (width / columns as f32 - 16. * scale).max(1.);
+        let row_height = |row: usize| {
+            let start = row * columns;
+            view.commands[start..(start + columns).min(count)].iter()
+                .map(|s| measure_text(s, cell_width).y).fold(0., f32::max) + 12. * scale
+        };
+        let cursor = view.command_cursor.unwrap_or(0).min(count - 1);
+        let mut first = cursor / columns;
+        let mut end = first + 1;
+        let header = view.command_heading.as_deref().unwrap_or(c"L+R3  Select");
+        let mut height = measure_text(header, width).y + 10. * scale + row_height(first);
+        let page_lines = if view.editor_workspace { 7. } else { 4. };
+        let budget = (available - page_lines * line).max(available * 0.45);
+        while first > 0 || end < rows {
+            let before = first > 0 && (end == rows || cursor / columns - first < end - cursor / columns);
+            let extra = row_height(if before { first - 1 } else { end });
+            if height + extra > budget { break; }
+            height += extra;
+            if before { first -= 1; } else { end += 1; }
+        }
+        Self { columns, first: first * columns, end: (end * columns).min(count), height }
+    }
+}
+
+unsafe fn minimum_card_height(view: &Snapshot, width: f32, line: f32, scale: f32) -> f32 {
+    let label_width = (width - 0.9 * line).max(1.);
+    let title = measure_text(&view.location, label_width).y.min(3. * line);
+    let status = view.status.as_ref().map_or(0., |s| measure_text(s, label_width).y.min(3. * line) + 2. * scale);
+    let controls = match view.direct_control {
+        Some(label) => measure_text(label, width).y + 10. * scale,
+        None => ControlGrid::fit(view, width, 0., scale).height,
+    };
+    let content = if view.editor_workspace { 7. } else { 4. };
+    title + status + page_hints(view, width, scale, false) + controls + content * line + 24. * scale
+}
+
+/// Measure and draw the same controller hint rows at the actual font size.
+unsafe fn page_hints(view: &Snapshot, width: f32, scale: f32, draw: bool) -> f32 {
+    let gap = 10. * scale;
+    let mut used = 0.;
+    let mut height = 0.;
     let mut hint = |label: &CStr, tint| {
         let size = measure_text(label, f32::MAX).x;
-        if used > 0.0 && used + gap + size <= width {
-            igSameLine(0.0, gap);
+        if used > 0. && used + gap + size <= width {
+            if draw { igSameLine(0., gap); }
             used += gap + size;
         } else {
             used = size;
+            height += measure_text(label, width).y + 2. * scale;
         }
-        section(label, tint);
+        if draw { section(label, tint); }
     };
-    if let Some(action) = view.action_bar {
-        hint(action, palette::action());
-    }
     if let Some(label) = view.shortcut {
         let warn = view.assistance_off && view.training_category != MenuSelection::APPEARANCE_CATEGORY;
         hint(label, if warn { palette::warning() } else { palette::value() });
     }
-    if width < line * 12.0 && view.command_cursor.is_none() && view.directions.len() > 1 {
-        hint(c"L+D-pad Edit", palette::muted());
-    } else {
-        for direction in view.directions {
-            hint(direction, palette::muted());
-        }
-    }
+    for direction in view.directions { hint(direction, palette::muted()); }
     if view.command_cursor.is_none() {
         hint(c"L+ZL/ZR Page", palette::muted());
+        hint(c"L+ZL+ZR Pages", palette::muted());
         hint(c"- Close", palette::muted());
     }
-    if let Some(heading) = &view.command_heading {
-        hint(heading, palette::value());
-    }
-    draw_commands(view, width, gap);
+    height
+}
+
+unsafe fn draw_card_contents(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
+    let width = igGetContentRegionAvail().x.max(1.);
+    icon_label(&view.location, category_icon(view.training_category as usize), scale, palette::action());
+    let line = igGetTextLineHeightWithSpacing();
+    page_hints(view, width, scale, true);
     igSeparator();
     if let Some(status) = &view.status {
-        let icon = if view.training_category == MenuSelection::APPEARANCE_CATEGORY {
-            MenuIcon::Appearance
-        } else {
-            MenuIcon::Save
-        };
-        icon_label(status, icon, scale, message_tint(status));
+        icon_label(status, MenuIcon::Save, scale, message_tint(status));
     }
+    let grid = ControlGrid::fit(view, width, igGetContentRegionAvail().y, scale);
+    let direct = view.direct_control.map_or(0., |label| measure_text(label, width).y + 10. * scale);
     if let Some(summary) = &view.summary {
-        if igGetContentRegionAvail().y >= line * 6.0 + measure_text(summary, width).y {
+        if igGetContentRegionAvail().y >= grid.height + direct + line * 4. + measure_text(summary, width).y {
             section(summary, if view.editor_workspace { palette::warning() } else { palette::muted() });
         }
     }
-    let height = (igGetContentRegionAvail().y - 2.0 * scale).max(1.0);
-    let shown = begin_child(c"##workspace", ImVec2_c { x: 0.0, y: height }, true);
-    if shown {
+    let height = (igGetContentRegionAvail().y - grid.height - direct - 2. * scale).max(1.);
+    if begin_child(c"##workspace", ImVec2_c { x: 0., y: height }, true) {
         draw_workspace(view, scale, dashboard);
     }
     igEndChild();
+    if let Some(label) = view.direct_control {
+        igSeparator();
+        section(label, palette::action());
+    } else if grid.end > grid.first {
+        draw_page_controls(view, grid, scale);
+    }
 }
 
-/// Fit whole neighbors around the focused command. Only an oversized selection wraps.
-unsafe fn draw_commands(view: &Snapshot, width: f32, gap: f32) {
-    let cursor = view.command_cursor.unwrap_or(0);
-    if cursor >= view.commands.len() { return; }
-    let size = |i: usize| measure_text(&view.commands[i], f32::MAX).x;
-    let mut room = width - size(cursor);
-    let mut first = cursor;
-    let mut end = cursor + 1;
-    while room > gap {
-        let before = first > 0 && size(first - 1) + gap <= room;
-        let after = end < view.commands.len() && size(end) + gap <= room;
-        if before && (!after || cursor - first < end - cursor) {
-            first -= 1;
-            room -= size(first) + gap;
-        } else if after {
-            room -= size(end) + gap;
-            end += 1;
-        } else {
-            break;
+unsafe fn draw_page_controls(view: &Snapshot, grid: ControlGrid, scale: f32) {
+    igSeparator();
+    if let Some(heading) = &view.command_heading {
+        section(heading, palette::action());
+    } else if view.commands.len() == 1 {
+        section(c"L+R3", palette::action());
+    } else {
+        section(c"L+R3  Select", palette::value());
+        if grid.end < view.commands.len() && igGetContentRegionAvail().x > igGetTextLineHeightWithSpacing() * 12. {
+            igSameLine(0., 10. * scale);
+            section(c"More  >", palette::muted());
         }
     }
-    for i in first..end {
-        if i != first { igSameLine(0.0, gap); }
-        let selected = view.command_cursor == Some(i);
-        if selected {
-            let p = igGetCursorScreenPos();
-            let text = measure_text(&view.commands[i], width);
-            let y = p.y + text.y;
-            ImDrawList_AddRectFilled(igGetWindowDrawList(), ImVec2_c { x: p.x, y },
-                ImVec2_c { x: p.x + text.x.min(width), y: y + 1.0 },
-                igGetColorU32_Vec4(palette::action()), 0., 0 as _);
-        }
-        section(&view.commands[i], if selected { palette::action() } else { palette::muted() });
+    if !igBeginTable(c"##page_controls".as_ptr(), grid.columns as i32,
+        ImGuiTableFlags_SizingStretchProp as _, ImVec2_c { x: 0., y: 0. }, 0.) { return; }
+    for column in 0..grid.columns {
+        igTableSetupColumn(c"".as_ptr(), ImGuiTableColumnFlags_WidthStretch as _, 1., column as _);
     }
+    for i in grid.first..grid.end {
+        if i % grid.columns == 0 { igTableNextRow(0, 0.); }
+        igTableNextColumn();
+        igPushID_Int(i as i32);
+        let label = &view.commands[i];
+        let danger = label.to_bytes().starts_with(b"Delete") || label.to_bytes().starts_with(b"Confirm deletion")
+            || view.dropdown.as_deref() == Some(c"Confirm reset") && i != 0;
+        let tint = if danger { palette::error() } else { palette::action() };
+        style::control(label, view.command_cursor == Some(i), scale, tint);
+        igPopID();
+    }
+    igEndTable();
 }
 
 unsafe fn draw_workspace(view: &Snapshot, scale: f32, dashboard: Option<&TelemetryReport>) {
@@ -608,8 +691,8 @@ unsafe fn draw_detail(detail: &view::Detail) {
 /// Selects a message tint based on the cached line's status prefix.
 pub(super) fn message_tint(line: &CStr) -> ImVec4_c {
     let bytes = line.to_bytes();
-    if bytes.starts_with(b"Save failed")
-    {
+    if bytes.windows(b"Save failed".len()).any(|part| part == b"Save failed")
+        || bytes.starts_with(b"Cannot") || bytes.starts_with(b"Invalid") || bytes.starts_with(b"Menu controller unavailable") {
         palette::error()
     } else if bytes.starts_with(b"Unsaved")
         || bytes.windows(7).any(|word| word == b"unsaved")
@@ -663,7 +746,8 @@ unsafe fn draw_value_rows(view: &Snapshot, scale: f32) {
             }
             let selected = browsing && value.row == view.row && view.focus.is_none();
             igPushID_Int(value.row as i32);
-            style::choice(&value.label, &value.value, value.enabled, false, selected, scale, palette::action());
+            let tint = if view.command_cursor.is_some() { palette::muted() } else { palette::action() };
+            style::choice(&value.label, &value.value, value.enabled, false, selected, scale, tint);
             igPopID();
             if selected { keep_focus_visible(row_start); }
         }

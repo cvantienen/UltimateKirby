@@ -300,6 +300,13 @@ impl RecipeEditor {
         self.focus_slot(key, focus);
         true
     }
+    pub(in crate::settings_menu) fn revert_steps(&mut self, key: (usize, usize)) -> bool {
+        let Some(saved) = self.saved.get(&key) else { return false };
+        let mut next = Recipe::new(**saved);
+        next.button_recipe = self.recipes[&key].button_recipe;
+        self.commit_command(key, next, 0, "Restored saved steps")
+    }
+
     fn undo_edit(&mut self, key: (usize, usize)) -> bool {
         self.history_edit(key, false)
     }
@@ -318,8 +325,12 @@ impl RecipeEditor {
             return false;
         };
         // A save may have occurred since the snapshot was taken.
-        snapshot.1.modified = true;
-        snapshot.1.edited |= current.changed_steps(&snapshot.1);
+        snapshot.1.modified = snapshot.1.compile().as_ref() != self.saved.get(&key).map(Box::as_ref);
+        if snapshot.1.modified {
+            snapshot.1.edited |= current.changed_steps(&snapshot.1);
+        } else {
+            snapshot.1.edited = 0;
+        }
         std::mem::swap(&mut snapshot.1, current);
         if destination.len() == 16 {
             destination.pop_front();
@@ -400,7 +411,7 @@ impl RecipeEditor {
         &self, key: (usize, usize), preview: bool, paste: bool,
     ) -> Vec<&'static str> {
         let Some(recipe) = self.recipes.get(&key) else { return Vec::new() };
-        // Resolve the cursor once for the whole toolbar, not once per command.
+        // Resolve the cursor once for all visible controls, not once per command.
         let field = focus(&fields(recipe), self.cursor);
         let slot = field_slot(field);
         let previous = slot != Some(0);
@@ -769,11 +780,6 @@ impl RecipeEditor {
         } else {
             panel.focus = Some(item);
         }
-        panel.footer.extend([
-            "Left/Right: Category | Up/Down: Recipe".into(),
-            "Actions: Confirm to copy, Back to cancel".into(),
-            "Keeps destination name and button activation. Undo available.".into(),
-        ]);
     }
 }
 
@@ -818,7 +824,6 @@ fn tools_panel(panel: &mut RecipePanel, recipe: &Recipe, slot: usize, item: usiz
         );
     }
     panel.focus = Some(item);
-    panel.footer.push("Up/Down: Tool | Actions: Confirm focused item, Back".into());
 }
 fn picker_panel(
     panel: &mut RecipePanel,

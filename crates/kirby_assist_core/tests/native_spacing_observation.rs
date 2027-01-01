@@ -9,13 +9,8 @@ thread_local! {
 use kirby_assist_core::assistance::auto_spacing::{Config, Spacing};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 
-fn lucina_spacing() -> Spacing {
-    Spacing::with_coverage(|kind, name, axis, _| {
-        (kind == kirby_assist_core::fighters::fighter_kinds::LUCINA
-            && matches!(name, "Forward Tilt" | "Forward Air") && axis == [1., 0.])
-            .then_some([[0., 18.], [-8., 8.]])
-    })
-}
+#[path = "support/spacing_bodies.rs"]
+mod spacing_bodies;
 
 fn follow_query(follow: Option<u32>) -> observations::RuleTargetQuery {
     observations::RuleTargetQuery {
@@ -229,10 +224,10 @@ fn spacing_observer_supplies_timing_and_ranks_full_spatial_distance() {
 }
 
 #[test]
-fn live_spacing_skips_attacks_without_verified_move_geometry() {
+fn live_spacing_requires_both_measurements_before_a_first_use_poke() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
-    let c = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
+    let c = GameplayContext { gameplay: true, facing: 1., can_forward_tilt: true, can_up_tilt: true,
         ground_brake: Some(0.1), walk_stick: Some(0.7),
         can_down_tilt: true, can_control: true, safe_ground: [true; 2], ..Default::default() };
     let cfg = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
@@ -248,7 +243,70 @@ fn live_spacing_skips_attacks_without_verified_move_geometry() {
         let out = Spacing::default().sample(1, true, cfg, c, Some(target));
         assert!(!out.attack);
         assert_eq!(out.controller.stick, None);
-        assert!(lucina_spacing().sample(1, true, cfg, c, Some(target)).attack);
+        assert!(Spacing::new().sample(1, true, cfg, spacing_bodies::measured(c, target), Some(target)).attack);
+    }
+}
+
+#[test]
+fn spacing_opens_on_the_first_native_recovery_frame_after_the_final_swing() {
+    use kirby_assist_core::fighters::{fighter_data, fighter_kinds};
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (kind, state, name) in [
+        (fighter_kinds::MARIO, status::ATTACK_LW4, "attack_lw4"),
+        (fighter_kinds::GANONDORF, status::ATTACK_LW3, "attack_lw3"),
+        (fighter_kinds::MARIO, status::CATCH, "catch"),
+        (fighter_kinds::MARIO, status::ATTACK_S3, "attack_s3_hi"),
+        (fighter_kinds::MARIO, status::ATTACK_S4, "attack_s4_lw"),
+    ] {
+        let motion = motion_hash(name);
+        let end = if state == status::CATCH {
+            f32::from(fighter_data::ordinary_grab(kind, state).unwrap().last)
+        } else if let Some(label) = match state {
+            status::ATTACK_S3 => Some("Forward Tilt"),
+            status::ATTACK_S4 => Some("Forward Smash"),
+            _ => None,
+        } {
+            f32::from(fighter_data::named_move(kind, label).unwrap().last_active().unwrap())
+        } else {
+            f32::from(fighter_data::fighter(kind).unwrap().move_for_motion(motion).unwrap().last_active().unwrap())
+        };
+        for (frame, ready) in [(end - 0.5, false), (end, true), (end + 0.5, true)] {
+            let mut enemy = Actor::at(2, 15.);
+            enemy.active = false;
+            enemy.kind = kind;
+            enemy.status = state;
+            enemy.motion = motion;
+            enemy.frame = frame;
+            set_sources([enemy]);
+            let target = unsafe {
+                observations::spacing_opponent_ranked(&source_reads(), own.object(), 1, None)
+            }.unwrap();
+            assert_eq!(target.actionable_in.is_some(), ready, "{kind} {name} {frame}");
+        }
+    }
+}
+
+#[test]
+fn spacing_does_not_commit_to_animation_recovery_after_jabs_or_aerials() {
+    use kirby_assist_core::fighters::fighter_kinds::MARIO;
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (state, name, frame, situation) in [
+        (status::ATTACK, "attack_11", 3., situation::GROUND),
+        (status::ATTACK, "attack_12", 4., situation::GROUND),
+        (status::ATTACK_AIR, "attack_air_n", 27., situation::AIR),
+    ] {
+        let mut enemy = Actor::at(2, 15.);
+        enemy.active = false;
+        enemy.kind = MARIO;
+        enemy.status = state;
+        enemy.situation = situation;
+        enemy.motion = motion_hash(name);
+        enemy.frame = frame;
+        set_sources([enemy]);
+        let target = spacing_target(&source_reads(), &mut own).unwrap();
+        assert_eq!(target.actionable_in, None, "{name}");
     }
 }
 
@@ -319,7 +377,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
             else if stopped { None } else { Some(1.) });
         assert_eq!(target.actionable_in, if stopped { None } else { Some(29.) });
         assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-        assert_eq!(lucina_spacing().sample(1, true, config, context, Some(target)).attack, !stopped);
+        assert_eq!(Spacing::new().sample(1, true, config, spacing_bodies::measured(context, target), Some(target)).attack, !stopped);
     }
 }
 
@@ -327,7 +385,7 @@ fn spacing_observer_does_not_forecast_deadlines_through_unknown_stop_duration() 
 fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
     let _fixture = observation_test();
     let mut own = Actor::new(1);
-    let context = GameplayContext { gameplay: true, facing: 1., can_tilt: true,
+    let context = GameplayContext { gameplay: true, facing: 1., can_forward_tilt: true, can_up_tilt: true,
         can_down_tilt: true, can_control: true, safe_ground: [true; 2], ..Default::default() };
     let config = Config { fighter_kind: kirby_assist_core::fighters::fighter_kinds::LUCINA,
         ..Config::default() };
@@ -346,8 +404,8 @@ fn native_recovery_clocks_override_animation_for_spacing_and_punish() {
             let target = spacing_target(&source_reads(), &mut own).unwrap();
             assert_eq!(target.actionable_in, expected, "status {state}, reaction {remaining}, stop {stopped}");
             assert_eq!(target.motion.unwrap().remaining, if stopped { None } else { Some(29.) });
-            let attack = lucina_spacing().sample(1, true, config, context, Some(target)).attack;
-            assert_eq!(attack, expected.is_some_and(|frames| frames > 2.) && state != status::GUARD_DAMAGE);
+            let attack = Spacing::new().sample(1, true, config, spacing_bodies::measured(context, target), Some(target)).attack;
+            assert_eq!(attack, expected.is_some() && state != status::GUARD_DAMAGE);
         }
     }
     for remaining in [f32::NAN, f32::INFINITY] {
@@ -405,10 +463,40 @@ fn ground_movement_rejects_a_gap_even_if_the_destination_is_supported() {
     let mut own = Actor::new(1);
     own.narrow_platform = true;
     unsafe {
+        assert_eq!(observations::spacing_support(own.object(), [-5., 0.], 1., 0.), [true; 2]);
+        assert_eq!(observations::spacing_support(own.object(), [-5., 0.], 1., 6.), [true, false]);
+        assert_eq!(observations::spacing_support(own.object(), [-5., 0.], 3., 6.), [false; 2]);
+        assert_eq!(observations::spacing_support(own.object(), [0.; 2], 1., f32::NAN), [false; 2]);
         assert_eq!(observations::ground_support(own.object(), [0., 0.], 3.), [true, false]);
         assert!(!observations::supported_path(own.object(), [0., 0.], 1., 16.));
         assert!(observations::supported_path(own.object(), [0., 0.], -1., 16.));
         assert_eq!(observations::ground_support(own.object(), [10., 0.], -3.), [false, true]);
         assert_eq!(observations::ground_support(own.object(), [0., 0.], f32::NAN), [false; 2]);
+    }
+}
+
+#[test]
+fn native_dodge_events_use_current_roots_even_when_hurtboxes_are_missing() {
+    use kirby_assist_core::shared::observations::projectile_geometry::Body;
+    let _fixture = observation_test();
+    let mut own = Actor::new(1);
+    for (status, situation) in [(status::ESCAPE_F, situation::GROUND),
+        (status::ESCAPE, situation::GROUND), (status::ESCAPE_AIR, situation::AIR),
+        (status::ESCAPE_AIR_SLIDE, situation::AIR)]
+    {
+        for body in [Body::Inactive, Body::Unknown] {
+            let mut enemy = Actor::at(2, 10.);
+            enemy.status = status;
+            enemy.situation = situation;
+            enemy.previous_status = status::CLIFF_WAIT;
+            enemy.body = body;
+            enemy.hit_status = 2;
+            set_sources([enemy]);
+            let query = observations::RuleTargetQuery { watch_events: true, ..follow_query(None) };
+            let (targets, _) = unsafe { observations::rule_targets(&source_reads(), own.object(), 1, query) };
+            let observed = targets[0].unwrap();
+            assert_eq!(observed.status, status);
+            assert_eq!(observed.position, [10., 0.]);
+        }
     }
 }

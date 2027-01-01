@@ -13,7 +13,7 @@ mod scene;
 #[path = "../src/game_reader/screens.rs"]
 mod screens;
 mod hid {
-    pub unsafe fn selected_hid_buttons(_: u32) -> Option<u64> { None }
+    pub fn selected_hid_buttons(_: u32) -> Option<u64> { None }
 }
 
 mod frame_clock {
@@ -30,7 +30,10 @@ mod native {
     pub fn is_training_mode() -> bool { false }
 }
 mod reader {
-    thread_local! { pub static CHANGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    thread_local! {
+        pub static CHANGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub static AGE: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
+    }
     pub struct SampleLease;
     impl SampleLease { pub fn install(_: Option<super::sampling::MatchSample>) -> Self { Self } }
     use super::sampling::{FighterSample, MatchSample, CAPACITY};
@@ -48,7 +51,7 @@ mod reader {
             let mut roster_ids = [None; CAPACITY];
             roster_ids[0] = Some(1);
             Some(MatchSample { fighters, roster_ids, generation: 0, update: 0, local: u32::MAX,
-                captured: std::time::Instant::now(), context: Default::default(), stage_id: Some(super::native::stage_id()) })
+                captured: std::time::Instant::now() - AGE.get(), context: Default::default(), stage_id: Some(super::native::stage_id()) })
         }
     }
     pub fn timing_matches(_: &FighterSample) -> bool { true }
@@ -85,3 +88,21 @@ mod live {
     }
 }
 thread_local! { static CHANGE_TICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+#[test]
+fn context_requires_consistent_native_evidence() {
+    let mut mode = scene::ModeObservation {
+        initialized: true,
+        melee: 0,
+        mode: 0x04030200,
+    };
+    assert_eq!(mode.context_id(1, 255), 8);
+    assert_eq!(mode.context_id(2, 1), 0);
+    mode.mode = u32::from_le_bytes([2, 1, 1, 7]);
+    assert_eq!(mode.context_id(1, 255), 11);
+    assert_eq!(mode.context_id(2, 0), 0);
+    mode.mode = 0x01000000;
+    assert_eq!(mode.context_id(2, 0), 0);
+    mode.initialized = false;
+    assert_eq!(mode.context_id(1, 0), 0);
+}

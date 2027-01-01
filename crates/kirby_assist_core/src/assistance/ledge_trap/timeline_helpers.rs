@@ -87,24 +87,6 @@ pub(super) fn facing_satisfied(ctx: GameplayContext, desired: f32) -> bool {
     desired == 0. || ctx.facing * desired > 0.5
 }
 
-/// Literal controller content of an input action.
-#[derive(Clone, Copy)]
-pub(super) struct Literal {
-    pub(super) buttons: u32,
-    pub(super) stick: [f32; 2],
-    pub(super) cstick: [f32; 2],
-    /// Frames (or tap pulse width) the content is held.
-    pub(super) hold: u16,
-}
-pub(super) fn literal(action: Action) -> Option<Literal> {
-    let (buttons, stick, cstick, frames) = action.literal_input()?;
-    let hold = match action {
-        Action::Tap { hold, .. } => u16::from(hold),
-        _ => frames,
-    };
-    Some(Literal { buttons, stick, cstick, hold })
-}
-
 /// Distance a grounded fighter coasts to rest while braking from `speed`.
 pub(super) fn stopping_distance(ctx: GameplayContext, speed: f32) -> f32 {
     ctx.ground_brake.filter(|b| b.is_finite() && *b > 0.).map_or(0., |b| speed * speed / (2. * b))
@@ -183,9 +165,9 @@ pub(super) fn condition_met(
     }
 }
 pub(super) fn buffers_after_shield_release(action: Action) -> bool {
-    literal(action).is_some_and(|input| {
-        input.buttons & SEQUENCE_GUARD_INPUTS == 0
-            && (input.buttons & (MAPPER_A | MAPPER_B) != 0 || input.cstick != [0.; 2])
+    action.literal_input().is_some_and(|(buttons, _, cstick, _)| {
+        buttons & SEQUENCE_GUARD_INPUTS == 0
+            && (buttons & (MAPPER_A | MAPPER_B) != 0 || cstick != [0.; 2])
     })
 }
 
@@ -203,7 +185,7 @@ pub(super) fn shield_handoff_needed(action: Action, status: i32, ground: i32) ->
     if ground != situation::GROUND || !(GUARD_ON..=GUARD_DAMAGE).contains(&status) {
         return false;
     }
-    let Some(Literal { buttons, stick, cstick, .. }) = literal(action) else {
+    let Some((buttons, stick, cstick, _)) = action.literal_input() else {
         // Checks/waits and explicit shield actions keep their semantics.
         return movement(action);
     };

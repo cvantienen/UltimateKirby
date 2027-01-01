@@ -1,4 +1,4 @@
-//! Shared defensive eligibility, geometry helpers and event-triggered responses. No native calls or scans.
+//! Controller sequences shared by shield and spot-dodge responses.
 use crate::fighters::native_states::{self, situation};
 use crate::config::settings::AssistSettings;
 use crate::assistance::ledge_trap::InputTimeline;
@@ -10,49 +10,6 @@ use crate::assistance::reaction_rules::{
 use crate::sequence_config::Sequence;
 use crate::assistance::controller::action_owner::native_grab_active;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
-
-pub fn native_allowed(kind: i32, status: i32, situation: i32, captured: bool, allowed: bool) -> bool {
-    allowed
-        && !captured
-        && matches!(situation, situation::GROUND | situation::AIR)
-        && !crate::assistance::controller::action_owner::native_grab_active(status)
-        && !native_states::fighter_sequence_interrupted(kind, status)
-}
-
-/// Only the verified countdown may relax ordinary damage interruption for a
-/// fresh held defense; native captures and all other forced states stay excluded.
-pub fn native_allowed_input(
-    kind: i32,
-    status: i32,
-    situation: i32,
-    captured: bool,
-    allowed: bool,
-    recovery_input: bool,
-) -> bool {
-    native_allowed(kind, status, situation, captured, allowed)
-        || allowed && !captured && recovery_input && native_states::airborne_damage(status, situation)
-}
-
-/// Shared bounded lookahead for the native scan and held policy.
-pub fn defense_horizon(lead_frames: f32, input_delay: f32) -> Option<f32> {
-    if !(0.0..=30.0).contains(&lead_frames) || !(0.0..=120.0).contains(&input_delay) {
-        return None;
-    }
-    Some((lead_frames + input_delay).min(40.0))
-}
-
-/// Scale a root-relative body estimate without treating size changes as immunity.
-pub fn scaled_body(
-    mut body: crate::assistance::attack_forecast::Config,
-    scale: f32,
-) -> Option<crate::assistance::attack_forecast::Config> {
-    [body.half_width, body.height, body.half_depth] =
-        crate::shared::observations::projectile_geometry::scaled_body_dimensions(
-            [body.half_width, body.height, body.half_depth],
-            scale,
-        )?;
-    Some(body)
-}
 
 #[cfg(test)]
 #[path = "../../tests/unit/policy_defense_response.rs"]
@@ -132,25 +89,14 @@ impl Response {
             && crate::assistance::reaction_rules::automatic_target_available(enemy.status)
             && !native_grab_active(context.status)
     }
-    /// A direct special must be the first input and immediately available.
-    pub fn start_up_b(&mut self, sequence: Sequence, context: GameplayContext, enemy: Opponent) -> bool {
-        sequence.start_delay == 0
-            && starts_direct_up_b(&sequence)
-            && self.begin(sequence, context, enemy, true)
-    }
 
-    pub fn start_sequence(&mut self, sequence: Sequence, context: GameplayContext, enemy: Opponent) -> bool {
-        let direct = sequence.start_delay == 0 && starts_direct_up_b(&sequence);
-        self.begin(sequence, context, enemy, direct)
-    }
-
-    fn begin(
+    pub fn start_sequence(
         &mut self,
         mut sequence: Sequence,
         context: GameplayContext,
         enemy: Opponent,
-        direct: bool,
     ) -> bool {
+        let direct = starts_direct_up_b(&sequence);
         if !Self::can_begin(context, enemy)
             || !direct && crate::assistance::ledge_trap::sequence_interrupted(context.status)
         {
@@ -189,7 +135,9 @@ impl Response {
             }
         }
         let locked = Self::locked_target(self.target, context, enemy, automatic_follow_target_available);
-        if !allowed || locked.is_none() {
+        // Literal follow-through does not depend on target visibility. The
+        // timeline still enforces target-dependent steps and special receipts.
+        if !allowed || !context.position.iter().all(|v| v.is_finite()) {
             self.suspend();
             return ControllerOutput::NONE;
         }

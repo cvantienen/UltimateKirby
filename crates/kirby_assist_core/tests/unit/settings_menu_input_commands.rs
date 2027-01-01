@@ -7,13 +7,22 @@ impl MenuSelection {
         label: &str,
         allow_editing: bool,
     ) -> u32 {
+        let confirm_reset = |menu: &mut MenuSelection| {
+            assert_eq!(menu.dropdown_title(), Some("Confirm reset"));
+            assert_eq!(menu.menu_action_cursor, Some(0));
+            for keys in [MAPPER_L | DPAD_RIGHT, MAPPER_L, MAPPER_L | MENU_STICK_CLICK, MAPPER_L] {
+                menu.input_with_editing(keys, presets, allow_editing);
+            }
+        };
         // Contextual actions are invoked while L remains held; simulating a
         // release here would cancel an active preview before Test / stop runs.
         self.input_with_editing(MAPPER_L, presets, allow_editing);
         if matches!(label, "Restore appearance defaults" | "Undo appearance") {
             self.appearance_row = if label == "Undo appearance" { 13 } else { 12 };
             self.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, allow_editing);
-            return self.input_with_editing(MAPPER_L, presets, allow_editing);
+            let consumed = self.input_with_editing(MAPPER_L, presets, allow_editing);
+            if label == "Restore appearance defaults" { confirm_reset(self); }
+            return consumed;
         }
         let sample = Sample {
             buttons: MAPPER_L,
@@ -35,11 +44,10 @@ impl MenuSelection {
                     if let Some(editor) = self.editor.as_mut() { editor.open_step_tools(key); }
                 }
             }
-            "Categories" => self.set_training_category(self.training_category),
-            "Ledge page" => self.open_category(0),
-            "Button bindings" => self.open_category(1),
-            "Assist settings" => self.open_category(2),
             _ => self.activate_menu_action(presets, &sample, label),
+        }
+        if matches!(label, "Restore selected setting" | "Restore saved settings" | "Revert steps") {
+            confirm_reset(self);
         }
         self.content_changed();
         sample.consume(MAPPER_L | EDITOR_OWNED_BUTTONS)

@@ -1,4 +1,5 @@
 //! A missing fighter/event recipe is inert. Only ordinary grabs stay generic.
+use crate::support::stationary_targets_at;
 use crate::support;
 use support::fighter_settings as settings;
 
@@ -7,7 +8,6 @@ use kirby_assist_core::shared::observations::gameplay::GameplayContext;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
 use kirby_assist_core::assistance::reaction_rules::{AutomaticEvent, Engine, Resolved};
-use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::settings_menu::MenuSelection;
@@ -23,9 +23,7 @@ fn lc(c: Context) -> GameplayContext {
         ..support::actionable_context(c.frame, c.status)
     }
 }
-fn target(status: i32, x: f32) -> [Option<Target>; 8] {
-    support::single_target(support::stationary_target(status, [x, 0.], 0.))
-}
+
 #[test]
 fn every_fighter_uses_shared_escape_and_shield_rules_with_catalogued_timing() {
     use kirby_assist_core::fighters::native_states::status;
@@ -68,7 +66,7 @@ fn every_fighter_uses_shared_escape_and_shield_rules_with_catalogued_timing() {
         let pose = GameplayContext { can_jump: true, ..lc(own(kind, status::WAIT)) };
         for (event, label) in [(status::ESCAPE_F, "roll"), (status::ESCAPE, "spot dodge"),
             (status::ESCAPE_AIR, "air dodge")] {
-            let mut targets = target(event, 4.);
+            let mut targets = stationary_targets_at(event, 4.);
             if event == status::ESCAPE_AIR {
                 let enemy = targets[0].as_mut().unwrap();
                 enemy.situation = kirby_assist_core::fighters::native_states::situation::AIR;
@@ -85,7 +83,7 @@ fn every_fighter_uses_shared_escape_and_shield_rules_with_catalogued_timing() {
             let mut runtime = Runtime::new();
             let c = own(kind, status::GUARD);
             let mut pose = lc(c);
-            let targets = target(status::WALK, x);
+            let targets = stationary_targets_at(status::WALK, x);
             let allowed = runtime.admit_response(true, c.status, c, &mut pose);
             runtime.evaluate(|oos| oos.sample_automatic_configured(allowed, c, pose, targets,
                 None, true, 0., Some(f32::from(assist.fighter.grab.shield_startup)), assist, config));
@@ -104,7 +102,7 @@ fn every_fighter_uses_shared_escape_and_shield_rules_with_catalogued_timing() {
 fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_ranges_are_kept() {
     let saved = support::roster_catalog();
     let templates_only =
-        Catalog::parse("[template.spin]\nstart_delay=0\nactions=up_special:4\n").unwrap();
+        Catalog::parse_templates("[template.backup]\nstart_delay=0\nactions='up_special:4'\n").unwrap();
     for c in [saved, templates_only] {
         let mut profiles = FighterProfiles::default();
         profiles.add_sequence_choices(&c).unwrap();
@@ -139,7 +137,7 @@ fn generic_templates_never_become_roll_dodge_or_grab_followups_and_fighter_grab_
                                 &rules,
                                 settings(kind),
                                 lc(own(kind, 0)),
-                                target(status, 5.),
+                                stationary_targets_at(status, 5.),
                                 None
                             )
                             .owned,
@@ -171,7 +169,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                     true,
                     c,
                     lc(c),
-                    target(enemy, x),
+                    stationary_targets_at(enemy, x),
                     None,
                     true,
                     close,
@@ -192,7 +190,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                 true,
                 c,
                 lc(c),
-                target(0, close * 0.5),
+                stationary_targets_at(0, close * 0.5),
                 None,
                 true,
                 close,
@@ -212,7 +210,7 @@ fn unconfigured_fighters_never_get_up_b_from_generic_grab_backup_even_with_empty
                 true,
                 c,
                 lc(c),
-                target(kirby_assist_core::fighters::native_states::GUARD, close * 0.5),
+                stationary_targets_at(kirby_assist_core::fighters::native_states::GUARD, close * 0.5),
                 None,
                 false,
                 close,
@@ -269,7 +267,7 @@ fn shield_limits_and_backup_are_resolved_only_from_the_current_fighter() {
                 true,
                 c,
                 lc(c),
-                target(0, distance),
+                stationary_targets_at(0, distance),
                 None,
                 true,
                 close,
@@ -287,12 +285,11 @@ fn shield_limits_and_backup_are_resolved_only_from_the_current_fighter() {
     }
 }
 #[test]
-fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_grab() {
-    use kirby_assist_core::fighters::fighter_kinds::BOWSER;
-    let b = support::auto_recipe("auto_shield_backup", 25., 24., "up_special:4,drift:opponent:1:69");
+fn deleting_a_configured_backup_stops_its_active_sequence_without_another_attack_or_grab() {
+    let b = support::auto_recipe("auto_shield_backup", 25., 24., crate::support::UP_B_WITH_DRIFT);
     let mut o = OutOfShield::new();
-    let c = own(BOWSER, kirby_assist_core::fighters::native_states::GUARD);
-    let ts = target(0, -5.);
+    let c = own(support::FIXTURE_KIND, kirby_assist_core::fighters::native_states::GUARD);
+    let ts = stationary_targets_at(0, -5.);
     assert_ne!(
         o.sample_automatic_configured(
             true,
@@ -303,7 +300,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
             true,
             25.,
             Some(8.),
-            settings(BOWSER),
+            settings(support::FIXTURE_KIND),
             AutomaticConfig {
                 backup: Some(&b),
                 ..Default::default()
@@ -314,7 +311,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
         0
     );
     let c = Context {
-        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         frame: 1.,
         ..c
     };
@@ -327,7 +324,7 @@ fn deleting_a_configured_backup_stops_its_active_spin_without_another_attack_or_
         false,
         25.,
         Some(8.),
-        settings(BOWSER),
+        settings(support::FIXTURE_KIND),
         AutomaticConfig::default(),
     );
     assert_eq!(out.owned, 0);

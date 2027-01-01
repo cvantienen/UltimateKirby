@@ -67,63 +67,74 @@ impl SessionRouteState {
 }
 
 pub(super) struct InputDelay {
-    jump_held: bool,
-    pending: Option<(u64, f32)>,
-    transitioning: Option<u8>,
+    action_held: bool,
+    pending: Option<(u64, f32, i32)>,
+    transitioning: Option<(i32, u8)>,
     samples: [u8; 3],
     count: usize,
 }
 
 impl InputDelay {
     const fn new() -> Self {
-        Self { jump_held: false, pending: None, transitioning: None, samples: [0; 3], count: 0 }
+        Self { action_held: false, pending: None, transitioning: None, samples: [0; 3], count: 0 }
     }
 
     pub(super) fn abort(&mut self) {
         self.pending = None;
         self.transitioning = None;
-        self.jump_held = true;
+        self.action_held = true;
     }
 
     pub(super) fn effective(&self, configured: u8) -> u8 {
         let mut samples = self.samples;
-        samples.sort_unstable();
-        if self.count == 3 && samples[2] - samples[0] <= 2 {
-            configured.max(samples[1])
-        } else {
-            configured
-        }
+        let recent = &mut samples[3 - self.count..];
+        if recent.is_empty() { return configured; }
+        recent.sort_unstable();
+        // Use the first unambiguous transition. After two, take the lower
+        // estimate until the rolling median can reject a single outlier.
+        configured.max(recent[(recent.len() - 1) / 2])
     }
 
-    // Count only confirmed idle animation progress before jump startup, never polls.
+    // Only a clean idle edge with the matching native startup measures delivery.
     fn mapped(&mut self, pose: ManualContext, jump: bool, buttons: u32) {
         use kirby_assist_core::fighters::native_states::{situation, status};
         use kirby_assist_core::shared::native_input::*;
-        let edge = jump && !self.jump_held;
-        self.jump_held = jump;
+        let guard = buttons & (MAPPED_GUARD | MAPPED_GUARD_HOLD) != 0;
+        let catch = buttons & MAPPED_CATCH != 0;
+        let other = buttons & (MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL) != 0
+            || (!jump && buttons & (MAPPED_JUMP | MAPPED_JUMP_MINI) != 0);
+        let held = jump || guard || catch || other;
+        let edge = held && !self.action_held;
+        self.action_held = held;
         if pose.stopped || pose.situation != situation::GROUND || pose.rate != 1.
-            || !pose.frame.is_finite() || pose.frame < 0.
-            || buttons & (MAPPED_ATTACK_HOLD_BITS | MAPPED_SPECIAL | MAPPED_CATCH | MAPPED_GUARD | MAPPED_GUARD_HOLD) != 0
+            || !pose.frame.is_finite() || pose.frame < 0. || pose.motion == 0
+            || pose.status != status::WAIT || other
         {
             self.pending = None;
-        } else if pose.status == status::WAIT && pose.motion != 0 {
-            if edge {
-                self.pending = self.pending.is_none().then_some((pose.motion, pose.frame));
-            } else if self.pending.is_some_and(|(motion, start)| motion != pose.motion
-                || !(0.0..=12.).contains(&(pose.frame - start))) {
-                self.pending = None;
-            }
-        } else {
+            return;
+        }
+        let expected = match (jump, guard, catch) {
+            (true, false, false) => Some(status::JUMP_SQUAT),
+            (false, true, false) => Some(status::GUARD_ON),
+            (false, false, true) => Some(status::CATCH),
+            _ => None,
+        };
+        if edge {
+            self.pending = if self.pending.is_none() {
+                expected.map(|status| (pose.motion, pose.frame, status))
+            } else { None };
+        } else if self.pending.is_some_and(|(motion, start, status)| motion != pose.motion
+            || held && expected != Some(status) || !(0.0..=12.).contains(&(pose.frame - start))) {
             self.pending = None;
         }
     }
 
-    fn elapsed(&self, last: Option<ManualContext>) -> Option<u8> {
-        let (motion, start) = self.pending?;
+    fn elapsed(&self, last: Option<ManualContext>) -> Option<(i32, u8)> {
+        let (motion, start, expected) = self.pending?;
         let last = last?;
         let elapsed = last.frame - start;
         (last.status == kirby_assist_core::fighters::native_states::status::WAIT
-            && last.motion == motion && (0.0..=12.).contains(&elapsed)).then_some(elapsed.round() as u8)
+            && last.motion == motion && (0.0..=12.).contains(&elapsed)).then_some((expected, elapsed.round() as u8))
     }
 
     pub(super) fn observe(&mut self, pose: ManualContext, previous: Option<ManualContext>) {
@@ -132,8 +143,8 @@ impl InputDelay {
         if pose.status == status::WAIT { return; }
         let elapsed = transition.or_else(|| self.elapsed(previous));
         self.pending = None;
-        let Some(elapsed) = elapsed else { return };
-        if pose.status == status::JUMP_SQUAT && pose.situation == situation::GROUND
+        let Some((expected, elapsed)) = elapsed else { return };
+        if pose.status == expected && pose.situation == situation::GROUND
             && !pose.stopped && (0.0..=1.).contains(&pose.frame)
         {
             self.samples.rotate_left(1);
@@ -225,7 +236,6 @@ pub(super) struct CombatState {
 pub(super) struct SurvivalState {
     /// Collision-timed auto-tech scheduler with mapper acknowledgment.
     pub(super) tech_input: Option<TechInput>,
-    pub(super) floor_history: kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory,
     /// Current tech scheduler output before mapper acknowledgment.
     pub(super) tech_output: TechOutput,
     /// SDI state machine for the active victim hitstop.
@@ -247,7 +257,10 @@ pub(super) struct SurvivalState {
     pub(super) counter_history: kirby_assist_core::assistance::autopilot_guard::CounterHistory,
     pub(super) counter_press: bool,
     pub(super) counter_source: Option<u32>,
+    pub(super) counter_motion: Option<kirby_assist_core::shared::timing::MotionStamp>,
     pub(super) counter_delivered: bool,
+    pub(super) counter_attempt: Option<kirby_assist_core::shared::timing::MotionStamp>,
+    pub(super) counter_retried: bool,
     pub(super) guard: kirby_assist_core::assistance::autopilot_guard::Runtime,
     /// Optional spot-dodge policy and target state.
     pub(super) spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime,
@@ -293,7 +306,6 @@ impl SurvivalState {
     const fn new() -> Self {
         Self {
             tech_input: None,
-            floor_history: kirby_assist_core::assistance::survival::tech_prediction::FloorMotionHistory::new(),
             tech_output: TechOutput { press: false, owns_guard: false },
             sdi: None,
             sdi_context: None,
@@ -306,7 +318,10 @@ impl SurvivalState {
             counter_history: kirby_assist_core::assistance::autopilot_guard::CounterHistory::new(),
             counter_press: false,
             counter_source: None,
+            counter_motion: None,
             counter_delivered: false,
+            counter_attempt: None,
+            counter_retried: false,
             guard: kirby_assist_core::assistance::autopilot_guard::Runtime::new(),
             spot_dodge: kirby_assist_core::assistance::spot_dodge::Runtime::new(),
         }
@@ -374,9 +389,8 @@ impl State {
     pub(super) fn held_modes(&self) -> kirby_assist_core::assistance::controller::mode_rules::HeldModes {
         let menu = self.presentation.settings_menu.as_ref();
         kirby_assist_core::assistance::controller::mode_rules::HeldModes::resolve_controller(
-            self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending),
+            self.combat.ledge.policy().is_some_and(LedgeTrap::file_timeline_active),
             menu.is_some_and(|m| m.counter_held()),
-            false,
             menu.is_some_and(|m| m.auto_spacing_held()),
             menu.is_some_and(|m| m.ledge_held),
             menu.and_then(|m| m.preview_slot()).is_some_and(|slot| slot.is_button()),
@@ -389,6 +403,7 @@ impl State {
     pub(super) fn spacing_allowed(&self) -> bool {
         let modes = self.held_modes();
         modes.spacing_active && !modes.automatic_suspended
+            && !self.combat.manual_jump_fence.pending()
             && !self.combat.grab_handoff.pending()
             && !self.survival.oos.policy().grab_delivery_pending()
             && self.delivery.action_owner.allows(Owner::Spacing)
@@ -439,7 +454,7 @@ impl State {
             Owner::Trump => self.combat.trump.cancel_pending(),
             Owner::Spacing => self.combat.spacing.suspend_for_manual(),
             Owner::Defense => self.survival.guard.reset(),
-            Owner::Safety | Owner::Posture | Owner::Turbo | Owner::Reflect | Owner::Counter => {}
+            Owner::Safety | Owner::Posture | Owner::Turbo | Owner::Counter => {}
         }
         self.delivery.action_owner.release(owner);
     }
@@ -465,7 +480,7 @@ impl State {
             let preview = self.presentation.settings_menu.as_mut()
                 .filter(|menu| menu.preview_slot().is_some());
             if preview.is_some() || self.combat.ledge.output().owned != 0
-                || self.combat.ledge.policy().is_some_and(LedgeTrap::committed_input_pending)
+                || self.combat.ledge.policy().is_some_and(LedgeTrap::file_timeline_active)
             {
                 self.combat.ledge.discard_policy();
             }
@@ -579,17 +594,40 @@ impl State {
         }
     }
 
-    /// A native turn can briefly lack a stable pose. Keep only the gesture,
-    /// never its report. The next stable poll must recheck facing and target.
+    /// Changing poses cannot produce a report. Only the adjacent publication
+    /// for this fighter can identify a pending idle action or neutral tilt turn.
+    pub(super) fn verified_transition(
+        &self, sample: &kirby_assist_core::bridge::api::Baseline, object: u32, tilt: bool,
+    ) -> Option<i32> {
+        use kirby_assist_core::fighters::native_states::{situation, status};
+        let last = self.delivery.evaluated_snapshot?;
+        if sample.local != object || !last.same_session(sample.identity())
+            || last.update.wrapping_add(1) != sample.update
+            || Some(sample.kind) != self.session_route.fighter_kind
+            || sample.situation != situation::GROUND || sample.stopped != 0 || sample.captured != 0
+            || sample.changing != 1 || sample.has_next != 1
+        {
+            return None;
+        }
+        let next = sample.next_status;
+        let measuring = sample.status == status::WAIT
+            && self.delivery.delay.pending.is_some_and(|(_, _, expected)| expected == next);
+        let turning = tilt && matches!(next, status::TURN | status::SQUAT_RV)
+            && matches!(sample.status, status::WAIT..=status::WALK_BRAKE
+                | status::TURN | status::SQUAT..=status::SQUAT_RV);
+        (measuring || turning).then_some(next)
+    }
+
+    /// Bridge one verified transition with a turn gesture or a matching delay
+    /// measurement. The next stable pose must confirm startup before we learn.
     pub(super) fn interrupt_transition(&mut self, next: Option<i32>) {
         use kirby_assist_core::fighters::native_states::status;
         let turn = next.filter(|s| matches!(*s, status::TURN | status::SQUAT_RV))
             .map(|_| std::mem::take(&mut self.combat.tilt_turn));
-        let jump = if next == Some(status::JUMP_SQUAT) && self.delivery.missed_at.is_none() {
-            self.delivery.delay.elapsed(self.combat.manual_context)
-        } else { None };
+        let transition = self.delivery.delay.elapsed(self.combat.manual_context)
+            .filter(|&(status, _)| Some(status) == next && self.delivery.missed_at.is_none());
         self.miss_snapshot();
-        self.delivery.delay.transitioning = jump;
+        self.delivery.delay.transitioning = transition;
         if let Some(turn) = turn {
             self.combat.tilt_turn = turn;
         }
@@ -640,14 +678,12 @@ impl State {
         self.survival.di_context = None;
         self.survival.damage_safety = None;
         self.survival.damage_trajectory = None;
-        self.survival.floor_history = Default::default();
     }
 
     /// Menu edits invalidate proposals while retaining native observations and history.
     pub(super) fn cancel_manual_tools(&mut self) {
         self.cancel_tool_proposals();
         self.survival.oos.reset();
-        self.survival.floor_history = Default::default();
         self.survival.spot_dodge.reset();
         self.combat.reactions.reset();
         self.combat.trump = LedgeTrump::new();

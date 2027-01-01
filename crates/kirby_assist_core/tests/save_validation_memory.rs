@@ -1,6 +1,6 @@
 //! Regression for save-time startup publication retaining whole menus forever.
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::sequence_config::{Catalog, persist};
+use kirby_assist_core::sequence_config::{Catalog, toml_format::persist};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicIsize, AtomicUsize, Ordering},
@@ -35,13 +35,12 @@ fn repeated_save_validation_and_renames_do_not_retain_menu_allocations() {
     for fighter in ["kirby", "yoshi"] {
         for index in 0..32 {
             source.push_str(&format!(
-                "[{fighter}.neutral.p{index}]\nstart_delay=0\nactions=jab\n"
+                "[{fighter}.neutral.p{index}]\nstart_delay=0\nactions='jab'\n"
             ));
         }
     }
-    let sequence = Catalog::parse(&source).unwrap().entries()[0].sequence;
+    let sequence = Catalog::parse_toml(&source).unwrap().entries()[0].sequence;
     let save = || {
-        persist::validate_output(&source).unwrap();
         let updated = persist::update_named(
             &source,
             6,
@@ -52,7 +51,8 @@ fn repeated_save_validation_and_renames_do_not_retain_menu_allocations() {
             Some("Saved example"),
         )
         .unwrap();
-        persist::validate_output(&updated).unwrap();
+        let parsed = Catalog::parse_toml(&updated).unwrap();
+        assert_eq!(parsed.entries()[0].name.as_deref(), Some("Saved example"));
     };
     save(); // Warm any unrelated process-wide lazy reference data.
     let before = LIVE_BYTES.load(Ordering::SeqCst);
@@ -70,14 +70,15 @@ fn repeated_save_validation_and_renames_do_not_retain_menu_allocations() {
         for slot in ["neutral", "jump", "roll", "attack", "drop"] {
             for i in 0..32 {
                 large.push_str(&format!(
-                    "[{fighter}.{slot}.p{i}]\nstart_delay=0\nactions=jab\n"
+                    "[{fighter}.{slot}.p{i}]\nstart_delay=0\nactions='jab'\n"
                 ));
             }
         }
     }
+    let legacy = large.replace('\'', "");
     let baseline = LIVE_BYTES.load(Ordering::SeqCst);
     PEAK_BYTES.store(baseline, Ordering::SeqCst);
-    let parsed = Catalog::parse(&large).unwrap();
+    let parsed = Catalog::parse(&legacy).unwrap();
     assert_eq!(parsed.len(), 320);
     let peak = PEAK_BYTES.load(Ordering::SeqCst) - baseline;
     let entry_bytes =
@@ -86,17 +87,33 @@ fn repeated_save_validation_and_renames_do_not_retain_menu_allocations() {
         peak < (entry_bytes * 3 / 2) as isize,
         "Catalog parsing peaked at {peak} bytes for {entry_bytes} entry bytes"
     );
+    drop(parsed);
+    // The TOML parser builds a document before decoding the same rows.
+    let baseline = LIVE_BYTES.load(Ordering::SeqCst);
+    PEAK_BYTES.store(baseline, Ordering::SeqCst);
+    let parsed = Catalog::parse_toml(&large).unwrap();
+    assert_eq!(parsed.len(), 320);
+    let parse_peak = PEAK_BYTES.load(Ordering::SeqCst) - baseline;
     // Default saves must release their parsed source before validating the new
     // file, rather than briefly retaining two whole fighter catalogs.
     let baseline = LIVE_BYTES.load(Ordering::SeqCst);
     PEAK_BYTES.store(baseline, Ordering::SeqCst);
     let defaulted = persist::set_default(&large, 6, PresetSlot::Neutral, "p0").unwrap();
     let default_peak = PEAK_BYTES.load(Ordering::SeqCst) - baseline;
+    let baseline = LIVE_BYTES.load(Ordering::SeqCst);
+    PEAK_BYTES.store(baseline, Ordering::SeqCst);
+    // Measure the serializer on the same document. Its own scratch space
+    // exceeds one catalog, so check the extra memory used by the save path.
+    let document = defaulted.parse::<toml::Value>().unwrap();
+    let serialized = toml::to_string(&document).unwrap();
+    let codec_peak = PEAK_BYTES.load(Ordering::SeqCst) - baseline;
+    assert_eq!(serialized, defaulted);
+    let reference_peak = parse_peak.max(codec_peak);
     assert!(
-        default_peak < (entry_bytes * 3 / 2) as isize,
-        "Save-as-default peaked at {default_peak} bytes for {entry_bytes} catalog bytes"
+        default_peak < reference_peak + (entry_bytes / 2) as isize,
+        "Save-as-default peaked at {default_peak} bytes against {reference_peak} for TOML alone"
     );
-    persist::validate_output(&defaulted).unwrap();
+    assert!(Catalog::parse_toml(&defaulted).unwrap().entries()[0].default);
     let profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
     let allocations = ALLOCATIONS.load(Ordering::SeqCst);
     parsed.validate(&profiles).unwrap();

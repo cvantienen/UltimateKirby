@@ -1,12 +1,4 @@
-//! Existing regression cases for `ledge_trump`. Kept outside the runtime code.
 use super::*;
-
-#[test]
-fn retired_global_setting_is_rejected() {
-    use crate::live_input::LiveConfig;
-    assert!(LiveConfig::parse("auto_ledge_trump = false").is_err());
-    assert!(LiveConfig::parse("auto_ledge_trump = true").is_err());
-}
 
 fn context() -> GameplayContext {
     GameplayContext {
@@ -20,13 +12,9 @@ fn context() -> GameplayContext {
         position: [8.0, 0.0],
         ground_brake: Some(0.1),
         facing: -1.0,
-        previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
-        can_tilt: true,
         can_down_tilt: true,
         can_down_special: true,
-        can_dash_attack: true,
-        can_down_smash: true,
         can_jump: true,
         can_air_attack: true,
         safe_ground: [true, true],

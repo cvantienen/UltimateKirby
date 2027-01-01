@@ -11,7 +11,7 @@ use mapper_model::{
 use kirby_assist_core::config::button_bindings::Builtin;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput, TURBO_TRIGGER};
-use kirby_assist_core::sequence_config::{persist, Catalog, Sequence};
+use kirby_assist_core::sequence_config::{toml_format::persist, Catalog, Sequence};
 use kirby_assist_core::settings_menu::{MenuRow, MenuSelection, MENU_STICK_CLICK};
 use kirby_assist_core::shared::native_input::*;
 
@@ -290,9 +290,9 @@ fn stick_click_menu_controls_win_only_when_menu_is_visible() {
 
 #[test]
 fn saved_counter_bindings_leave_manual_jump_and_grab_available() {
-    for builtin in [Builtin::Counter, Builtin::CounterToggle] {
+    for token in ["counter_hold", "counter_toggle"] {
         for slot in [PresetSlot::X, PresetSlot::Y] {
-            let presets = builtin_binding(slot, builtin.choice_id(), builtin.token());
+            let presets = builtin_binding(slot, &format!("__builtin_{token}"), token);
             let mut menu = initialized_menu(&presets);
             let defaults = fixture_presets("");
             let mut normal = initialized_menu(&defaults);
@@ -307,13 +307,11 @@ fn saved_counter_bindings_leave_manual_jump_and_grab_available() {
 }
 
 #[test]
-fn builtin_save_defaults_round_trip_in_every_new_slot() {
-    let original = &format!("[{FIXTURE_NAME}.neutral.perfect]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n");
-    for slot in PresetSlot::BUTTONS {
-        for builtin in Builtin::ALL
-            .into_iter()
-            .filter(|builtin| Builtin::from_token(builtin.token()) == Some(*builtin))
-        {
+fn builtin_save_defaults_round_trip_in_every_button_slot() {
+    let original = &format!("[{FIXTURE_NAME}.neutral.perfect]\nstart_delay=7\ndefault=true\nactions='down_smash:4'\n");
+    for builtin in Builtin::ALL {
+        assert_eq!(Builtin::from_token(builtin.token()), Some(builtin));
+        for slot in PresetSlot::BUTTONS {
             let sequence = Sequence {
                 builtin: Some(builtin),
                 ..Default::default()
@@ -329,7 +327,10 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
             )
             .unwrap();
             let saved = persist::set_default(&updated, FIXTURE_KIND, slot, builtin.choice_id()).unwrap();
-            let presets = fixture_presets(&saved);
+            let catalog = Catalog::parse_toml(&saved).unwrap();
+            let mut profiles = kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default();
+            profiles.add_sequence_choices(&catalog).unwrap();
+            let presets = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
             let menu = MenuSelection::new(&presets);
             assert_eq!(
                 menu.choice(&presets, slot, menu.choices[slot as usize])
@@ -339,9 +340,7 @@ fn builtin_save_defaults_round_trip_in_every_new_slot() {
                 Some(builtin)
             );
             assert_eq!(
-                Catalog::parse(&saved)
-                    .unwrap()
-                    .find(FIXTURE_KIND, PresetSlot::Neutral, "perfect")
+                catalog.find(FIXTURE_KIND, PresetSlot::Neutral, "perfect")
                     .unwrap()
                     .start_delay,
                 7
@@ -439,7 +438,7 @@ fn new_trigger_loops_stop_on_release_and_do_not_replay_passthrough_holds() {
         assert!(!menu.cancel_pending);
         input(&mut menu, &presets, 0);
         assert!(
-            menu.cancel_pending && menu.preview_slot.is_none(),
+            !menu.cancel_pending && menu.button_repeat_released() && menu.preview_slot == Some(slot),
             "release {LAYOUT:?} {slot:?}"
         );
     }
@@ -626,7 +625,7 @@ fn visible_menu_dpad_remaps_work_without_the_menu_modifier() {
 }
 
 #[test]
-fn assigned_l_remains_active_while_browsing_the_compact_selector() {
+fn assigned_l_is_paused_while_browsing_the_compact_selector() {
     assert_eq!(
         Catalog::parse(&format!("[{FIXTURE_NAME}.l.ledge]\nbuiltin=ledge_assist\ndefault=true\n")).unwrap_err(),
         "line 1: unknown situation l"
@@ -637,13 +636,13 @@ fn assigned_l_remains_active_while_browsing_the_compact_selector() {
     menu.show_quick();
     raw_battle_input(&mut menu, &presets, MAPPER_L);
     raw_battle_input(&mut menu, &presets, MAPPER_L);
-    assert!(menu.ledge_held(MAPPER_L));
+    assert!(!menu.ledge_held(MAPPER_L));
     for raw in [MAPPER_L, MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L, MAPPER_L | MAPPER_DPAD_DOWN, MAPPER_L] {
         menu.block_binding_starts(true);
         raw_battle_input(&mut menu, &presets, raw);
         assert!(
-            menu.ledge_held(raw),
-            "L remains available with menu navigation {raw:#x}"
+            !menu.ledge_held(raw),
+            "L leaked during menu navigation {raw:#x}"
         );
     }
 }
@@ -702,7 +701,7 @@ fn compact_menu_preserves_fixed_l_and_defaults_x_to_normal() {
         "navigation without a selection change must not cancel assistance"
     );
     raw_battle_input(&mut menu, &presets, MAPPER_L);
-    assert!(menu.ledge_held(MAPPER_L));
+    assert!(!menu.ledge_held(MAPPER_L));
     raw_battle_input(&mut menu, &presets, 0);
     let consumed = raw_battle_input(&mut menu, &presets, MAPPER_X);
     assert_eq!(
@@ -889,19 +888,7 @@ fn manual_buttons(physical: ButtonTrace, consumed: u32) -> u32 {
 }
 
 #[test]
-fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout() {
-    for (slot, body) in [
-        ("l", "builtin=short_hop\ndefault=true"),
-        ("r", "actions=not_an_action"),
-        ("zl", "builtin=turbo_teabag"),
-        ("zr", "builtin=ledge_assist"),
-    ] {
-        let source = format!("[{FIXTURE_NAME}.{slot}.saved]\n{body}\n");
-        assert_eq!(
-            Catalog::parse(&source).unwrap_err(),
-            format!("line 1: unknown situation {slot}")
-        );
-    }
+fn trigger_inputs_keep_their_gameplay_mapping_with_button_recipes_loaded() {
     let source = &format!("[{FIXTURE_NAME}.y.grab]\nstart_delay=0\nactions=grab:4\ndefault=true\n");
     let catalog = Catalog::parse(source).unwrap();
     assert_eq!(catalog.entries().len(), 1);
@@ -931,7 +918,7 @@ fn retired_trigger_bindings_cannot_consume_jump_guard_or_grab_in_either_layout()
     input(&mut menu, &presets, MAPPER_L);
     assert!(
         menu.ledge_held(MAPPER_L),
-        "fixed L retains legacy ledge/walk assistance"
+        "L keeps its assigned assistance mode"
     );
     assert_eq!(
         menu.native_buttons(MAPPER_L) & MAPPER_X,
@@ -1033,7 +1020,7 @@ fn menu_navigation_dpad_requires_release_before_custom_action() {
     menu.preview_slot = None;
     // L3 Turbo must not turn into the L ledge-assist role.
     battle_input(&mut menu, &presets, modifier);
-    assert!(menu.ledge_held(LAYOUT.policy_buttons(modifier)));
+    assert!(!menu.ledge_held(LAYOUT.policy_buttons(modifier)));
     battle_input(&mut menu, &presets, TURBO_TRIGGER);
     assert!(!menu.ledge_held(LAYOUT.policy_buttons(TURBO_TRIGGER)));
 }

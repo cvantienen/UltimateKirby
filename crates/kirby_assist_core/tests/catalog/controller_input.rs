@@ -8,7 +8,7 @@ use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, LedgeTrap, CLIFF_CLIMB};
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::sequence_config::{Action, Catalog, persist};
+use kirby_assist_core::sequence_config::{Action, Catalog, toml_format::persist};
 use kirby_assist_core::config::settings::AssistSettings;
 fn context(frame: f32, facing: f32) -> GameplayContext {
     GameplayContext {
@@ -30,7 +30,7 @@ fn enemy(frame: f32, x: f32) -> Opponent {
 }
 fn sequence(action: &str) -> kirby_assist_core::sequence_config::Sequence {
     Catalog::parse(&format!(
-        "[kirby.x.test]\nstart_delay=0\nactions={action}\n"
+        "[{FIXTURE_NAME}.x.test]\nstart_delay=0\nactions={action}\n"
     ))
     .unwrap()
     .entries()[0]
@@ -84,12 +84,12 @@ fn screen_relative_controller_does_not_require_an_enemy_or_move_readiness() {
 }
 #[test]
 fn controller_save_roundtrip_preserves_all_fields_and_rejects_invalid_values() {
-    let source = "[kirby.x.test]\nstart_delay=0\nactions=controller_input:a+b+x+y+l+r+zl+zr:0.5:-1:1:-0.5:255:opponent:facing\n";
-    let entry = Catalog::parse(source).unwrap().entries()[0].clone();
+    let source = &format!("[{FIXTURE_NAME}.x.test]\nstart_delay=0\nactions='controller_input:a+b+x+y+l+r+zl+zr:0.5:-1:1:-0.5:255:opponent:facing'\n");
+    let entry = Catalog::parse_toml(source).unwrap().entries()[0].clone();
     let saved =
-        persist::update(source, 6, entry.slot, &entry.choice, entry.sequence, false).unwrap();
+        persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, entry.sequence, false).unwrap();
     assert_eq!(
-        Catalog::parse(&saved).unwrap().entries()[0].sequence,
+        Catalog::parse_toml(&saved).unwrap().entries()[0].sequence,
         entry.sequence
     );
     for bad in [
@@ -100,7 +100,7 @@ fn controller_save_roundtrip_preserves_all_fields_and_rejects_invalid_values() {
         "controller_input:plus:0:0:0:0:4",
     ] {
         assert!(
-            Catalog::parse(&format!("[kirby.x.test]\nstart_delay=0\nactions={bad}\n")).is_err(),
+            Catalog::parse_toml(&format!("[{FIXTURE_NAME}.x.test]\nstart_delay=0\nactions='{bad}'\n")).is_err(),
             "{bad}"
         );
     }
@@ -129,11 +129,11 @@ fn replay_mash_pauses_without_repeating_and_stops_on_release() {
 #[test]
 fn opponent_relative_defaults_deliver_mirrored_input_edges_without_a_facing_wait() {
     let source = &format!(
-        "[{0}.dpad_left.delayed]\nstart_delay=0\ndefault=true\nactions=opponent_input:none:-1:0:1,input:b:0:0:1,opponent_input:none:1:0:2\n\
-         [{0}.dpad_right.immediate]\nstart_delay=0\ndefault=true\nactions=opponent_input:b:-1:0:1,opponent_input:none:1:0:2\n",
+        "[{0}.dpad_left.delayed]\nstart_delay=0\ndefault=true\nactions='opponent_input:none:-1:0:1,input:b:0:0:1,opponent_input:none:1:0:2'\n\
+         [{0}.dpad_right.immediate]\nstart_delay=0\ndefault=true\nactions='opponent_input:b:-1:0:1,opponent_input:none:1:0:2'\n",
         support::FIXTURE_NAME
     );
-    let catalog = Catalog::parse(source).unwrap();
+    let catalog = Catalog::parse_toml(source).unwrap();
     let entries = catalog.entries();
     assert_eq!(entries.len(), 2);
     let mut profiles = FighterProfiles::default();
@@ -142,7 +142,7 @@ fn opponent_relative_defaults_deliver_mirrored_input_edges_without_a_facing_wait
         assert!(entry.default);
         let saved =
             persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, entry.sequence, false).unwrap();
-        let parsed = Catalog::parse(&saved).unwrap();
+        let parsed = Catalog::parse_toml(&saved).unwrap();
         let saved = parsed.find(entry.fighter_kind, entry.slot, &entry.choice).unwrap();
         assert_eq!(saved.actions(), entry.sequence.actions());
         for side in [-1., 1.] {
@@ -206,11 +206,11 @@ fn opponent_input_cancels_when_the_target_disappears_and_rejects_bad_values() {
     assert!(Catalog::parse(&text.replace(":1:0:2", ":1:0:0")).is_err());
 }
 
-fn kirby_settings(source: &str, choice: Option<&str>) -> AssistSettings {
+fn ledge_settings(source: &str, choice: Option<&str>) -> AssistSettings {
     let catalog = Catalog::parse(source).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
-    let profile = profiles.profile(6).unwrap();
+    let profile = profiles.profile(support::FIXTURE_KIND).unwrap();
     let presets = &profile.menu_options;
     let mut menu = MenuSelection::new(presets);
     if let Some(id) = choice {
@@ -228,8 +228,8 @@ fn ledge_target() -> Opponent {
 }
 
 #[test]
-fn kirby_authored_nair_waits_exactly_five_frames_after_the_jump_input() {
-    let settings = kirby_settings("[kirby.neutral.nair_wait]\nstart_delay=0\nactions=short_hop,wait:5,neutral_air,drift:opponent:25%:20\n", Some("nair_wait"));
+fn authored_nair_waits_exactly_five_frames_after_the_jump_input() {
+    let settings = ledge_settings(&format!("[{FIXTURE_NAME}.neutral.nair_wait]\nstart_delay=0\nactions=short_hop,wait:5,neutral_air,drift:opponent:25%:20\n"), Some("nair_wait"));
     let mut trap = LedgeTrap::default();
     let jump = trap.sample(settings, 0, ledge_pose(0.0, 0., 1.), Some(ledge_target()));
     assert_eq!(jump.requested, MAPPER_X);
@@ -245,8 +245,8 @@ fn kirby_authored_nair_waits_exactly_five_frames_after_the_jump_input() {
 #[test]
 fn changing_only_the_file_changes_the_start_and_each_inter_action_delay() {
     for (start, wait) in [(0, 0), (1, 1), (2, 2)] {
-        let source = format!("[kirby.neutral.test]\nstart_delay={start}\nactions=short_hop,wait:{wait},neutral_air");
-        let settings = kirby_settings(&source, None);
+        let source = format!("[{FIXTURE_NAME}.neutral.test]\nstart_delay={start}\nactions=short_hop,wait:{wait},neutral_air");
+        let settings = ledge_settings(&source, None);
         let mut trap = LedgeTrap::default();
         for frame in 0..=start + wait + 2 {
             let out = trap.sample(settings, frame as i64, ledge_pose(frame as f32, 0., 1.), Some(ledge_target()));
@@ -267,8 +267,8 @@ fn changing_only_the_file_changes_the_start_and_each_inter_action_delay() {
 
 #[test]
 fn file_crossup_uses_authored_distance_then_observed_turn_before_one_grab() {
-    let settings = kirby_settings(
-        "[kirby.neutral.crossup_grab]\nstart_delay=0\ndefault=true\nactions=walk:facing:22:80%,face:opponent,input:r:0:0:1\n",
+    let settings = ledge_settings(
+        &format!("[{FIXTURE_NAME}.neutral.crossup_grab]\nstart_delay=0\ndefault=true\nactions=walk:facing:22:80%,face:opponent,input:r:0:0:1\n"),
         Some("crossup_grab"),
     );
     let enemy = ledge_target();

@@ -139,7 +139,7 @@ fn main(){
     }
 }
 ''')
-    subprocess.run(['cargo', '+stable', 'build', '--offline', '--quiet'], cwd=tmp_path, check=True, timeout=60)
+    subprocess.run(['cargo', '+stable', 'build', '--offline', '--quiet', '--target-dir', tmp_path / 'target'], cwd=tmp_path, check=True, timeout=60)
     native = subprocess.Popen([tmp_path / 'target/debug/editor_loopback'], stdout=subprocess.PIPE, text=True)
     editor = live_editor.LiveEditor(tmp_path)
     try:

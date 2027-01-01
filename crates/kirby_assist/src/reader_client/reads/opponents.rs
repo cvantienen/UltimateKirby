@@ -59,15 +59,15 @@ pub(in super::super) unsafe fn posture_opponent(
     use kirby_assist_core::shared::observations::trajectory::Motion;
     let movement = |object, position| {
         let moving = frames > 0. && !reads.is_stop(object);
-        Motion {
+        Some(Motion {
             position,
             velocity: if moving { [reads.projected_speed_x(object, frames), reads.speed_y(object)] } else { [0.; 2] },
-            air: (moving && reads.situation_kind(object)
-                == situation::AIR)
-                .then(|| reads.air_physics(object, false)).flatten(),
-        }
+            air: if moving && reads.situation_kind(object) == situation::AIR {
+                Some(reads.air_physics(object, false)?)
+            } else { None },
+        })
     };
-    let player = movement(own, reads.position(own));
+    let Some(player) = movement(own, reads.position(own)) else { return (None, false) };
     let mut nearest: Option<(f32, u32, [f32; 2])> = None;
     for (_, id, enemy) in opponents(reads, roster, own, own_id, None) {
         let status = reads.status_kind(enemy);
@@ -77,12 +77,13 @@ pub(in super::super) unsafe fn posture_opponent(
             continue;
         }
         let Some(position) = reads.target_position(enemy) else { continue; };
-        let Some(offset) = player.offset_to(movement(enemy, position), frames) else { continue; };
+        let Some(target) = movement(enemy, position) else { continue };
+        let Some(offset) = player.offset_to(target, frames) else { continue; };
         // Turning only needs a direction; crouch requires two measured volumes.
         if check_overlap && !overlap {
             if let (Body::Measured(a), Body::Measured(b)) = (reads.body(own, false), reads.body(enemy, false)) {
-                let own_body = movement(own, [a.origin[0], a.origin[1]]);
-                let enemy_body = movement(enemy, [b.origin[0], b.origin[1]]);
+                let own_body = Motion { position: [a.origin[0], a.origin[1]], ..player };
+                let enemy_body = Motion { position: [b.origin[0], b.origin[1]], ..target };
                 overlap = own_body.offset_to(enemy_body, frames).is_some_and(|[dx, dy]| {
                     dx.abs() <= a.dimensions[0] + b.dimensions[0]
                         && (-b.dimensions[1]..=a.dimensions[1]).contains(&dy)
@@ -249,10 +250,13 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
                     let grab = fighter_data::ordinary_grab(kind, status)?;
                     (u16::from(grab.last), None)
                 } else {
-                    let data = fighter_data::fighter(kind)?.move_for_motion(motion.kind)?;
+                    let data = fighter_data::spacing_attack(kind, status, motion.kind)?;
+                    // A jab can chain and an aerial can land before its animation ends.
+                    if !data.whiff_eligible { return None; }
                     (data.last_active()?, data.total)
                 };
-                if motion.frame < f32::from(last) + 1. { return None; }
+                // The inclusive one-based last frame is the exclusive native end.
+                if motion.frame < f32::from(last) { return None; }
                 // The animation can outlast the move. Use the earlier deadline.
                 let deadline = total.map_or(remaining, |end| {
                     remaining.min((f32::from(end) - motion.frame) / motion.rate)
@@ -346,7 +350,7 @@ pub(in super::super) unsafe fn combat_targets(
                         || in_tilt && (status::SLIP..status::SLIP_WAIT).contains(&status)
                             && (0..8).contains(&attacker) && attacker == game_entry_id(id)
                             && game::with_current(|sample, now| {
-                                sample.local == own_id && sample.roster(now).is_some()
+                                sample.identity().local == own_id && sample.roster(now).is_some()
                                     && sample.duel_opponent_id() == Some(id)
                             }) == Some(true)
                 } else {
@@ -423,10 +427,10 @@ pub(in super::super) unsafe fn rule_targets(
             continue;
         }
         let situation = reads.situation_kind(enemy);
-        let from_ledge = (watch_event || grab) && event.is_some()
+        let from_ledge = grab && event.is_some()
             && (status::CLIFF_CATCH_MOVE..=status::CLIFF_JUMP3)
                 .contains(&reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX));
-        let eligible_event = watch_event && !from_ledge && if matches!(status, status::ESCAPE_AIR | status::ESCAPE_AIR_SLIDE) {
+        let eligible_event = watch_event && if matches!(status, status::ESCAPE_AIR | status::ESCAPE_AIR_SLIDE) {
             situation == situation::AIR
         } else {
             situation == situation::GROUND
@@ -436,7 +440,16 @@ pub(in super::super) unsafe fn rule_targets(
         if !eligible_event && !watch_punish && follow != Some(id) {
             continue;
         }
-        let Some(position) = reads.target_position(enemy) else { continue; };
+        // Dodges are identified by native status and fighter-root range.
+        // Their hurtboxes can disappear or shift as invincibility begins.
+        let position = if eligible_event {
+            let root = reads.position(enemy);
+            if !root.into_iter().all(f32::is_finite) { continue; }
+            root
+        } else {
+            let Some(position) = reads.target_position(enemy) else { continue; };
+            position
+        };
         let stopped = reads.is_stop(enemy);
         let tracked = follow == Some(id);
         let information = opponent_information(reads, enemy, status, situation);
@@ -664,9 +677,8 @@ pub(in super::super) unsafe fn nearest_ledge_opponent(
     nearest.map(|(_, _, opponent)| opponent)
 }
 
-/// Bounded ordinary-grab warning pass: existing roster, status filter first.
-/// No hitbox scans, allocated lists or retained game pointers. Command grabs
-/// are excluded until their timing/geometry has a verified model.
+/// Ordinary startup uses a verified inactive slot table. Live catch geometry
+/// takes precedence, including misses. Specials require a current overlap.
 pub(in super::super) unsafe fn grab_targets(
     reads: &FrameReads,
     own: game::Handle,
@@ -695,26 +707,12 @@ pub(in super::super) unsafe fn grab_targets(
         let stopped = reads.is_stop(enemy);
         let frame = reads.motion_frame(enemy);
         let velocity = reads.movement_velocity(enemy, stopped);
-        let forecast = match game::queries::fighter_grabs(enemy) {
-            Ok(snapshot) => snapshot.forecast(velocity, || {
-                use kirby_assist_core::shared::observations::projectile_geometry::Body;
-                let body = match reads.body(own, true) {
-                    Body::Measured(bounds) => bounds,
-                    Body::Unsupported | Body::Inactive | Body::Unknown => return None,
-                };
-                let speed = reads.movement_velocity(own, reads.is_stop(own));
-                Some((body, speed))
-            }),
-            Err(_) => GrabForecast::NoContact,
-        };
-        // Without a catalog window only a currently overlapping native grab is evidence.
-        if grab.is_none() && forecast != GrabForecast::Contact(0.) { continue; }
-        targets[slot] = Some(kirby_assist_core::assistance::spot_dodge::Target {
+        let mut target = kirby_assist_core::assistance::spot_dodge::Target {
             id,
             status,
             motion: reads.motion_kind(enemy),
             frame,
-            forecast,
+            forecast: GrabForecast::NoContact,
             // Retain grab identity during hitstop without forecasting progress.
             rate: if stopped { 0. } else { reads.motion_rate(enemy) },
             position: reads.position(enemy),
@@ -722,8 +720,34 @@ pub(in super::super) unsafe fn grab_targets(
             facing: reads.facing(enemy),
             first: grab.map_or(0, |g| g.first),
             last: grab.map_or(0, |g| g.last),
-            reach: grab.and_then(|g| g.reach).unwrap_or(0.),
-        });
+        };
+        if let Ok(snapshot) = game::queries::fighter_grabs(enemy) {
+            use kirby_assist_core::shared::observations::projectile_geometry::Body;
+            let defender = || {
+                let Body::Measured(bounds) = reads.body(own, true) else { return None };
+                Some((bounds, reads.movement_velocity(own, reads.is_stop(own))))
+            };
+            target.forecast = if snapshot.confirmed_inactive() {
+                let startup = || {
+                    let data = grab?;
+                    let scale = reads.scale(enemy);
+                    if !kirby_assist_core::shared::timing::clock_known(target.motion, frame, target.rate)
+                        || reads.is_stop(own) || !(0.01..=10.).contains(&scale)
+                        || frame >= f32::from(data.first) - 1. { return None; }
+                    let Body::Measured(body) = reads.body(enemy, false) else { return None };
+                    let (own_body, mut speed) = defender()?;
+                    let start = (f32::from(data.first) - 1. - frame) / target.rate;
+                    speed[0] = reads.projected_speed_x(own, start);
+                    target.startup_contact(data.reach.map(|r| r * scale),
+                        (body, game::pos_z(enemy)), (own_body, speed))
+                };
+                startup().map_or(GrabForecast::NoContact, GrabForecast::Contact)
+            } else {
+                snapshot.forecast(velocity, defender)
+            };
+        }
+        if grab.is_none() && target.forecast != GrabForecast::Contact(0.) { continue; }
+        targets[slot] = Some(target);
     }
     targets
 }

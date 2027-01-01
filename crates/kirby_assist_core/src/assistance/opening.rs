@@ -182,10 +182,6 @@ impl Contact {
         else { "Forward Air" }
     }
 
-    pub(crate) fn first_tilt(kind: i32, axis: [f32; 2]) -> &'static str {
-        fighter_data::first_tilt_name(kind, Self::ground_moves(axis).0)
-    }
-
     pub(crate) fn ground_moves(axis: [f32; 2]) -> (&'static str, &'static str) {
         if axis[1] > 0. {
             ("Up Tilt", "Up Smash")
@@ -232,7 +228,11 @@ impl Contact {
                 named(smash)
             } else if axis[0].abs().max(axis[1].abs()) == 0.6 {
                 // Only an unmodified one-frame tilt selects the light/first variant.
-                named(if frames == 1 && buttons == MAPPER_A { Self::first_tilt(kind, axis) } else { tilt })
+                if frames == 1 && buttons == MAPPER_A {
+                    fighter_data::first_tilt(kind, tilt).and_then(first_active)
+                } else {
+                    named(tilt)
+                }
             } else {
                 None
             };
@@ -287,11 +287,16 @@ impl Contact {
         delay: f32,
     ) -> bool {
         use crate::shared::observations::trajectory::Motion;
-        let in_range = |frames| Motion::contact_offset(context, &enemy, frames)
-            .is_some_and(|[x, y]| x.abs() <= range && y.abs() <= height);
+        let in_range = |frames| {
+            ContactEstimate::new(frames, ContactConfidence::Estimated)
+                .is_some_and(|contact| contact.within_vulnerability_window(enemy.vulnerable_in, enemy.actionable_in))
+                && Motion::contact_offset(context, &enemy, frames)
+                    .is_some_and(|[x, y]| x.abs() <= range && y.abs() <= height)
+        };
         range.is_finite() && height.is_finite() && self.at_contacts(delay, 0., false, in_range)
     }
 
+    #[cfg(test)]
     pub(crate) fn within_opening(self, enemy: Opponent, delay: f32, elapsed: f32, emitting: bool) -> bool {
         self.at_contacts(delay, elapsed, emitting, |frames| known_opening(enemy, frames))
     }

@@ -122,6 +122,7 @@ def test_mcp_transfer_reuses_devices_and_publishes_only_changes(tmp_path):
     files = {transfer.ACTIVE + '/' + name: (origin / name).read_bytes()
              for name in ('templates.toml', 'fighters/kirby.toml')}
     source, target = Mock(), Mock()
+    target.names.return_value = []
     source.names.side_effect = lambda path: [key.split('/')[-1] for key in files if key.rsplit('/', 1)[0] == path]
     source.read.side_effect = lambda path, limit: files.get(path)
     config = transfer.ACTIVE + '/templates.toml'
@@ -142,6 +143,7 @@ def test_mcp_pair_preflights_both_devices_before_publishing(tmp_path):
     origin = tmp_path / 'repo'
     catalog(origin, True)
     first, second = Mock(), Mock()
+    first.names.return_value = second.names.return_value = []
     first.read.return_value = second.read.return_value = None
     second.require_closed.side_effect = RuntimeError('Close Smash')
     targets = [transfer.Endpoint('switch-alpha', transfer.ACTIVE, first), transfer.Endpoint('switch-beta', transfer.ACTIVE, second)]
@@ -158,6 +160,7 @@ def test_editor_rechecks_mcp_original_and_reports_device_backup(tmp_path):
     device = Mock()
     original = b'[kirby.neutral.test]\nactions="wait:1"\n'
     updated = original.replace(b'wait:1', b'wait:2')
+    device.names.return_value = []
     device.read.return_value = original
     device.publish.return_value = tmp_path / 'device.zip'
     editor = Session(tmp_path / 'editor')

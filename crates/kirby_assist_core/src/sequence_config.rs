@@ -11,14 +11,9 @@
 //!
 //! Parsing and persistence may allocate at startup or explicit save. Execution
 //! receives a fixed-size recipe rather than parsing text in the frame path.
-//! The private parser and editor helpers remain implementation details. The
-//! separate [`sequence`] samplers are experimental building blocks, not the
-//! live SD-file executor.
 use crate::fighters::fighter_profiles::presets::PresetSlot;
 use crate::fighters::fighter_profiles::FighterProfiles;
 use crate::shared::native_input::BUTTON_TOKENS;
-#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
-pub use parser::legacy::layout;
 mod library {
     //! Compact dormant recipe definitions. Only the selected fighter is expanded
     //! into owned live menus; no per-fighter static timeline allocations are leaked.
@@ -156,7 +151,6 @@ mod library {
     }
 }
 mod parser;
-pub mod persist;
 pub mod toml_format;
 pub use library::SequenceLibrary;
 pub use parser::validate_facing_blocks;

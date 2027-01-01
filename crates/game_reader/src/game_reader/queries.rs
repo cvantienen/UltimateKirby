@@ -10,45 +10,33 @@ use super::recording::Query;
 
 struct Observations {
     queries: Vec<super::recording::QueryObservation>,
-    #[cfg(test)]
-    controllers: [super::recording::ControllerObservation; 8],
-    #[cfg(test)]
-    controller_len: usize,
     coverage: super::recording::Coverage,
     geometry: Vec<super::recording::GeometryObservation>,
+    geometry_seen: std::collections::HashSet<geometry::GeometryKey>,
     geometry_coverage: super::recording::GeometryCoverage,
 }
 thread_local! {
     static OBSERVATIONS: RefCell<Observations> = RefCell::new(Observations {
         queries: Vec::with_capacity(4096),
-        #[cfg(test)]
-        controllers: [super::recording::ControllerObservation { detached: false, mapped_captured: None, index: 0, object: 0, update: 0, captured: Instant::now(), current: false, physical: None, mapped: None }; 8],
-        #[cfg(test)]
-        controller_len: 0,
         coverage: super::recording::Coverage::default(),
         geometry: Vec::with_capacity(4096),
+        geometry_seen: std::collections::HashSet::new(),
         geometry_coverage: super::recording::GeometryCoverage::default(),
     });
 }
 
 #[cfg(test)]
-pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation], &[super::recording::ControllerObservation], super::recording::Coverage)) {
-    if !collecting_recording() { return; }
-    OBSERVATIONS.with(|observations| {
-        let observations = observations.borrow();
-        f(&observations.queries, &observations.controllers[..observations.controller_len], observations.coverage);
-    });
+pub(crate) fn observations(f: impl FnOnce(&[super::recording::QueryObservation], super::recording::Coverage)) {
+    if collecting_recording() {
+        finish(|batch| f(batch.queries, batch.coverage));
+    }
 }
 
 pub(crate) fn finish(f: impl FnOnce(super::recording::Details<'_>)) {
     OBSERVATIONS.with(|o| {
         let o = o.borrow();
-        // Live mapper packets have their own fence and pre/post timestamps.
-        #[cfg(not(test))]
-        let controllers = &[];
-        #[cfg(test)]
-        let controllers = &o.controllers[..o.controller_len];
-        f(super::recording::Details { queries: &o.queries, controllers, coverage: o.coverage,
+        // Controller capture joins detached packets only when the recorder closes the tick.
+        f(super::recording::Details { queries: &o.queries, controllers: &[], coverage: o.coverage,
             geometry: &o.geometry, geometry_coverage: o.geometry_coverage });
     });
 }
@@ -129,7 +117,10 @@ impl DetailCheckpoint {
             OBSERVATIONS.with(|slot| {
                 let mut observations = slot.borrow_mut();
                 observations.queries.truncate(self.queries);
-                observations.geometry.truncate(self.geometry);
+                let Observations { geometry, geometry_seen, .. } = &mut *observations;
+                for discarded in geometry.drain(self.geometry..) {
+                    geometry_seen.remove(&geometry::key(&discarded));
+                }
                 observations.geometry_coverage = self.geometry_coverage;
             });
             unavailable_observation();
@@ -208,45 +199,6 @@ unsafe fn capture_admitted(
     if native::motion_kind(object) != fighter.motion { return false; }
     admitted_object(object) == Some(fighter.id)
         && super::battle_capture::current(sample)
-}
-
-#[cfg(test)]
-pub(crate) fn controller(index: i32, physical: Option<super::recording::ControllerState>, mapped: Option<super::recording::ControllerState>, current: bool) {
-    if !collecting_recording() { return; }
-    if !(0..8).contains(&index) { dropped_controller(); return; }
-    let valid = |state: super::recording::ControllerState| state.sticks.into_iter().chain(state.triggers).all(f32::is_finite);
-    if physical.is_some_and(|state| !valid(state)) || mapped.is_some_and(|state| !valid(state)) {
-        dropped_controller(); return;
-    }
-    // Auxiliary read failures revoke the live lease, not an already-copied controller
-    // packet. current() still requires a fresh local fighter in this lease.
-    let Some(sample) = reader::current() else { dropped_controller(); return; };
-    OBSERVATIONS.with(|observations| {
-        let mut observations = observations.borrow_mut();
-        observations.coverage.scope |= 2;
-        let slot = observations.controllers[..observations.controller_len].iter().position(|c| c.index == index)
-            .or_else(|| (observations.controller_len < 8).then_some(observations.controller_len));
-        if let Some(slot) = slot {
-            let previous = (slot < observations.controller_len).then_some(observations.controllers[slot]);
-            if slot == observations.controller_len { observations.controller_len += 1; }
-            let now = Instant::now();
-            let captured = previous.filter(|c| physical.is_none() && c.physical.is_some())
-                .map_or(now, |c| c.captured);
-            observations.controllers[slot] = super::recording::ControllerObservation {
-                detached: false, mapped_captured: mapped.map(|_| now),
-                index, object: if current { sample.local } else { 0 }, update: sample.update, captured, current,
-                physical: physical.or(previous.and_then(|c| c.physical)), mapped,
-            };
-        } else { observations.coverage.controller_dropped = observations.coverage.controller_dropped.saturating_add(1); }
-    });
-}
-
-#[cfg(test)]
-fn dropped_controller() {
-    OBSERVATIONS.with(|o| {
-        let mut o = o.borrow_mut();
-        o.coverage.controller_dropped = o.coverage.controller_dropped.saturating_add(1);
-    });
 }
 
 fn observe_query(key: Key, value: u64, update: u64) {
@@ -398,9 +350,8 @@ pub(super) fn clear() {
         OBSERVATIONS.with(|o| {
             let mut o = o.borrow_mut();
             o.queries.clear();
-            #[cfg(test)]
-            { o.controller_len = 0; }
             o.geometry.clear();
+            o.geometry_seen.clear();
             o.geometry_coverage = super::recording::GeometryCoverage::default();
             o.coverage = super::recording::Coverage { scope: 1, ..Default::default() };
         });
@@ -821,7 +772,7 @@ mod observation_tests {
         for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             super::observe_query(key, value.to_bits() as u64, 1);
         }
-        super::observations(|queries, _, coverage| {
+        super::observations(|queries, coverage| {
             assert!(queries.is_empty());
             assert_eq!(coverage.unavailable_queries, 3);
         });

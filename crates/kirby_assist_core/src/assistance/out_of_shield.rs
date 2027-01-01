@@ -12,7 +12,9 @@ pub struct Runtime {
     policy: OutOfShield,
     actor: Option<(u32, i32)>,
     hit_pending: bool,
+    admitted_hit: bool,
     in_damage: bool,
+    recovery_wait: u8,
     output: ControllerOutput,
 }
 
@@ -22,7 +24,9 @@ impl Runtime {
             policy: OutOfShield::new(),
             actor: None,
             hit_pending: false,
+            admitted_hit: false,
             in_damage: false,
+            recovery_wait: 0,
             output: ControllerOutput::NONE,
         }
     }
@@ -53,11 +57,11 @@ impl Runtime {
             self.hit_pending = true;
         }
         self.in_damage = damage;
-        let armed = self.hit_pending;
-        if armed && shield.shield_ready && !shield.stopped && !shield.threatened {
+        self.admitted_hit = allowed && self.hit_pending;
+        if self.hit_pending && shield.shield_ready && !shield.stopped && !shield.threatened {
             self.hit_pending = false;
         }
-        allowed && (armed || self.policy.target().is_some() || self.policy.configured_committed())
+        self.admitted_hit || allowed && (self.policy.target().is_some() || self.policy.configured_committed())
     }
 
     /// A shield hit is an event. A live, actionable guard is also an opportunity
@@ -69,8 +73,32 @@ impl Runtime {
         shield: Context,
         gameplay: &mut GameplayContext,
     ) -> bool {
-        let existing = self.admit_hit(allowed, status, shield);
-        gameplay.shield_hit = existing && !self.policy.configured_committed() && self.policy.target().is_none();
+        // Preserve an existing shield even when a target scan is empty or
+        // the first shield hit was already spent. Never initiate guard here.
+        let unsafe_guard = shield.threatened || gameplay.shield_threat
+            || shield.stopped || gameplay.stopped
+            || gameplay.shield_stun_frames.is_some_and(|frames| frames > 0)
+            || shield_action_status(status, gameplay.shield_stun_frames)
+                == crate::fighters::native_states::GUARD_DAMAGE;
+        let existing = self.admit_hit(allowed, status, Context { threatened: unsafe_guard, ..shield });
+        gameplay.shield_hit = self.admitted_hit && !self.policy.configured_committed() && self.policy.target().is_none();
+        // Guard can recover a little before CONT_CATCH or the backup
+        // transition. Bridge at most two new observations, never mapper polls.
+        // An empty scan reports ready and therefore releases immediately.
+        let recovering = gameplay.shield_hit && !shield.shield_ready && !shield.threatened
+            && !shield.stopped && !gameplay.stopped && !gameplay.shield_threat
+            && ground_grab_state(shield_action_status(shield.status, gameplay.shield_stun_frames))
+            && gameplay.shield_stun_frames.is_none_or(|stun| stun == 0);
+        if recovering {
+            self.recovery_wait = self.recovery_wait.saturating_add(1);
+            if self.recovery_wait > 2 {
+                self.hit_pending = false;
+                gameplay.shield_hit = false;
+                return false;
+            }
+        } else {
+            self.recovery_wait = 0;
+        }
         gameplay.shield_proximity = allowed
             && gameplay.gameplay
             && simple::shield_ready(shield, *gameplay)
@@ -79,7 +107,7 @@ impl Runtime {
             && !gameplay.shield_threat
             && gameplay.situation == crate::fighters::native_states::situation::GROUND
             && gameplay.shield_stun_frames.is_none_or(|frames| frames == 0);
-        existing || gameplay.shield_proximity
+        existing || gameplay.shield_proximity || allowed && shield.grounded && shielding(status) && unsafe_guard
     }
 
     /// A release never spends the shield hit or the first frame of a recipe.
@@ -90,7 +118,9 @@ impl Runtime {
         {
             return false;
         }
-        self.hit_pending = true;
+        // Only restore a real block. A proximity grab must qualify again
+        // with standing startup after the release report.
+        self.hit_pending |= self.admitted_hit;
         self.policy.cancel_pending();
         self.output = self.output.release_press();
         true
@@ -228,14 +258,27 @@ pub struct ShieldReadiness {
     pub no_target: bool,
     pub can_grab: bool,
     pub can_jump: bool,
+    pub can_up_smash: bool,
     pub can_up_special: bool,
 }
 
 impl ShieldReadiness {
+    /// A shared native Up-B read may have been requested by a different event.
+    /// Only a usable shield recipe can spend the block on that transition.
+    pub fn for_recipes(mut self, grab_up_special: bool, backup_transition: Option<i32>) -> Self {
+        use crate::fighters::native_states::transition_terms::CONT_SPECIAL_HI;
+        if grab_up_special {
+            self.can_grab &= self.can_up_special;
+        }
+        self.can_up_special &= backup_transition == Some(CONT_SPECIAL_HI)
+            || grab_up_special && self.can_grab;
+        self
+    }
+
     /// Guard can return before any transition opens. Spend the hit once an
     /// action is legal, or discard it if the attacker has already left.
     pub fn ready(&self) -> bool {
-        self.no_target || self.can_grab || self.can_jump || self.can_up_special
+        self.no_target || self.can_grab || self.can_jump || self.can_up_smash || self.can_up_special
     }
 }
 
@@ -249,20 +292,20 @@ fn facing_grab_target(shield: Context, enemy: Opponent, shielded: bool) -> bool 
         && (enemy.position[0] - shield.position[0]) * shield.facing > 0.
 }
 
-/// Held guard permits direct shield grab using native standing-catch readiness.
-pub fn automatic_grab_ready(status: i32, enabled: impl FnMut(i32) -> bool) -> bool {
-    automatic_grab_ready_with_shield(status, true, enabled)
-}
-/// A fresh physical shield press counts before the native status catches up.
-pub fn automatic_grab_ready_with_shield(
-    status: i32,
-    shielded: bool,
-    mut enabled: impl FnMut(i32) -> bool,
+/// CONT_CATCH may be enabled while the native grab cooldown is still active.
+/// Read the cooldown only for a legal standing catch. Unknown values fail closed.
+pub fn standing_catch_ready(
+    stopped: bool,
+    capture_link: bool,
+    enabled: impl FnOnce(i32) -> bool,
+    work_int: impl FnOnce(i32) -> i32,
 ) -> bool {
-    shielded
-        && ground_grab_state(status)
-        && enabled(crate::fighters::native_states::transition_terms::CONT_CATCH)
+    use crate::fighters::native_states::{transition_terms, work_ids};
+    !stopped && !capture_link
+        && enabled(transition_terms::CONT_CATCH)
+        && work_int(work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME) == 0
 }
+
 /// Shield grabs may punish ordinary hittable opponents without enemy shield.
 /// Downed/tripped bodies cannot be ordinary-grab targets; shield Up-B may hit
 /// them instead. Current vulnerability/capture links and reach are checked too.
@@ -303,19 +346,6 @@ pub(crate) fn is_direct_shield_cancel(buttons: u32, stick: [f32; 2], right: [f32
         || right[1] > 0.5
 }
 
-#[derive(Clone, Copy)]
-pub struct Target {
-    /// battle-object ID.
-    pub id: u32,
-    /// world-space position.
-    pub position: [f32; 2],
-    /// world-space velocity.
-    pub velocity: [f32; 2],
-    /// grounded-state observation.
-    pub grounded: bool,
-    pub dangerous: bool,
-    pub recovery: Option<f32>,
-}
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub object: u32,
@@ -339,6 +369,8 @@ pub struct Context {
     pub shield_ready: bool,
     pub can_grab: bool,
     pub can_jump: bool,
+    #[serde(default)]
+    pub can_up_smash: bool,
     pub can_up_special: bool,
     pub threatened: bool,
 }
@@ -413,9 +445,6 @@ impl OutOfShield {
     }
     pub fn needs_ground(&self) -> bool {
         self.configured_response && self.response.needs_ground()
-    }
-    pub fn attack_hold(&self) -> bool {
-        self.response.attack_hold()
     }
     pub fn right_stick(&self) -> Option<[f32; 2]> {
         if !self.configured_response && (self.simple.target.is_some() || self.shield_up_b.target.is_some()) {

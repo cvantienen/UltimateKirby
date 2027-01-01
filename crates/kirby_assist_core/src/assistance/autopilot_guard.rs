@@ -6,22 +6,12 @@ use crate::shared::observations::gameplay;
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum IncomingAssessment {
     Clear,
+    /// At least one relevant source or target could not be measured.
+    Unavailable,
     ObservedGeometry {
         source: Option<u32>,
         time: Option<f32>,
         hit: bool,
-    },
-    PredictedStrike {
-        source: u32,
-        time: f32,
-    },
-    CatalogEstimate {
-        source: Option<u32>,
-        time: Option<f32>,
-    },
-    WarningOnly {
-        source: Option<u32>,
-        requires_guard: bool,
     },
 }
 
@@ -31,20 +21,15 @@ impl IncomingAssessment {
         let rank = |value: Self| match value {
             Self::ObservedGeometry { source, time: Some(time), hit: true }
                 if time.is_finite() && time >= 0. => (4, -time, source.map(std::cmp::Reverse)),
-            value if value.requires_guard() => (2, 0., None),
+            Self::Unavailable => (3, 0., None),
             Self::ObservedGeometry { .. } => (1, 0., None),
-            _ => (0, 0., None),
+            Self::Clear => (0, 0., None),
         };
         if rank(candidate) > rank(self) {
             candidate
         } else {
             self
         }
-    }
-
-    /// Allow four frames plus delivery delay. Root proximity alone never starts guard.
-    pub fn imminent(self, delay: f32) -> bool {
-        self.contact_within(delay, 4.)
     }
 
     /// Only measured contacts can trigger a timed response.
@@ -55,22 +40,14 @@ impl IncomingAssessment {
                 if (0.0..=delay + lead).contains(&t))
     }
 
-    pub const fn requires_guard(self) -> bool {
-        match self {
-            Self::Clear => false,
-            Self::ObservedGeometry { hit, .. } => hit,
-            Self::PredictedStrike { .. } | Self::CatalogEstimate { .. } => false,
-            Self::WarningOnly { requires_guard, .. } => requires_guard,
-        }
+    pub fn requires_guard(self) -> bool {
+        self.contact().is_some()
     }
 
     pub const fn source(self) -> Option<u32> {
         match self {
-            Self::Clear => None,
-            Self::PredictedStrike { source, .. } => Some(source),
-            Self::ObservedGeometry { source, .. }
-            | Self::CatalogEstimate { source, .. }
-            | Self::WarningOnly { source, .. } => source,
+            Self::ObservedGeometry { source, .. } => source,
+            Self::Clear | Self::Unavailable => None,
         }
     }
 
@@ -89,7 +66,7 @@ impl IncomingAssessment {
 
 pub use crate::shared::observations::projectile_geometry::Hitbox;
 use crate::shared::observations::{
-    projectile_geometry::{body_contact, BodyBounds},
+    projectile_geometry::BodyBounds,
     trajectory::Motion,
 };
 
@@ -105,13 +82,78 @@ pub struct CounterMove {
     pub defender_situation: i32,
 }
 
+impl CounterMove {
+    fn move_data(self) -> Option<&'static crate::fighters::fighter_data::MoveData> {
+        crate::fighters::fighter_data::observed_attack(self.kind, self.status, self.motion)
+    }
+
+    /// Avoid expensive body reads for recovery, unrelated motions and starts
+    /// beyond every enabled defensive window.
+    pub fn startup(self, frame: f32, rate: f32, counter: bool) -> Option<([f32; 2], &'static str)> {
+        if !crate::shared::timing::clock_known(self.motion, frame, rate)
+            || self.facing.abs() != 1. || !(0.01..=10.).contains(&self.scale)
+        { return None; }
+        use crate::fighters::{fighter_data, native_states::status};
+        if matches!(self.status, status::ATTACK_S4_HOLD | status::ATTACK_LW4_HOLD | status::ATTACK_HI4_HOLD) {
+            return None;
+        }
+        let data = match self.move_data() {
+            Some(data) => data,
+            None if counter => fighter_data::counter_special(self.kind, self.status, self.motion)?,
+            None => return None,
+        };
+        if !data.has_damage_data() { return None; }
+        // During a multi-hit gap only the next future swing can threaten us.
+        let span = data.active.iter().map(|s| s.native_frames())
+            .filter(|span| span.start > frame)
+            .min_by(|a, b| a.start.total_cmp(&b.start))?;
+        let start = (span.start - frame) / rate;
+        let stop = ((span.end - frame) / rate).next_down().min(120.);
+        (start > 0. && start <= stop).then_some(([start, stop], &data.name))
+    }
+}
+
 pub struct CounterSample {
     pub key: CounterMove,
-    pub first: f32,
+    pub rate: f32,
     pub frame: f32,
     pub root: Motion,
     pub depth: f32,
-    pub hits: Vec<Hitbox>,
+    /// Attacker bounds for a known but not yet active strike.
+    pub body: Option<BodyBounds>,
+    /// Each capsule retains its native shieldability, including mixed attacks.
+    pub hits: Vec<(Hitbox, bool)>,
+}
+
+impl CounterSample {
+    fn close_startup(&self, defender: Motion, body: BodyBounds, counter: bool, learned: &[LearnedStart]) -> Option<f32> {
+        let (window, name) = self.key.startup(self.frame, self.rate, counter)?;
+        // The first observed hitbox can fall between chart frames. Prefer its
+        // measured geometry only for the swing that contains that sample.
+        if learned.iter().any(|s| {
+            s.key == self.key && (window[0]..=window[1]).contains(&((s.frame - self.frame) / self.rate))
+        }) {
+            return None;
+        }
+        if self.key.scale == 1. && self.key.situation == crate::fighters::native_states::situation::GROUND {
+            let mut spheres = crate::fighters::fighter_data::ground_spheres(self.key.kind, name, self.key.facing).peekable();
+            if spheres.peek().is_some() {
+                return spheres.filter_map(|(frame, center, radius)| {
+                    let time = (f32::from(frame) - 1. - self.frame) / self.rate;
+                    let hit = Hitbox { start: center, end: center, radius, velocity: [0.; 2] };
+                    self.root.strike_contact(self.depth, defender, body, hit, time, 1. / self.rate)
+                }).min_by(f32::total_cmp);
+            }
+        }
+        let own = self.body?;
+        let direction = match name {
+            "Back Air" => -self.key.facing,
+            "Neutral Air" | "Down Smash" | "Up Air" | "Down Air" => 0.,
+            "Up Smash" | "Up Tilt" if counter => 0.,
+            _ => self.key.facing,
+        };
+        self.root.startup_contact((own, self.depth), (defender, body), direction, None, window)
+    }
 }
 
 #[derive(Default)]
@@ -120,25 +162,72 @@ pub struct CounterFrame {
     pub attacks: Vec<CounterSample>,
 }
 
-// Lucina's defensive startup is frame six, not the retaliatory hit's frame four.
-const COUNTER_STARTUP: f32 = 6.;
-const COUNTER_LAST: f32 = COUNTER_STARTUP + 1.;
 const MAX_DEFENSE_DELAY: f32 = 12.;
-pub const COUNTER_LOOKAHEAD_FRAMES: f32 = COUNTER_LAST + MAX_DEFENSE_DELAY;
 
-pub fn counter_window(delay: f32) -> Option<std::ops::RangeInclusive<f32>> {
-    (0.0..=MAX_DEFENSE_DELAY).contains(&delay)
-        .then_some(delay + COUNTER_STARTUP..=delay + COUNTER_LAST)
+/// React immediately to projected contacts within the short defense forecast
+/// after activation. A late first sighting still warrants an attempt. This is
+/// a prediction horizon, not a claim about the duration of a native counter.
+pub fn counter_window(kind: i32, delay: f32) -> Option<std::ops::RangeInclusive<f32>> {
+    if !(0.0..=MAX_DEFENSE_DELAY).contains(&delay) { return None; }
+    let start = f32::from(crate::fighters::fighter_data::fighter(kind)?.counter_startup?) + delay;
+    Some(0.0..=start + LOOKAHEAD_FRAMES)
+}
+
+struct LearnedStart {
+    key: CounterMove,
+    frame: f32,
+    rate: f32,
+    hits: Vec<(Hitbox, bool)>,
+}
+
+impl LearnedStart {
+    fn matches_start(&self, attack: &CounterSample) -> bool {
+        self.key == attack.key && self.rate == attack.rate && (self.frame - attack.frame).abs() < 0.001
+    }
 }
 
 #[derive(Default)]
-pub struct CounterHistory(Vec<(CounterMove, Vec<Hitbox>)>);
+pub struct CounterHistory {
+    starts: Vec<LearnedStart>,
+    inactive: Vec<(CounterMove, f32, f32)>,
+    guarded: Option<(CounterMove, f32)>,
+}
 
 impl CounterHistory {
     const CAPACITY: usize = 64;
 
     pub const fn new() -> Self {
-        Self(Vec::new())
+        Self { starts: Vec::new(), inactive: Vec::new(), guarded: None }
+    }
+
+    /// Only extend an existing block through a gap in that same attack.
+    /// A rewind, changed move, or final active frame ends the reservation.
+    pub fn guard_followup(
+        &mut self, frame: Option<&CounterFrame>, incoming: IncomingAssessment,
+        shielding: bool, stopped: bool, horizon: f32,
+    ) -> Option<u32> {
+        let previous = self.guarded.take();
+        if !shielding && !incoming.contact_within(0., horizon) { return None; }
+        if stopped {
+            self.guarded = previous;
+            return None;
+        }
+        let source = if incoming.contact_within(0., horizon) {
+            incoming.source()?
+        } else {
+            previous?.0.source
+        };
+        let attack = frame?.attacks.iter().find(|a| a.key.source == source)?;
+        let key = attack.key;
+        if !crate::shared::timing::clock_known(key.motion, attack.frame, attack.rate) { return None; }
+        let data = key.move_data()?;
+        if data.active.len() < 2 || !data.has_damage_data() { return None; }
+        let continuing = previous.is_some_and(|(old, last)| old == key && attack.frame >= last);
+        if !continuing && !incoming.contact_within(0., horizon) { return None; }
+        let next = data.active.iter().map(|span| span.native_frames().start)
+            .filter(|start| *start > attack.frame).min_by(f32::total_cmp)?;
+        self.guarded = Some((key, attack.frame));
+        (shielding && continuing && next - attack.frame <= horizon * attack.rate).then_some(source)
     }
 
     // Store first-active-frame capsules relative to the attacker, not the stage.
@@ -148,55 +237,71 @@ impl CounterHistory {
         let hits = attack
             .hits
             .iter()
-            .map(|hit| Hitbox {
+            .map(|(hit, shieldable)| (Hitbox {
                 start: relative(hit.start),
                 end: relative(hit.end),
                 radius: hit.radius,
                 velocity: [0.; 2],
-            })
+            }, *shieldable))
             .collect();
-        self.0.retain(|(key, _)| *key != attack.key);
-        if self.0.len() == Self::CAPACITY {
-            self.0.remove(0);
+        self.starts.retain(|start| !start.matches_start(attack));
+        if self.starts.len() == Self::CAPACITY {
+            self.starts.remove(0);
         }
-        self.0.push((attack.key, hits));
+        self.starts.push(LearnedStart { key: attack.key, frame: attack.frame, rate: attack.rate, hits });
     }
 
-    pub fn observe(&mut self, frame: &CounterFrame) -> Option<(u32, f32)> {
+    pub fn observe(&mut self, frame: &CounterFrame, counter: bool) -> Option<(u32, f32)> {
         let mut earliest = None;
         for attack in &frame.attacks {
-            let time = attack.first - attack.frame;
-            if !attack.hits.is_empty() {
-                if time == 0. {
+            let key = attack.key;
+            if !crate::shared::timing::clock_known(key.motion, attack.frame, attack.rate) { continue; }
+            if attack.hits.is_empty() {
+                // Acquisition omits unreadable slots and stopped fighters. An observed
+                // inactive pose at the learned start disproves just that swing.
+                self.starts.retain(|start| !start.matches_start(attack));
+            } else {
+                // Specials and later swings often have no catalog motion. Require
+                // an observed inactive-to-active transition on consecutive frames.
+                let onset = self.inactive.iter().any(|&(previous, last, rate)| {
+                    previous == key && rate == attack.rate && (attack.frame - last - rate).abs() < 0.001
+                });
+                let catalog = || key.move_data()
+                    .is_some_and(|m| m.has_damage_data() && m.active.iter()
+                        .any(|span| span.native_frames().start == attack.frame));
+                if onset || catalog() || self.starts.iter().any(|start| start.matches_start(attack)) {
                     self.remember(attack);
                 }
-                continue;
             }
-            if time == 0. || !(0.0..=COUNTER_LOOKAHEAD_FRAMES).contains(&time) {
-                continue;
+            // Project only strictly later starts, even during another active swing.
+            let Some((defender, body)) = frame.defender else { continue };
+            // First use is shared by guard, spacing, shield punishes and counter.
+            // Once learned, an actual miss or unblockable shape wins over proximity.
+            if attack.hits.is_empty() && attack.body.is_some() {
+                if let Some(time) = attack.close_startup(defender, body, counter, &self.starts) {
+                    earliest = crate::shared::timing::earlier_contact(earliest, key.source, time);
+                }
             }
-            let Some((defender, body)) = frame.defender else {
-                continue;
-            };
-            let Some((_, hits)) = self.0.iter().find(|(key, _)| *key == attack.key) else {
-                continue;
-            };
-            let Some([x, y]) = attack.root.offset_to(defender, time) else {
-                continue;
-            };
-            let origin = [
-                x + body.origin[0] - defender.position[0],
-                y + body.origin[1] - defender.position[1],
-                body.origin[2] - attack.depth,
-            ];
-            // Test contact at activation, never sweep a future hit through startup.
-            let contacts = hits.iter().any(|hit| {
-                body_contact(*hit, origin, [0.; 2], body.dimensions, 0., [None; 2]).is_some()
-            });
-            if contacts {
-                earliest = crate::shared::timing::earlier_contact(earliest, attack.key.source, time);
+            for start in &self.starts {
+                if start.key != key || start.rate != attack.rate { continue; }
+                let time = (start.frame - attack.frame) / start.rate;
+                if !(time > 0. && time <= 120.) { continue; }
+                // A fast approach may enter the copied volume between two polls.
+                // Never carry the first shape into a different animation frame.
+                let duration = (1. / start.rate).min(1.).min(120. - time);
+                for &(hit, shieldable) in &start.hits {
+                    if !counter && !shieldable { continue; }
+                    if let Some(eta) = attack.root.strike_contact(
+                        attack.depth, defender, body, hit, time, duration,
+                    ) {
+                        earliest = crate::shared::timing::earlier_contact(earliest, key.source, eta);
+                    }
+                }
             }
         }
+        self.inactive.clear();
+        self.inactive.extend(frame.attacks.iter().filter(|a| a.hits.is_empty())
+            .map(|a| (a.key, a.frame, a.rate)));
         earliest
     }
 }
@@ -220,8 +325,26 @@ impl Envelope {
         forecast: LOOKAHEAD_FRAMES,
     };
 
+    /// Acquisition already includes delivery in the scan horizon. Use that
+    /// same deadline for admission, including overlap-only mode at zero.
+    pub fn includes(self, incoming: IncomingAssessment) -> bool {
+        incoming.contact_within(0., self.forecast)
+    }
+
+    /// Live sweeps and learned startup predictions share one delivery window.
+    pub fn contact_window(self, situation: i32, delay: f32) -> Self {
+        let mut window = self.with_delivery_delay(delay);
+        if situation == crate::fighters::native_states::situation::AIR {
+            window.forecast = window.forecast.min(delay + 1.);
+        }
+        window
+    }
+
     pub fn with_delivery_delay(self, delay: f32) -> Self {
-        if self.forecast > 0. && (0.0..=MAX_DEFENSE_DELAY).contains(&delay) {
+        if !(0.0..=MAX_DEFENSE_DELAY).contains(&delay) {
+            return Self { forecast: -1. };
+        }
+        if self.forecast > 0. {
             Self {
                 forecast: self.forecast + delay,
             }
@@ -229,35 +352,6 @@ impl Envelope {
             self
         }
     }
-}
-
-/// Predict whether an opponent's attack will become active within the forecast window.
-pub fn referenced_imminent_attack_with(
-    kind: i32,
-    motion: u64,
-    frame: f32,
-    rate: f32,
-    forecast: f32,
-) -> bool {
-    if !frame.is_finite()
-        || frame < 0.0
-        || !rate.is_finite()
-        || rate <= 0.0
-        || !forecast.is_finite()
-        || forecast < 0.0
-    {
-        return false;
-    }
-    crate::fighters::fighter_data::fighter(kind)
-        .and_then(|p| p.move_for_motion(motion))
-        .is_some_and(|m| {
-            m.has_damage_data() && {
-                m.active.iter().any(|w| {
-                    frame < f32::from(w.last) + 1.
-                        && ((f32::from(w.first) - frame) / rate).max(0.) <= forecast
-                })
-            }
-        })
 }
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -281,6 +375,7 @@ pub struct GuardHold {
     previous_enemy: Option<(u32, GuardClock)>,
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
+    last_tick: Option<u32>,
     stalled_updates: u8,
     ready: bool,
 }
@@ -362,13 +457,22 @@ impl GuardHold {
             previous: None,
             previous_enemy: None,
             remaining: 0.,
+            last_tick: None,
             stalled_updates: 0,
             ready: false,
         }
     }
 
-    /// Called once per accepted fighter snapshot, never per controller poll.
-    /// A frozen pair of poses cannot be used as an indefinite shield timer.
+    /// Only the stalled-pose deadline uses the global counter. Keep evaluating
+    /// readiness, manual handback, hitstop and real motion on every report.
+    pub fn begin_tick(&mut self, tick: Option<u32>) {
+        if tick.is_none() || tick != self.last_tick {
+            self.begin_update();
+        }
+        self.last_tick = tick;
+    }
+
+    /// Without a verified counter retain the bounded observation fallback.
     pub fn begin_update(&mut self) {
         if self.remaining > 0. {
             self.stalled_updates = self.stalled_updates.saturating_add(1);
@@ -529,7 +633,7 @@ impl GuardHold {
         {
             if let Some(delta) = enemy_elapsed {
                 elapsed = delta;
-            } else if !threat && self.stalled_updates == 0 {
+            } else if !threat && self.stalled_updates == 0 && self.last_tick.is_none() {
                 // A caller without an update clock cannot bound a frozen hold.
                 // Live snapshots use the stalled-update deadline below when
                 // the last projectile disappears or its fighter clock is lost.

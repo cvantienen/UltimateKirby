@@ -5,9 +5,8 @@ use kirby_assist_core::shared::observations::gameplay::{
     GameplayContext, MotionTiming, ObservedOpponent as Target, Opponent,
 };
 use kirby_assist_core::assistance::spot_dodge::{Context as DodgeContext, SpotDodge, Target as GrabTarget};
-use kirby_assist_core::sequence_config::{Catalog, Sequence};
-use kirby_assist_core::assistance::controller::action_owner::{Owner, automatic_escape_request};
-use kirby_assist_core::shared::native_input::{ControlLayout, MAPPER_B, MAPPER_ZL, MAPPER_ZR, automatic_escape};
+use kirby_assist_core::sequence_config::Sequence;
+use kirby_assist_core::shared::native_input::{MAPPER_B, MAPPER_ZR};
 use kirby_assist_core::shared::observations::observation::{Fact, Field, ObservationSnapshot};
 #[test]
 fn native_survival_production_paths_remain_available_during_automatic_reactions() {
@@ -44,7 +43,7 @@ fn native_survival_production_paths_remain_available_during_automatic_reactions(
         .split_once("Owner::Safety,")
         .expect("mapper must propose safety input")
         .1
-        .split_once("committed_intent(")
+        .split_once("Intent::input_sequence(")
         .expect("end of the safety proposal")
         .0;
     for condition in [
@@ -56,36 +55,6 @@ fn native_survival_production_paths_remain_available_during_automatic_reactions(
         assert!(safety.contains(condition), "missing safety input {condition}");
     }
     assert!(!safety.contains("counter_held"));
-
-    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent};
-    let mut ownership = ActionOwnership::new();
-    let reaction = Intent {
-        owner: Owner::AutoReact,
-        present: true,
-        committed: true,
-    };
-    assert_eq!(ownership.select(true, &[reaction]), Some(Owner::AutoReact));
-    let absent_safety = Intent {
-        owner: Owner::Safety,
-        present: false,
-        committed: false,
-    };
-    assert_eq!(
-        ownership.select(true, &[reaction, absent_safety]),
-        Some(Owner::AutoReact)
-    );
-    let native_safety = Intent {
-        present: true,
-        ..absent_safety
-    };
-    assert_eq!(
-        ownership.select(true, &[reaction, native_safety]),
-        Some(Owner::Safety)
-    );
-    assert_eq!(
-        ownership.select(true, &[reaction, absent_safety]),
-        Some(Owner::AutoReact)
-    );
 }
 
 fn own(frame: f32, status: i32) -> GameplayContext {
@@ -95,8 +64,7 @@ fn own(frame: f32, status: i32) -> GameplayContext {
     }
 }
 fn recipe(frames: u8) -> Sequence {
-    let fighter = support::FIXTURE_NAME;
-    Catalog::parse(&format!("[{fighter}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:{frames},drift:opponent:1:69\n")).unwrap().entries()[0].sequence
+    support::reaction_sequence("auto_roll:40:12", &format!("up_special:{frames},drift:opponent:1:69"))
 }
 fn rules(frames: u8) -> Resolved {
     support::auto_react_rules(recipe(frames))
@@ -138,7 +106,7 @@ fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
     let mut engine = Engine::default();
     let rules = rules(4);
     let mut response = Response::default();
-    assert!(response.start_up_b(recipe(4), c, enemy(0.)));
+    assert!(response.start_sequence(recipe(4), c, enemy(0.)));
     for tick in 0..24 {
         for _ in 0..8 {
             assert_ne!(
@@ -195,125 +163,49 @@ fn frozen_native_clocks_cannot_hold_unconfirmed_automatic_up_b_forever() {
 }
 
 #[test]
-fn native_confirmation_wins_at_delivery_limit_and_preserves_all_69_drift_frames() {
-    let settings = || support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER);
-    let mut engine = Engine::default();
-    let rules = rules(4);
-    let mut response = Response::default();
-    assert!(response.start_up_b(recipe(4), own(0., 0), enemy(0.)));
-    engine.sample_simple(
-        true,
-        &rules,
-        settings(),
-        own(0., 0),
-        targets(0.),
-        Some(enemy(0.)),
-    );
-    assert_eq!(
-        response
-            .sample(true, settings(), own(0., 0), Some(enemy(0.)))
-            .requested,
-        MAPPER_B
-    );
-    for tick in 0..24 {
-        engine.mapped_up_special(tick, 2);
-        response.mapped_up_special(tick, 2);
+fn confirmation_at_delivery_limit_preserves_the_authored_drift_budget() {
+    use kirby_assist_core::fighters::native_states::{situation, status};
+    for duration in [4, 16, 69] {
+        let sequence = support::auto_recipe("auto_roll", 40., 12.,
+            &format!("up_special:4,drift:opponent:1:{duration}"));
+        let rules = support::auto_react_rules(sequence);
+        let mut engine = Engine::default();
+        let mut response = Response::default();
+        let start = own(0., status::WAIT);
+        assert!(response.start_sequence(sequence, start, enemy(0.)));
+        let first = engine.sample_simple(true, &rules, settings(), start, targets(0.), Some(enemy(0.)));
+        assert_eq!(first.requested, MAPPER_B);
+        assert_eq!(response.sample(true, settings(), start, Some(enemy(0.))).requested, MAPPER_B);
+        for tick in 0..24 {
+            engine.mapped_up_special(tick, 2);
+            response.mapped_up_special(tick, 2);
+        }
+        for frame in 1..=duration + 2 {
+            let c = GameplayContext {
+                situation: if frame < 4 { situation::GROUND } else { situation::AIR },
+                ..own(frame as f32, status::SPECIAL_HI)
+            };
+            let target = Some(enemy(frame as f32));
+            let reaction = engine.sample_simple(true, &rules, settings(), c, [None; 8], target);
+            let defense = response.sample(true, settings(), c, target);
+            for output in [reaction, defense] {
+                assert_eq!(output.requested, 0, "unexpected special on frame {frame}");
+                if frame <= duration {
+                    assert_eq!(output.stick, Some([1., 0.]), "frame {frame}/{duration}");
+                } else if frame == duration + 1 {
+                    assert_eq!(output.stick, Some([0.; 2]));
+                } else {
+                    assert_eq!(output.owned, 0);
+                }
+            }
+            if frame < 4 {
+                engine.mapped_up_special(frame, 2);
+                response.mapped_up_special(frame, 2);
+            }
+        }
+        assert!(!engine.committed());
+        assert!(!response.automatic_up_b());
     }
-    for frame in 1..4 {
-        let c = own(
-            frame as f32,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-        );
-        let started = engine.sample_simple(
-            true,
-            &rules,
-            settings(),
-            c,
-            [None; 8],
-            Some(enemy(frame as f32)),
-        );
-        assert_eq!(started.requested, 0);
-        assert_eq!(started.stick, Some([1., 0.]));
-        let confirmed = response.sample(true, settings(), c, Some(enemy(frame as f32)));
-        assert_eq!(confirmed.requested, 0);
-        assert_eq!(confirmed.stick, Some([1., 0.]));
-        engine.mapped_up_special(frame, 2);
-        response.mapped_up_special(frame, 2);
-    }
-    for frame in 4..70 {
-        let c = GameplayContext {
-            situation: kirby_assist_core::fighters::native_states::situation::AIR,
-            ..own(
-                frame as f32,
-                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-            )
-        };
-        let a = engine.sample_simple(
-            true,
-            &rules,
-            settings(),
-            c,
-            [None; 8],
-            Some(enemy(frame as f32)),
-        );
-        let b = response.sample(true, settings(), c, Some(enemy(frame as f32)));
-        assert_eq!(a.stick, Some([1., 0.]), "frame {frame}");
-        assert_eq!(b.stick, a.stick);
-        assert_eq!(a.requested, 0);
-        assert_eq!(b.requested, 0);
-    }
-    let tail = response.sample(
-        true,
-        settings(),
-        GameplayContext {
-            situation: kirby_assist_core::fighters::native_states::situation::AIR,
-            ..own(
-                70.,
-                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-            )
-        },
-        Some(enemy(70.)),
-    );
-    assert_eq!(tail.stick, Some([0., 0.]));
-    assert_eq!(
-        response
-            .sample(
-                true,
-                settings(),
-                GameplayContext {
-                    situation: kirby_assist_core::fighters::native_states::situation::AIR,
-                    ..own(
-                        71.,
-                        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-                    )
-                },
-                Some(enemy(71.)),
-            )
-            .owned,
-        0
-    );
-    engine.sample_simple(
-        true,
-        &rules,
-        settings(),
-        own(
-            73.,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-        ),
-        [None; 8],
-        Some(enemy(73.)),
-    );
-    response.sample(
-        true,
-        settings(),
-        own(
-            73.,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-        ),
-        Some(enemy(73.)),
-    );
-    assert!(!engine.committed());
-    assert!(!response.automatic_up_b());
 }
 
 #[test]
@@ -394,7 +286,6 @@ fn grab(frame: f32) -> [Option<GrabTarget>; 8] {
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact((6. - frame).max(0.)),
         first: 6,
         last: 7,
-        reach: 12.,
     });
     out
 }
@@ -448,53 +339,6 @@ fn known_grab_end_rearms_defense_without_rearming_for_unknown_or_stopped_targets
 }
 
 #[test]
-fn all_automatic_up_b_owners_use_the_same_manual_shield_and_jump_escape() {
-    let layout = ControlLayout::Default;
-    let shield = MAPPER_ZR;
-    for owner in [Owner::AutoReact, Owner::OptionRead, Owner::OutOfShield] {
-        let pulse =
-            automatic_escape_request(Some(owner), MAPPER_B, MAPPER_B, Some(MAPPER_B)).unwrap();
-        assert!(
-            !automatic_escape(layout, shield, shield, true, true, pulse),
-            "grounded startup remains protected: {owner:?}"
-        );
-        assert!(
-            automatic_escape(layout, shield, shield, true, false, pulse),
-            "airborne shield is a manual escape: {owner:?}"
-        );
-        let drift = automatic_escape_request(Some(owner), 0, 0, Some(0)).unwrap();
-        assert!(automatic_escape(layout, shield, shield, true, true, drift));
-        assert!(
-            !automatic_escape(layout, shield, 0, true, true, drift),
-            "an old shield hold cannot cancel drift"
-        );
-        let jump = MAPPER_ZL;
-        assert!(
-            automatic_escape(layout, jump, jump, true, true, pulse),
-            "a physical jump escapes every automatic owner"
-        );
-    }
-    for owner in [
-        Owner::Ledge,
-        Owner::Safety,
-        Owner::GrabDodge,
-        Owner::Trip,
-        Owner::Defense,
-        Owner::Posture,
-    ] {
-        assert_eq!(
-            automatic_escape_request(Some(owner), MAPPER_B, MAPPER_B, Some(MAPPER_B)),
-            None
-        );
-    }
-    assert_eq!(
-        automatic_escape_request(Some(Owner::OutOfShield), 0, 0, None),
-        None,
-        "shield grabs retain their own manual gates"
-    );
-}
-
-#[test]
 fn known_status_export_only_uses_existing_facts_and_does_not_claim_unknown_fields() {
     let facts = ObservationSnapshot::default();
     assert_eq!(facts.known_statuses(), [None; 8]);
@@ -527,7 +371,7 @@ fn leaving_ground_before_native_confirmation_cannot_turn_the_request_into_an_air
         let mut engine = Engine::default();
         let rules = rules(4);
         let mut response = Response::default();
-        assert!(response.start_up_b(recipe(4), own(0., 0), enemy(0.)));
+        assert!(response.start_sequence(recipe(4), own(0., 0), enemy(0.)));
         assert_eq!(
             engine
                 .sample_simple(

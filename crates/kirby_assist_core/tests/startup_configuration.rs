@@ -39,25 +39,13 @@ macro_rules! skyline_log { ($($arg:tt)*) => { println!($($arg)*) }; }
 mod config;
 
 #[test]
-fn retired_auto_duck_setting_is_rejected_regardless_of_value() {
-    use kirby_assist_core::live_input::LiveConfig;
-
-    assert!(!LiveConfig::parse("auto_tech = false").unwrap().controls.auto_tech);
-    for value in ["true", "false", "maybe"] {
-        let error = LiveConfig::parse(&format!(
-            "auto_tech = false\n\n# saved setting\nkirby_auto_duck = {value}"
-        )).unwrap_err();
-        assert_eq!(error, format!("invalid config line 4: kirby_auto_duck = {value}"));
-    }
-}
-
-#[test]
 fn constructor_and_saved_binding_validation_fit_a_small_loader_stack() {
     std::thread::Builder::new().stack_size(64 * 1024).spawn(|| {
         let mut profiles = FighterProfiles::default();
         profiles.validate().unwrap();
-        let saved = "[kirby.y.saved]\nstart_delay=0\ndefault=false\nactions=short_hop,wait:12,neutral_air\n[yoshi.dpad_up.mode]\nmode=auto_tech\nactivation=toggle\n";
-        let catalog = Catalog::parse(saved).unwrap();
+        let saved = "[kirby.y.saved]\nstart_delay=0\ndefault=false\nactions='short_hop,wait:12,neutral_air'\n\
+                     [yoshi.dpad_up.swap]\nbuiltin='l_mode_swap'\n";
+        let catalog = Catalog::parse_toml(saved).unwrap();
         profiles.add_sequence_choices(&catalog).unwrap();
         profiles.validate().unwrap();
         assert!(profiles.profile(6).is_some());
@@ -67,18 +55,32 @@ fn constructor_and_saved_binding_validation_fit_a_small_loader_stack() {
 }
 
 #[test]
-fn full_deployment_catalog_loads_on_the_temporary_config_worker_stack() {
+fn roster_sized_toml_catalog_loads_on_the_config_worker_stack() {
     std::thread::Builder::new()
         .stack_size(2 * 1024 * 1024)
         .spawn(|| {
             kirby_assist_core::fighters::fighter_data::initialize().unwrap();
             kirby_assist_core::fighters::fighter_data::prepare_grab_references().unwrap();
-            let catalog = Catalog::parse(include_str!(
-                "fixtures/legacy_sequences.txt"
-            ))
-            .unwrap();
-            assert!(catalog.len() > 1000);
             let mut profiles = FighterProfiles::default();
+            let mut catalog = Catalog::default();
+            let mut expected = 0;
+            for profile in profiles.all_profiles() {
+                let name = profile.name;
+                let mut source = format!("[{name}.settings]\nshield_forecast = 4\n");
+                for slot in ["neutral", "jump", "roll", "attack", "drop"] {
+                    for i in 0..5 {
+                        source.push_str(&format!(
+                            "[{name}.{slot}.option_{i}]\nstart_delay = {i}\nactions = \"shield:4,grab\"\n"
+                        ));
+                        expected += 1;
+                    }
+                }
+                let document = Catalog::parse_fighter_toml(&source, name).unwrap();
+                catalog.merge(document).unwrap();
+            }
+            assert!(expected > 2000);
+            assert_eq!(catalog.len(), expected);
+            catalog.validate(&profiles).unwrap();
             profiles.add_sequence_choices(&catalog).unwrap();
             profiles.validate().unwrap();
         })

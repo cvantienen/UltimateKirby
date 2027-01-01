@@ -58,7 +58,7 @@ pub fn current() -> Option<super::sampling::MatchSample> {
 pub fn current_fighter(id: u32) -> Option<super::sampling::FighterSample> {
     with_current(|sample, now| sample.fighter(id, now)).flatten()
 }
-pub use kirby_assist_core::shared::native_input::controller_index;
+include!("controller_route.rs");
 pub unsafe fn manager_pointer(slot: *const *mut Object) -> *mut Object {
     slot.read()
 }
@@ -249,7 +249,7 @@ pub unsafe fn transition_enabled(o: *mut Object, term: i32) -> bool {
         _ => false,
     }
 }
-pub unsafe fn param_float(_: *mut Object, key: u64, field: u64) -> f32 {
+pub unsafe fn param_float(object: *mut Object, key: u64, field: u64) -> f32 {
     if key == 0x6e5ec7051 {
         return match field {
             0xcf44ba9e5 => 0.3,
@@ -259,7 +259,7 @@ pub unsafe fn param_float(_: *mut Object, key: u64, field: u64) -> f32 {
     }
     super::FIGHTER_PARAM_READS.with(|count| count.set(count.get() + 1));
     match key {
-        super::native_params::PARAM_AIR_ACCEL_Y => 0.08,
+        super::native_params::PARAM_AIR_ACCEL_Y => actor(object).gravity,
         super::native_params::PARAM_AIR_SPEED_Y_STABLE => 2.0,
         super::native_params::PARAM_GROUND_BRAKE => 0.1,
         super::native_params::PARAM_DAMAGE_FLY_TOP_GRAVITY => 0.06,

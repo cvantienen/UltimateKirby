@@ -1,6 +1,7 @@
 // Stateless fixtures only: integration binaries retain their own native stubs and globals.
 #![allow(dead_code)]
 
+use kirby_assist_core::assistance::autopilot_guard::GuardClock;
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::presets::{MenuPresets, PresetSlot};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
@@ -32,6 +33,16 @@ pub fn fixture_presets(text: &str) -> MenuPresets {
     p.profile(FIXTURE_KIND).unwrap().menu_options
 }
 
+pub fn menu_profiles(first_label: &str) -> FighterProfiles {
+    let catalog = Catalog::parse_toml(&format!(
+        "[{FIXTURE_NAME}.neutral.first]\nname='{first_label}'\nstart_delay=0\nactions='grab:4'\n\
+         [{FIXTURE_NAME}.neutral.second]\nname='Second recipe'\nstart_delay=0\nactions='up_special:4'\n"
+    )).unwrap();
+    let mut profiles = FighterProfiles::default();
+    profiles.add_sequence_choices(&catalog).unwrap();
+    profiles
+}
+
 pub fn held_context(frame: f32, status: i32) -> GameplayContext {
     GameplayContext {
         grab_scale: Some(1.),
@@ -42,6 +53,26 @@ pub fn held_context(frame: f32, status: i32) -> GameplayContext {
         motion_frame: frame,
         motion_rate: 1.,
         facing: 1.,
+        ..Default::default()
+    }
+}
+
+pub fn grounded_context(status: i32, frame: f32) -> GameplayContext {
+    GameplayContext {
+        situation: kirby_assist_core::fighters::native_states::situation::GROUND,
+        ..held_context(frame, status)
+    }
+}
+
+pub fn safe_ground_context(frame: f32) -> GameplayContext {
+    GameplayContext {
+        held: true,
+        gameplay: true,
+        motion_kind: 1,
+        motion_frame: frame,
+        motion_rate: 1.,
+        facing: 1.,
+        safe_ground: [true; 2],
         ..Default::default()
     }
 }
@@ -90,9 +121,10 @@ pub fn auto_react_rules(sequence: Sequence) -> Resolved {
     rules
 }
 
+pub const UP_B_WITH_DRIFT: &str = "up_special:4,drift:opponent:1:24";
+
 pub fn dodge_followup() -> Sequence {
-    Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.auto_spot_dodge]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions=up_special:4,drift:opponent:1:69\n"))
-        .unwrap().entries()[0].sequence
+    auto_recipe("auto_spot_dodge", 35., 12., UP_B_WITH_DRIFT)
 }
 
 pub fn stationary_target(status: i32, position: [f32; 2], frame: f32) -> Target {
@@ -117,8 +149,22 @@ pub fn single_target(target: Target) -> [Option<Target>; 8] {
     out
 }
 
+pub fn stationary_targets_at(status: i32, x: f32) -> [Option<Target>; 8] {
+    single_target(stationary_target(status, [x, 0.], 0.))
+}
+
 pub fn stationary_targets(status: i32) -> [Option<Target>; 8] {
-    single_target(stationary_target(status, [10., 0.], 0.))
+    stationary_targets_at(status, 10.)
+}
+
+pub fn guard_clock(frame: f32) -> GuardClock {
+    GuardClock {
+        status: kirby_assist_core::fighters::native_states::GUARD,
+        motion: 1,
+        frame,
+        rate: 1.,
+        stopped: false,
+    }
 }
 
 pub fn shield_context(kind: i32, status: i32, frame: f32) -> ShieldContext {
@@ -136,6 +182,7 @@ pub fn shield_context(kind: i32, status: i32, frame: f32) -> ShieldContext {
         shield_ready: true,
         can_grab: true,
         can_jump: false,
+        can_up_smash: true,
         can_up_special: true,
         threatened: false,
     }
@@ -157,25 +204,41 @@ pub fn shield_gameplay(c: ShieldContext) -> GameplayContext {
     }
 }
 
-pub fn auto_recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
-    Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\ntimeout=240\nreaction={event}:{x}:{y}\nactions={actions}\n")).unwrap().entries()[0].sequence
+pub fn roll_getup(actions: &str) -> Sequence {
+    let catalog = Catalog::parse_toml(&format!(
+        "[{FIXTURE_NAME}.roll.test]\nstart_delay=0\nactions='{actions}'\n"
+    )).unwrap();
+    catalog.entries()[0].sequence
 }
 
+pub fn reaction_sequence(reaction: &str, actions: &str) -> Sequence {
+    let catalog = Catalog::parse_toml(&format!(
+        "[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nreaction='{reaction}'\nactions='{actions}'\n"
+    )).unwrap();
+    catalog.entries()[0].sequence
+}
+
+pub fn auto_recipe(event: &str, x: f32, y: f32, actions: &str) -> Sequence {
+    Sequence {
+        timeout: 240,
+        ..reaction_sequence(&format!("{event}:{x}:{y}"), actions)
+    }
+}
 
 pub fn roster_catalog() -> Catalog {
-    let mut source = String::from("[template.press]\nstart_delay=0\nactions=input:a:0:0:1\n");
+    let mut source = String::from("[template.press]\nstart_delay=0\nactions='input:a:0:0:1'\n");
     for profile in FighterProfiles::default().all_profiles() {
         let name = profile.name;
         source.push_str(&format!(
             "[{name}.settings]\nshield_forecast=4\n\
-             [{name}.neutral.custom]\nstart_delay=0\nactions=shield:4\n"
+             [{name}.neutral.custom]\nstart_delay=0\nactions='shield:4'\n"
         ));
         for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge", "auto_shield_grab"] {
             let button = if event == "auto_shield_grab" { "r" } else { "a" };
             source.push_str(&format!(
-                "[{name}.auto_react.{event}]\nstart_delay=0\nreaction={event}:20:12\nactions=input:{button}:0:0:2\n"
+                "[{name}.auto_react.{event}]\nstart_delay=0\nreaction='{event}:20:12'\nactions='input:{button}:0:0:2'\n"
             ));
         }
     }
-    Catalog::parse(&source).unwrap()
+    Catalog::parse_toml(&source).unwrap()
 }

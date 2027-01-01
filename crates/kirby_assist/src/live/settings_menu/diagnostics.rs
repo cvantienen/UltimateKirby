@@ -19,7 +19,6 @@ pub(super) struct TelemetryReport {
     icon: MenuIcon,
     tint: fn() -> ImVec4_c,
     metrics: Vec<Metric>,
-    note: &'static CStr,
 }
 
 impl TelemetryReport {
@@ -32,14 +31,11 @@ pub(super) unsafe fn draw_telemetry_report(report: &TelemetryReport, scale: f32)
     icon_label(&report.headline, report.icon, scale, (report.tint)());
     for metric in &report.metrics {
         match metric.label.to_bytes() {
-            b"Receiver" => section(c"Stream", palette::value()),
+            b"Frames / bytes" => section(c"Stream", palette::value()),
             b"Queued / dropped" => section(c"Health", palette::value()),
             _ => {}
         }
         style::choice(metric.label, &metric.value, None, metric.flagged, false, scale, palette::action());
-    }
-    if !report.note.to_bytes().is_empty() {
-        section(report.note, palette::muted());
     }
 }
 
@@ -112,14 +108,14 @@ fn build_report(section: usize) -> TelemetryReport {
     use crate::reader_client::transport;
     let status = transport::status();
     let available = transport::reader_available();
-    let enabled = available && transport::reader_enabled();
+    let enabled = available && status.reader;
     let (headline, tint): (String, fn() -> ImVec4_c) = if assist {
         match report {
             None => ("Reading assist status".to_owned(), palette::muted),
             Some(_) => ("Assistance status".to_owned(), palette::action),
         }
     } else if !available {
-        ("TCP 42420 / Off / Unavailable".into(), palette::muted)
+        ("Menu only / Reader unavailable".into(), palette::muted)
     } else if !status.enabled && status.error {
         ("TCP 42420 / Off / Network error".into(), palette::error)
     } else if !status.enabled {
@@ -138,7 +134,7 @@ fn build_report(section: usize) -> TelemetryReport {
             metrics.push(Metric { label, value, flagged });
         }
     };
-    let note = match section {
+    match section {
         1 => {
             if let Some(r) = report {
                 if let Some(mode) = r.mode_status {
@@ -156,7 +152,11 @@ fn build_report(section: usize) -> TelemetryReport {
                         add(c"Last skip", format!("{reason:?}"), true);
                         add(c"Skipped polls", r.skipped.to_string(), false);
                     }
-                    if let Some(reason) = r.rejected {
+                    if let Some(result) = r.last_outcome {
+                        let detail = result.rejection.map_or_else(
+                            || format!("{:?}", result.phase), |reason| format!("{reason:?}"));
+                        add(c"Last result", format!("{} / {detail}", assist_name(result.owner)), result.rejection.is_some());
+                    } else if let Some(reason) = r.rejected {
                         add(c"Last rejection", format!("{reason:?}"), true);
                     }
                     if let Some(last) = r.last {
@@ -166,14 +166,17 @@ fn build_report(section: usize) -> TelemetryReport {
                             add(c"Target ID", target.to_string(), false);
                         }
                     }
-                    if r.latency.samples != 0 {
-                        add(c"Mapper avg / max", format!("{} / {} us", r.latency.total_us / r.latency.samples, r.latency.maximum_us), false);
+                    if let Some(average) = r.latency.total_us.checked_div(r.latency.samples) {
+                        add(c"Mapper avg / max", format!("{average} / {} us", r.latency.maximum_us), false);
                     }
                     if r.outcomes != [0; 3] {
                         let [confirmed, rejected, cancelled] = r.outcomes;
                         add(c"OK / reject / cancel", format!("{confirmed} / {rejected} / {cancelled}"), false);
                     }
                     let d = r.training;
+                    for (owner, reason) in d.waits.iter().flatten() {
+                        add(c"Recent wait", format!("{} / {reason}", owner.label()), false);
+                    }
                     if let Some(event) = d.conflict {
                         add(c"Last conflict", assist_names(event.proposed), false);
                         add(c"Selected", assist_name(event.owner).into(), false);
@@ -191,26 +194,21 @@ fn build_report(section: usize) -> TelemetryReport {
                     add(c"Decision history", "Tracing off".into(), false);
                 }
             }
-            c"Enabled assists run only when their conditions are met."
         }
         _ => {
             let reader = if !available { "Unavailable" } else if enabled { "On" } else { "Off" };
-            add(c"Controller", format!("P{}", crate::live::master_switch::player() + 1), false);
             add(c"Assist sampling", reader.into(), false);
             add(c"Live Editor 42421", crate::live::live_editor::status(), false);
-            add(c"Receiver", "Private LAN / Send only".into(), false);
             add(c"Frames / bytes", format!("{} / {}", status.frames, status.bytes), false);
             add(c"FPS / bytes per sec", format!("{} / {}", status.fps, status.bytes_per_sec), false);
             add(c"Queued / dropped", format!("{} / {}", status.queued, status.dropped), status.dropped != 0);
             add(c"Read failures", status.read_failures.to_string(), status.read_failures != 0);
-            c"Telemetry is read-only"
         }
     };
     TelemetryReport {
         icon: if assist { MenuIcon::Recipe } else { MenuIcon::Tcp },
         headline: CString::new(headline).unwrap_or_else(|_| c"Telemetry".to_owned()),
         tint,
-        note,
         metrics,
     }
 }

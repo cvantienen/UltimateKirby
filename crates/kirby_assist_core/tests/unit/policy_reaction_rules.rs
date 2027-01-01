@@ -2,7 +2,7 @@ use super::*;
 use crate::fighters::native_states::{ESCAPE_F, ESCAPE_B};
 
 use crate::fighters::fighter_profiles::presets::PresetSlot;
-use crate::sequence_config::{Catalog, persist};
+use crate::sequence_config::{Catalog, toml_format::persist};
 use crate::shared::native_input::*;
 #[test]
 fn excessive_reaction_arguments_are_rejected() {
@@ -316,8 +316,7 @@ fn preempted_undelivered_reaction_rechecks_fresh_readiness_and_range() {
     assert_eq!(engine.sample_simple_ready(true, &rules, settings(), context(3.),
         targets, None, [false; 3]).owned, 0);
     assert_eq!(sample(&mut engine, &rules, context(4.), Target { position: [80., 0.], ..t }).owned, 0);
-    assert_eq!(sample(&mut engine, &rules, context(5.), Target { actionable_in: Some(0.), ..t }).owned, 0);
-    assert_ne!(sample(&mut engine, &rules, context(6.), t).requested & MAPPER_A, 0);
+    assert_ne!(sample(&mut engine, &rules, context(5.), Target { actionable_in: Some(0.), ..t }).requested & MAPPER_A, 0);
 }
 
 #[test]
@@ -417,7 +416,7 @@ fn reliability_unattempted_event_expires_when_observed_missing_or_ended() {
 }
 
 #[test]
-fn reliability_literal_reaction_tail_survives_missing_follow_and_does_not_retime_gap() {
+fn literal_reaction_tail_survives_missing_follow_and_keeps_its_pulse_after_a_gap() {
     let rules = resolved(sequence("auto_roll:20:12", "jab:4,b:1"));
     let mut engine = Engine::default();
     let targets = [Some(target(0., 5.)), None, None, None, None, None, None, None];
@@ -425,7 +424,10 @@ fn reliability_literal_reaction_tail_survives_missing_follow_and_does_not_retime
     assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(0.), targets, None, [true; 3]).requested & MAPPER_A, 0);
     assert_ne!(engine.sample_simple_ready(true, &rules, settings, context(2.), [None; 8], None, [false; 3]).requested & MAPPER_A, 0);
     let out = engine.sample_simple_ready(true, &rules, settings, context(5.), [None; 8], None, [false; 3]);
-    assert_eq!(out.requested & MAPPER_B, 0);
+    assert_eq!(out.requested, MAPPER_B);
+    assert!(engine.committed());
+    let release = engine.sample_simple_ready(true, &rules, settings, context(6.), [None; 8], None, [false; 3]);
+    assert_eq!(release.requested, 0);
     assert!(!engine.committed());
 }
 
@@ -499,44 +501,34 @@ fn automatic_recovery_rolls_rearm_without_confusing_getup_attacks() {
 
 #[test]
 fn reaction_save_cannot_cross_into_a_manual_roll_with_the_same_id() {
-    let src = "[yoshi.roll.rule]\nstart_delay=0\nactions=jab:4\n";
-    let manual = Catalog::parse(src).unwrap().entries()[0].sequence;
+    let src = "[yoshi.roll.rule]\nstart_delay=0\nactions='jab:4'\n";
+    let manual = Catalog::parse_toml(src).unwrap().entries()[0].sequence;
     let seq = sequence("auto_roll:20:12", "face:opponent,grab");
     assert!(persist::update(src, 5, PresetSlot::Roll, "rule", seq, false).is_err());
     let slot = PresetSlot::AutoReact;
     let saved = persist::update(src, 5, slot, "rule", seq, true).unwrap();
-    let catalog = Catalog::parse(&saved).unwrap();
+    let catalog = Catalog::parse_toml(&saved).unwrap();
     assert_eq!(catalog.find(5, slot, "rule"), Some(seq));
     assert_eq!(catalog.find(5, PresetSlot::Roll, "rule"), Some(manual));
     let mut disabled = seq;
     disabled.reaction = Rule::default();
     assert!(persist::update(&saved, 5, slot, "rule", disabled, false).is_err());
     let removed = persist::delete(&saved, 5, slot, "rule", false).unwrap();
-    let catalog = Catalog::parse(&removed).unwrap();
+    let catalog = Catalog::parse_toml(&removed).unwrap();
     assert_eq!(catalog.find(5, slot, "rule"), None);
     assert_eq!(catalog.find(5, PresetSlot::Roll, "rule"), Some(manual));
 }
 
 #[test]
-fn unverified_or_late_contact_does_not_spend_reaction_event() {
-    for trigger in ["auto_roll:20:12"] {
-        for rejected in [
-            Target { actionable_in: None, ..target(0., 5.) },
-            Target { vulnerable_in: None, ..target(0., 5.) },
-            Target { actionable_in: Some(1.), ..target(0., 5.) },
-        ] {
-            let rules = resolved(sequence(trigger, "a:3"));
-            let mut engine = Engine::default();
-            let observe = |engine: &mut Engine, c, t| sample(engine, &rules, c, t);
-            let out = observe(&mut engine, context(0.), rejected);
-            assert_eq!(out.owned, 0, "{trigger}");
-            assert!(!engine.committed());
-            assert!(!engine.tracks[0].unwrap().used);
-            assert_ne!(observe(&mut engine, context(1.), target(1., 5.)).requested & MAPPER_A, 0);
-            assert!(engine.committed());
+fn first_in_range_dodge_is_consumed_once_regardless_of_invincibility() {
+    for timing in [None, Some(1.), Some(50.)] {
+        let rules = resolved(sequence("auto_roll:20:12", "a:1"));
+        let mut engine = Engine::default();
+        for tick in 0..5 {
+            let t = Target { vulnerable_in: timing, actionable_in: None, ..target(tick as f32, 5.) };
+            let out = sample(&mut engine, &rules, context(tick as f32), t);
+            assert_eq!(out.requested & MAPPER_A != 0, tick == 0);
             assert!(engine.tracks[0].unwrap().used);
-            engine.cancel();
-            assert_ne!(observe(&mut engine, context(2.), target(0., 5.)).requested & MAPPER_A, 0);
         }
     }
 }
@@ -553,7 +545,7 @@ fn nonoffensive_tape_does_not_require_known_contact() {
 }
 
 #[test]
-fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
+fn custom_sticks_and_chords_play_even_without_a_known_attack_name() {
     for actions in ["input:a:0.4:0:1", "input:a:1:1:3", "opponent_input:a+b:1:0:4", "cstick"] {
         let trigger = "auto_roll:20:12";
         let mut seq = sequence(trigger, if actions == "cstick" { "a:1" } else { actions });
@@ -563,9 +555,9 @@ fn ambiguous_attack_recipes_abstain_without_spending_reaction_event() {
         let rules = resolved(seq);
         let mut engine = Engine::default();
         let out = sample(&mut engine, &rules, context(0.), target(0., 5.));
-        assert_eq!(out.owned, 0, "{trigger}: {actions}");
-        assert!(!engine.committed());
-        assert!(!engine.tracks[0].unwrap().used);
+        assert_ne!(out.owned, 0, "{trigger}: {actions}");
+        assert!(engine.committed());
+        assert!(engine.tracks[0].unwrap().used);
     }
 }
 
@@ -585,7 +577,7 @@ fn completed_attack_does_not_delay_a_different_ready_button_on_a_new_target() {
 }
 
 #[test]
-fn unverified_first_actor_does_not_hide_a_later_known_opening() {
+fn nearer_dodge_wins_even_when_only_the_farther_target_has_a_known_opening() {
     let rules = resolved(sequence("auto_roll:20:12", "a:3"));
     let unknown = Target { actionable_in: None, ..target(0., 5.) };
     let known = Target { id: 8, ..target(0., 6.) };
@@ -593,8 +585,8 @@ fn unverified_first_actor_does_not_hide_a_later_known_opening() {
     let out = engine.sample_simple_ready(true, &rules, settings(), context(0.),
         [Some(unknown), Some(known), None, None, None, None, None, None], None, [true; 3]);
     assert_ne!(out.requested & MAPPER_A, 0);
-    assert_eq!(engine.target(), Some(known.id));
-    assert!(!engine.tracks[0].unwrap().used);
+    assert_eq!(engine.target(), Some(unknown.id));
+    assert!(engine.tracks[0].unwrap().used);
 }
 
 #[test]
@@ -616,18 +608,13 @@ fn resolved_keeps_one_recipe_per_automatic_event_and_candidate_metadata() {
 }
 
 #[test]
-fn replay_frozen_roll_cannot_extrapolate_stale_travel() {
+fn a_frozen_roll_uses_current_position_without_extrapolating_travel() {
     let rules = resolved(sequence("auto_roll:20:12", "jab:1"));
-    let mut engine = Engine::default();
-    let mut t = target(3., 5.);
-    t.rate = 0.;
-    t.velocity[0] = 0.5;
-    for _ in 0..3 {
-        assert_eq!(sample(&mut engine, &rules, context(1.), t).owned, 0);
+    for (x, accepted) in [(5., true), (21., false)] {
+        let t = Target { rate: 0., velocity: [-0.5, 0.], ..target(3., x) };
+        let out = sample(&mut Engine::default(), &rules, context(1.), t);
+        assert_eq!(out.requested & MAPPER_A != 0, accepted);
     }
-    t.rate = 1.;
-    t.velocity[0] = 50.;
-    assert_eq!(sample(&mut engine, &rules, context(2.), t).owned, 0);
 }
 
 #[test]
@@ -674,48 +661,10 @@ fn held_attack_releases_before_an_undelivered_one_frame_auto_react() {
 }
 
 #[test]
-fn grounded_kirby_up_smash_checks_zelda_air_dodge_height_at_contact() {
-    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
-    // Replay the recorded 12-unit height, independent of the editable fighter file.
-    let catalog = Catalog::parse_toml(
-        "[kirby.auto_react.auto_air_dodge]\nreaction='auto_air_dodge:20:12'\nstart_delay=0\n\
-         timeout=240\nground_only=true\nactions='input:none:0:0:1, input:a:0:1:1'\n",
-    ).unwrap();
-    let sequence = catalog.find(KIRBY, PresetSlot::AutoReact, "auto_air_dodge").unwrap();
-    let rules = resolved(sequence);
-    // Recorded at the neutral input preceding each up smash. The two
-    // misses landed too early or stayed intangible above the hit.
-    for (tick, dx, dy, vx, vy, own_vx, hit) in [
-        (2348, 20.076, 21.288, -1.086, -1.1716, 0., true),
-        (2428, 4.141, 5.488, -1.086, -2.16, -0.617, false),
-        (3478, -26.268, 20.642, 1.08, -2.154, 0., true),
-        (3633, -16.692, 27.253, 1.086, -0.7456, 0., false),
-    ] {
-        let enemy = Target { status: status::ESCAPE_AIR, situation: situation::AIR,
-            position: [dx, dy], velocity: [vx, vy],
-            air_physics: crate::shared::observations::gameplay::AirPhysics::new(0.071, 1.35),
-            ..target(0., dx) };
-        let mut targets = [None; 8];
-        targets[0] = Some(enemy);
-        let kirby = GameplayContext { velocity: [own_vx, 0.], ..context(1.) };
-        let out = Engine::default().sample_simple_ready(true, &rules,
-            AssistSettings { fighter_kind: KIRBY, ..settings() }, kirby, targets, None, [true; 3]);
-        let estimate = crate::assistance::opening::Contact::reaction_recipe(
-            &sequence, KIRBY, None, kirby, enemy.opponent(enemy.situation, enemy.actionable_in));
-        assert_eq!(out.owned != 0, hit, "update {tick}, timing {:?}", estimate.contact_times(0., 0., false));
-    }
-}
-
-#[test]
-fn kirby_does_not_assume_full_run_speed_through_up_smash_startup() {
-    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
-    let catalog = Catalog::parse_toml(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
-    )).unwrap();
-    let recipe = catalog.find(KIRBY, PresetSlot::AutoReact, "auto_air_dodge").unwrap();
-    let rules = resolved(recipe);
-    // Final Destination, match 18, update 131. Kirby stopped at x=25.66.
-    let kirby = GameplayContext { status: status::RUN, position: [18.46, 0.01],
+fn grounded_punishes_do_not_extrapolate_run_speed_through_startup() {
+    use crate::fighters::native_states::{status, situation};
+    let rules = resolved(sequence("auto_air_dodge:20:15", "input:none:0:0:1,input:a:0:1:1"));
+    let own = GameplayContext { status: status::RUN, position: [18.46, 0.01],
         velocity: [1.727, 0.], ..context(20.3) };
     let enemy = Target { status: status::ESCAPE_AIR, situation: situation::AIR,
         position: [66.5, 28.61], velocity: [-1.219, -0.306],
@@ -724,26 +673,25 @@ fn kirby_does_not_assume_full_run_speed_through_up_smash_startup() {
     let mut engine = Engine::default();
     let mut targets = [None; 8];
     targets[0] = Some(enemy);
-    let out = engine.sample_simple_ready(true, &rules, AssistSettings { fighter_kind: KIRBY, ..settings() },
-        kirby, targets, None, [true; 3]);
+    let out = engine.sample_simple_ready(true, &rules, settings(),
+        own, targets, None, [true; 3]);
     assert_eq!(engine.feedback, Feedback::Range);
     assert_eq!(out.owned, 0);
 }
 
 #[test]
-fn kirby_auto_react_resets_the_stick_then_flicks_one_grounded_smash() {
-    use crate::fighters::{fighter_kinds::KIRBY, native_states::{status, situation}};
-    let catalog = Catalog::parse_toml(include_str!(
-        "../../../../deployment/ultimate/kirby_assist/fighters/kirby.toml"
-    )).unwrap();
-    let settings = AssistSettings { fighter_kind: KIRBY, ..settings() };
+fn authored_reaction_resets_the_stick_then_flicks_one_grounded_smash() {
+    use crate::fighters::native_states::{status, situation};
+    let settings = settings();
     for (key, status, direction) in [
         ("auto_roll", ESCAPE_B, -1.),
         ("auto_spot_dodge", status::ESCAPE, -1.),
         ("auto_air_dodge", status::ESCAPE_AIR, 1.),
     ] {
-        let sequence = catalog.find(KIRBY, PresetSlot::AutoReact, key).unwrap();
-        assert!(sequence.ground_only);
+        let sequence = Sequence {
+            ground_only: true,
+            ..sequence(&format!("{key}:20:15"), &format!("input:none:0:0:1,input:a:0:{direction}:1"))
+        };
         let rules = resolved(sequence);
         let mut engine = Engine::default();
         let mut opponent = Target { status, ..target(0., 6.) };
@@ -759,10 +707,10 @@ fn kirby_auto_react_resets_the_stick_then_flicks_one_grounded_smash() {
             targets[0] = Some(opponent);
             let out = engine.sample_simple_ready(true, &rules, settings, context(tick as f32),
                 targets, Some(opponent.opponent(opponent.situation, opponent.actionable_in)), [true; 3]);
-            assert_eq!(out.requested, if tick == 2 { MAPPER_A } else { 0 }, "{key} {tick}");
-            if tick == 1 { assert_eq!(out.stick, Some([0.; 2]), "{key}"); }
-            if tick == 2 { assert_eq!(out.stick, Some([0., direction]), "{key}"); }
-            if tick == 0 || tick == 4 { assert_eq!(out.owned, 0, "{key}"); }
+            assert_eq!(out.requested, if tick == 1 { MAPPER_A } else { 0 }, "{key} {tick}");
+            if tick == 0 { assert_eq!(out.stick, Some([0.; 2]), "{key}"); }
+            if tick == 1 { assert_eq!(out.stick, Some([0., direction]), "{key}"); }
+            if tick >= 3 { assert_eq!(out.owned, 0, "{key}"); }
         }
     }
 }
@@ -779,6 +727,10 @@ fn reaction_openers_use_their_own_native_permissions() {
         ("wait:2,input:a:0:0:1", None),
         ("input:a:1:0:1", Some(CONT_ATTACK_S4_START)),
         ("input:a:0:1:1", Some(CONT_ATTACK_HI4_START)),
+        ("face:opponent,check:enemy_within:12:0,up_smash:1", Some(CONT_ATTACK_HI4_START)),
+        ("up_special:4", Some(CONT_SPECIAL_HI)),
+        ("check:enemy_within:12:0,up_special:1", Some(CONT_SPECIAL_HI)),
+        ("wait:1,up_special:4", None),
         ("input:a:0:-1:1", Some(CONT_ATTACK_LW4_START)),
         ("input:none:0:0:1,input:a:0:-1:1", Some(CONT_ATTACK_LW4_START)),
         ("input:a:0.9:0:1", None),

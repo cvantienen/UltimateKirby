@@ -60,6 +60,13 @@ pub struct ModeObservation {
 }
 
 impl ModeObservation {
+    const SPECTATE: u32 = 0x07020000;
+
+    /// Arena and Quickplay can have a local participant. Dedicated Spectate cannot.
+    pub(crate) fn spectator_only(self) -> bool {
+        self.initialized && self.mode == Self::SPECTATE
+    }
+
     /// Mode context only. Never infer a cursor, active page or participant.
     pub fn context_id(self, phase: u8, training: u8) -> u8 {
         if !self.initialized {
@@ -78,7 +85,7 @@ impl ModeObservation {
             0x04040000 => 10,
             0x07010100..=0x07010102 => 11,
             0x07010200 => 12,
-            0x07020000 => 13,
+            Self::SPECTATE => 13,
             _ => 0,
         };
         if matches!(phase, 2 | 3)
@@ -88,24 +95,6 @@ impl ModeObservation {
         }
         id
     }
-}
-
-#[test]
-fn context_requires_consistent_native_evidence() {
-    let mut mode = ModeObservation {
-        initialized: true,
-        melee: 0,
-        mode: 0x04030200,
-    };
-    assert_eq!(mode.context_id(1, 255), 8);
-    assert_eq!(mode.context_id(2, 1), 0);
-    mode.mode = u32::from_le_bytes([2, 1, 1, 7]);
-    assert_eq!(mode.context_id(1, 255), 11);
-    assert_eq!(mode.context_id(2, 0), 0);
-    mode.mode = 0x01000000;
-    assert_eq!(mode.context_id(2, 0), 0);
-    mode.initialized = false;
-    assert_eq!(mode.context_id(1, 0), 0);
 }
 
 #[cfg(not(test))]

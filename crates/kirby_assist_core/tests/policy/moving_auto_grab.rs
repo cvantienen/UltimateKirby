@@ -1,14 +1,13 @@
-use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
+use crate::support::FIXTURE_KIND;
 use crate::support;
 
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS;
-use kirby_assist_core::manual_controls::{ManualOverlay, ManualTakeover, TurboOutput};
+use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::*;
-use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
+use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, standing_catch_ready};
 use kirby_assist_core::assistance::reaction_rules::Engine;
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::config::settings::AssistSettings;
 fn c(status: i32) -> Context {
     support::shield_context(
@@ -32,48 +31,10 @@ fn targets(x: f32) -> [Option<Target>; 8] {
 }
 
 #[test]
-fn horizontal_intent_allows_ground_offense_but_shield_rolls_and_manual_attacks_are_preserved() {
-    let mut input = ManualTakeover::new();
-    assert!(!input.grounded_grab_assist(0));
-    for status in [
-        kirby_assist_core::fighters::native_states::status::WAIT,
-        kirby_assist_core::fighters::native_states::status::WALK,
-        kirby_assist_core::fighters::native_states::status::DASH,
-        kirby_assist_core::fighters::native_states::status::RUN,
-        kirby_assist_core::fighters::native_states::status::LANDING,
-    ] {
-        for x in [-1., -0.5, 0.5, 1.] {
-            input.sample(0, [x, 0., 0., 0.]);
-            assert!(input.grounded_grab_assist(status));
-        }
-    }
-    for status in [
-        kirby_assist_core::fighters::native_states::status::WAIT,
-        kirby_assist_core::fighters::native_states::GUARD_ON,
-        kirby_assist_core::fighters::native_states::GUARD,
-    ] {
-        for x in [-1., 1.] {
-            input.sample(MAPPER_ZR, [x, 0., 0., 0.]);
-            assert!(
-                !input.grounded_grab_assist(status),
-                "manual shield roll is not an automatic grab"
-            );
-        }
-    }
-    for button in [MAPPER_A, MAPPER_B, MAPPER_R] {
-        input.sample(button, [1., 0., 0., 0.]);
-        assert!(!input.grounded_grab_assist(3));
-    }
-    for axes in [[1., 1., 0., 0.], [1., 0., 1., 0.], [f32::NAN, 0., 0., 0.]] {
-        input.sample(0, axes);
-        assert!(!input.grounded_grab_assist(3));
-    }
-}
-
-#[test]
 fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_new_air_reactions() {
-    let cat=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.up_b]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4,drift:opponent:1:30\n")).unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence(
+        "auto_roll:40:12", "up_special:4,drift:opponent:1:30",
+    ));
     for start in [0, 1, 3, 4, 0x16, 0x1c] {
         let mut e = Engine::default();
         let mut ts = targets(20.);
@@ -129,11 +90,7 @@ fn ground_up_b_admission_keeps_tracking_after_native_takeoff_without_starting_ne
 
 #[test]
 fn tech_in_place_is_not_a_dodge_event_and_far_targets_do_not_own_grab_input() {
-    let cat = Catalog::parse(
-        &format!("[{FIXTURE_NAME}.auto_react.auto]\nstart_delay=0\nreaction=auto_roll:40:12\nactions=up_special:4\n"),
-    )
-    .unwrap();
-    let rules = support::auto_react_rules(cat.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence("auto_roll:40:12", "up_special:4"));
     let mut tech = targets(80.);
     tech[0].as_mut().unwrap().status = kirby_assist_core::fighters::native_states::status::PASSIVE;
     let mut engine = Engine::default();
@@ -176,7 +133,7 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
         status::LANDING,
         status::LANDING_LIGHT,
     ] {
-        assert!(!automatic_grab_ready(native, |_| true));
+        assert!(!kirby_assist_core::assistance::out_of_shield::ground_grab_state(native));
         for shielded in [false, true] {
             for x in [15., 30.] {
                 let mut tool = OutOfShield::new();
@@ -201,33 +158,28 @@ fn movement_landing_and_fresh_physical_shield_cannot_authorize_automatic_grabs()
     }
 }
 #[test]
-fn only_native_shield_states_use_standing_catch_readiness() {
-    use kirby_assist_core::fighters::native_states::{status, transition_terms};
-    assert!(!automatic_grab_ready(status::GUARD, |_| false));
-    let mut guard_terms = Vec::new();
-    assert!(automatic_grab_ready(status::GUARD, |term| {
-        guard_terms.push(term);
-        term == transition_terms::CONT_CATCH
-    }));
-    assert_eq!(guard_terms, [transition_terms::CONT_CATCH]);
-    assert!(!automatic_grab_ready(status::GUARD, |term| term
-        == transition_terms::CONT_CATCH_DASH));
-    let mut seen = Vec::new();
-    assert!(automatic_grab_ready(status::GUARD_ON, |term| {
-        seen.push(term);
-        term == transition_terms::CONT_CATCH
-    }));
-    assert_eq!(seen, [transition_terms::CONT_CATCH]);
-    assert!(!automatic_grab_ready(status::GUARD_ON, |term| term
-        == transition_terms::CONT_CATCH_DASH));
-    assert!(
-        !kirby_assist_core::assistance::out_of_shield::automatic_grab_ready_with_shield(
-            status::GUARD,
-            false,
-            |_| true
-        )
-    );
+fn standing_catch_checks_the_native_transition_and_cooldown_in_order() {
+    use kirby_assist_core::fighters::native_states::{transition_terms, work_ids};
+    for (stopped, linked) in [(true, false), (false, true)] {
+        assert!(!standing_catch_ready(stopped, linked,
+            |_| panic!("blocked fighter queried a transition"),
+            |_| panic!("blocked fighter queried the cooldown")));
+    }
+    assert!(!standing_catch_ready(false, false,
+        |term| term == transition_terms::CONT_CATCH_DASH,
+        |_| panic!("dash catch cannot admit a standing grab")));
+    for frames in [-1, 0, 1, 4] {
+        let ready = standing_catch_ready(false, false, |term| {
+            assert_eq!(term, transition_terms::CONT_CATCH);
+            true
+        }, |key| {
+            assert_eq!(key, work_ids::FIGHTER_INSTANCE_WORK_ID_INT_INVALID_CATCH_FRAME);
+            frames
+        });
+        assert_eq!(ready, frames == 0);
+    }
 }
+
 #[test]
 fn shield_grab_neutralizes_and_releases_on_catch_or_air_takeover() {
     let mut tool = OutOfShield::new();
@@ -322,7 +274,7 @@ fn sample(
     o.sample_automatic(
         true,
         Context {
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             ..support::shield_context(kind, status, 0.)
         },
         GameplayContext {
@@ -378,16 +330,6 @@ fn shield_grab_does_not_leave_run_input_after_native_catch_or_actor_replacement(
     assert_eq!(sample(&mut tool, 22, 0, 10.), Default::default());
     assert!(tool.target().is_none());
 }
-#[test]
-fn explicit_reach_cannot_override_fighter_grab_references() {
-    use kirby_assist_core::fighters::fighter_tuning::Tuning;
-    for explicit in ["9", "40"] {
-        let mut tuning = Tuning::default();
-        assert!(tuning.set("grab_range", explicit).is_err());
-        assert_eq!(tuning, Tuning::default());
-    }
-}
-
 #[test]
 fn pivot_cleanup_never_replays_full_run_after_new_manual_direction_or_strength() {
     use kirby_assist_core::manual_controls::DashPivotAssist;

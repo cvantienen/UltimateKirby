@@ -20,7 +20,7 @@ pub(super) enum ActiveAttack {
 
 /// Keep misses distinct from unreadable slots so guard can retain a warning.
 pub(super) enum DamageSlot {
-    Hitbox(Hitbox),
+    Hitbox { shape: Hitbox, shieldable: bool },
     Miss,
     Unknown,
 }
@@ -60,8 +60,8 @@ impl AttackScan {
         None
     }
 
-    /// Guard and counter use the same damaging slots. Reflectors also require
-    /// projectile capability flags and inspect the copied slot directly.
+    /// Keep the shield flag with each damaging slot. Counter can read body
+    /// contact even when a normal guard would be bypassed.
     /// # Safety
     /// The source accessor must still match its validated identity.
     pub(super) unsafe fn next_damage(
@@ -81,7 +81,9 @@ impl AttackScan {
         } else if !targets || guarding && data.shield == 0 || data.power <= 0. || data.situation & mask == 0 {
             DamageSlot::Miss
         } else {
-            self.geometry(reads, data, velocity).map_or(DamageSlot::Unknown, DamageSlot::Hitbox)
+            self.geometry(reads, data, velocity).map_or(DamageSlot::Unknown, |shape| {
+                DamageSlot::Hitbox { shape, shieldable: data.shield != 0 }
+            })
         })
     }
 

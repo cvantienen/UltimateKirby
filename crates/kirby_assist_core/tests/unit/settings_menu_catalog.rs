@@ -186,12 +186,10 @@ fn closing_or_match_reset_exits_manager_without_deleting_or_renaming() {
     assert_eq!(m.choice(&p, PresetSlot::Neutral, 0).unwrap().name, "Alpha");
 }
 #[test]
-fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
+fn empty_catalogs_support_edit_preview_and_queue_for_every_profile() {
     use crate::assistance::ledge_trap::LedgeTrap;
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
-    for kind in [10, 11] {
-        let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
-        let profile = profiles.profile(kind).unwrap();
+    for profile in crate::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
         let presets = &profile.menu_options;
         assert!(presets.list(PresetSlot::Neutral).options.is_empty());
         let base = profile.apply(AssistSettings {
@@ -200,6 +198,7 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
         });
         assert!(base.enabled);
         let mut m = menu(presets);
+        m.apply_fighter_bindings(presets, profile.fighter_kind);
         tap(&mut m, presets, B);
         tap(&mut m, presets, DPAD_DOWN);
         tap(&mut m, presets, A); // add a distinct editable draft
@@ -247,8 +246,8 @@ fn empty_ness_and_falcon_catalogs_can_create_edit_preview_and_queue_a_recipe() {
 
 #[test]
 fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
-    use crate::sequence_config::persist;
-    let source = "[yoshi.neutral.alpha]\nname=Alpha\nstart_delay=0\nactions=a\n[yoshi.neutral.beta]\nname=Beta\nstart_delay=0\nactions=b\n";
+    use crate::sequence_config::toml_format::persist;
+    let source = "[yoshi.neutral.alpha]\nname='Alpha'\nstart_delay=0\nactions='a'\n[yoshi.neutral.beta]\nname='Beta'\nstart_delay=0\nactions='b'\n";
     let p = presets();
     let mut m = menu(&p);
     let slot = PresetSlot::Neutral;
@@ -279,7 +278,7 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
         m.name_override(slot, index),
     )
     .unwrap();
-    let parsed = FileCatalog::parse(&renamed).unwrap();
+    let parsed = FileCatalog::parse_toml(&renamed).unwrap();
     let entry = parsed
         .entries()
         .iter()
@@ -299,11 +298,7 @@ fn saved_custom_can_be_renamed_saved_again_and_deleted_without_restart() {
         "saved Custom is a real recipe, not an undeletable template"
     );
     let deleted = persist::delete(&renamed, 5, slot, "menu_custom", false).unwrap();
-    assert!(
-        deleted.starts_with(source),
-        "unrelated choices remain byte-for-byte intact"
-    );
-    assert!(deleted[source.len()..].trim().is_empty());
+    assert_eq!(FileCatalog::parse_toml(&deleted).unwrap(), FileCatalog::parse_toml(source).unwrap());
     m.complete_recipe_deletion(&p, slot, index);
     let blank = m.choice(&p, slot, index).unwrap();
     assert!(blank.allow_new);

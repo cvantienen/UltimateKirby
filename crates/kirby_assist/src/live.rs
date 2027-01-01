@@ -299,12 +299,14 @@ fn connect_reader(info: &skyline::nro::NroInfo<'_>) {
         if skyline::nn::ro::LookupSymbol(&mut address, crate::api::MAPPER_SYMBOL.as_ptr().cast()) != 0
             || address == 0 || address % 4 != 0
         {
-            skyline_log!("[kirby_assist] matching Game Reader not found; input disabled");
+            MASTER_IN_MATCH.store(false, Ordering::Release);
+            skyline_log!("[kirby_assist] matching Game Reader not found; menu only");
             return;
         }
         let subscribe: crate::api::Subscribe = std::mem::transmute(address);
         let Some(service) = subscribe(crate::api::VERSION, map_controls) else {
-            skyline_log!("[kirby_assist] Game Reader subscription rejected; input disabled");
+            MASTER_IN_MATCH.store(false, Ordering::Release);
+            skyline_log!("[kirby_assist] Game Reader subscription rejected; menu only");
             return;
         };
         if game::SERVICE.set(service).is_ok() {
@@ -318,11 +320,11 @@ pub fn install() {
         skyline_log!("[kirby_assist] configuration failed: {error}");
         return;
     }
-    if let Err(error) = skyline::nro::add_hook(connect_reader) {
-        skyline_log!("[kirby_assist] reader registration failed: {error}");
-        return;
-    }
     MASTER_IN_MATCH.store(true, Ordering::Release);
+    if let Err(error) = skyline::nro::add_hook(connect_reader) {
+        MASTER_IN_MATCH.store(false, Ordering::Release);
+        skyline_log!("[kirby_assist] reader registration failed; menu only: {error}");
+    }
     settings_menu::install();
     master_switch::install();
     skyline_log!("[kirby_assist] menu ready; awaiting Game Reader");

@@ -7,7 +7,6 @@ use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::assistance::reaction_rules::{Candidate, Engine, Resolved};
 use kirby_assist_core::shared::observations::gameplay::ObservedOpponent as Target;
 use kirby_assist_core::sequence_config::Catalog;
-use kirby_assist_core::config::settings::AssistSettings;
 fn c(n: f32) -> GameplayContext {
     GameplayContext {
         situation: kirby_assist_core::fighters::native_states::situation::GROUND,
@@ -207,7 +206,7 @@ fn shield_grab_mode_only_sends_standing_grab_inside_close_range() {
     for distance in [22., 35.] {
         let mut a = OutOfShield::new();
         let native = Context {
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             ..support::shield_context(
                 FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::GUARD,
@@ -282,7 +281,7 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
         let native = Context {
             shield_ready: ready,
             can_grab: ready,
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             ..support::shield_context(
                 FIXTURE_KIND,
                 status,
@@ -310,12 +309,12 @@ fn confirmed_shield_contact_grabs_only_after_shieldstun_and_only_front_vulnerabl
     }
 }
 #[test]
-fn old_far_grab_range_never_drops_shield_or_drives_an_approach() {
+fn an_out_of_range_grab_keeps_shield_and_movement_under_manual_control() {
     use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield};
     let mut a = OutOfShield::new();
     for n in 0..8 {
         let native = Context {
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             ..support::shield_context(
                 FIXTURE_KIND,
                 kirby_assist_core::fighters::native_states::GUARD,
@@ -373,26 +372,6 @@ fn committed_authored_response_keeps_its_target_through_ledge_wait() {
 }
 
 #[test]
-fn shield_grab_readiness_requires_native_catch_term_even_during_guard() {
-    use kirby_assist_core::assistance::out_of_shield::automatic_grab_ready;
-    assert!(!automatic_grab_ready(0x1c, |_| false));
-    assert!(automatic_grab_ready(0x1c, |term| term
-        == kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH));
-    assert!(!automatic_grab_ready(0, |_| false));
-    assert!(!automatic_grab_ready(0, |_| panic!(
-        "idle cannot admit shield grab"
-    )));
-    assert!(automatic_grab_ready(
-        kirby_assist_core::fighters::native_states::GUARD_ON,
-        |term| term == kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH
-    ));
-    assert!(!automatic_grab_ready(
-        kirby_assist_core::fighters::native_states::GUARD_ON,
-        |_| false
-    ));
-}
-
-#[test]
 fn unavailable_up_b_never_reserves_controls_or_queues_a_finished_enemy_roll() {
     let r = rules();
     for own in [
@@ -447,7 +426,7 @@ fn unavailable_up_b_never_reserves_controls_or_queues_a_finished_enemy_roll() {
 
 #[test]
 fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch() {
-    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, automatic_grab_ready};
+    use kirby_assist_core::assistance::out_of_shield::{Context, OutOfShield, ground_grab_state};
     let mut a = OutOfShield::new();
     for (n, status, expected) in [
         (0, kirby_assist_core::fighters::native_states::ESCAPE_F, 0),
@@ -474,10 +453,9 @@ fn held_shield_grabs_an_approaching_shield_and_releases_synthetic_guard_on_catch
             position: [0.; 2],
             facing: 1.,
             shield_ready: true,
-            can_grab: automatic_grab_ready(status, |term| term
-                == kirby_assist_core::fighters::native_states::transition_terms::CONT_CATCH),
+            can_grab: ground_grab_state(status),
             can_jump: false,
-            can_up_special: false,
+            can_up_smash: false, can_up_special: false,
             threatened: false,
         };
         let mut targets = [None; 8];
@@ -596,7 +574,7 @@ fn preempted_event_is_not_replayed_when_ledge_priority_ends() {
     );
 }
 #[test]
-fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
+fn drift_keeps_ownership_inside_and_across_a_short_native_gap() {
     let r = rules();
     let mut e = Engine::default();
     for n in 0..5 {
@@ -636,10 +614,10 @@ fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
         GameplayContext { motion_frame: 7., ..airborne },
     );
     assert_eq!(gap.requested, 0);
-    assert_eq!(gap.stick, Some([0., 0.]));
+    assert_eq!(gap.stick, Some([1., 0.]));
     assert_eq!(gap.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
-    assert!(!e.committed());
-    // A missed B-release boundary also aborts instead of retiming drift.
+    assert!(e.committed());
+    // A missed B-release boundary starts drift without replaying the B press.
     let mut e = Engine::default();
     for n in 0..4 {
         sample(
@@ -671,10 +649,10 @@ fn drift_keeps_exclusive_ownership_in_air_but_aborts_missed_input_boundaries() {
             ..c(5.)
         },
     );
-    assert!(!e.committed());
+    assert!(e.committed());
     assert_eq!(resumed.owned, kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS);
     assert_eq!(resumed.requested, 0);
-    assert_eq!(resumed.stick, Some([0., 0.]));
+    assert_eq!(resumed.stick, Some([1., 0.]));
 }
 #[test]
 fn fully_owned_sequences_exclude_global_guard_jump_and_attack_requests() {
@@ -938,19 +916,16 @@ fn wrong_native_moves_and_finished_up_b_return_control_without_extra_drift() {
             "{status:#x}"
         );
     }
-    for special in [
-        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A,
-    ] {
+    let special = kirby_assist_core::fighters::native_states::status::SPECIAL_HI;
+    let mut admitted = 0;
+    for profile in kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
         let mut e = Engine::default();
-        let settings = AssistSettings {
-            fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-            ..Default::default()
-        };
+        let settings = support::fighter_settings(profile.fighter_kind);
         let target = t(0x20, 20., 0.);
         let targets = [Some(target), None, None, None, None, None, None, None];
-        e.sample_simple(true, &r, settings, c(0.), targets, Some(follow(target)));
+        let first = e.sample_simple(true, &r, settings, c(0.), targets, Some(follow(target)));
+        assert_eq!(first.requested, MAPPER_B, "{}", profile.name);
+        admitted += 1;
         for n in 1..5 {
             let out = e.sample_simple(
                 true,
@@ -963,12 +938,13 @@ fn wrong_native_moves_and_finished_up_b_return_control_without_extra_drift() {
                 targets,
                 Some(follow(target)),
             );
-            assert_ne!(out.owned, 0);
+            assert_ne!(out.owned, 0, "{}", profile.name);
         }
         let out = e.sample_simple(true, &r, settings, c(5.), targets, Some(follow(target)));
-        assert_eq!(out.owned, 0, "special {special:#x} has ended");
+        assert_eq!(out.owned, 0, "{} retained control after recovery", profile.name);
         assert!(!e.committed());
     }
+    assert!(admitted > 1);
 }
 
 #[test]
@@ -1073,7 +1049,7 @@ use crate::delay;
 
 #[test]
 fn delayed_dodge_reactions_enter_drift_on_the_first_observed_up_special() {
-    use kirby_assist_core::fighters::native_states::{fighter_status, situation, status};
+    use kirby_assist_core::fighters::native_states::{situation, status};
     use kirby_assist_core::shared::observations::gameplay::AirPhysics;
     let rules = rules();
     for link in delay::links() {
@@ -1094,7 +1070,7 @@ fn delayed_dodge_reactions_enter_drift_on_the_first_observed_up_special() {
                 }
                 let own = GameplayContext {
                     status: if started {
-                        fighter_status::KOOPA_SPECIAL_HI_G
+                        status::SPECIAL_HI
                     } else {
                         status::WAIT
                     },
@@ -1107,10 +1083,7 @@ fn delayed_dodge_reactions_enter_drift_on_the_first_observed_up_special() {
                 let out = engine.sample_simple(
                     true,
                     &rules,
-                    AssistSettings {
-                        fighter_kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
-                        ..Default::default()
-                    },
+                    support::fixture_settings(),
                     own,
                     targets,
                     Some(target.opponent(target.situation, None)),

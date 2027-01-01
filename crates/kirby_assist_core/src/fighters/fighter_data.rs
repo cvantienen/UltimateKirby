@@ -1,5 +1,5 @@
 //! The roster-wide fighter statistics and frame-data catalog.
-use super::native_states::status::{self, CATCH, CATCH_DASH, CATCH_TURN};
+use super::native_states::status::{CATCH, CATCH_DASH, CATCH_TURN};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
@@ -12,6 +12,32 @@ const EXPECTED_FIGHTER_COUNT: usize = 90;
 /// Largest move-frame value accepted from the embedded catalog.
 const MAX_VALID_MOVE_FRAME: u16 = 120;
 
+// 13.0.5 Training, motion 0xa18b4d5e5, scale 1. Root-relative world sphere
+// centers (forward, up, depth), right then left; native frames 3–5 = chart 4–6.
+const KIRBY_DOWN_TILT: [[[[f32; 3]; 2]; 3]; 2] = [
+    [
+        [[18.001, 3.035, 1.969], [8.404, 1.947, 1.241]],
+        [[18.882, 3.071, -4.743], [9.266, 2.017, 0.639]],
+        [[16.271, 2.511, -7.229], [9.539, 2.029, -0.164]],
+    ],
+    [
+        [[18.017, 3.009, 1.922], [8.410, 1.940, 1.228]],
+        [[18.879, 3.029, -4.793], [9.268, 2.009, 0.624]],
+        [[16.260, 2.467, -7.264], [9.539, 2.020, -0.179]],
+    ],
+];
+
+/// Ground damage spheres measured at normal scale, in chart frames and world axes.
+pub(crate) fn ground_spheres(kind: i32, name: &str, facing: f32) -> impl Iterator<Item = (u16, [f32; 3], f32)> {
+    let samples = match (kind, name) {
+        (super::fighter_kinds::KIRBY, "Down Tilt") => Some(&KIRBY_DOWN_TILT[usize::from(facing < 0.)]),
+        _ => None,
+    };
+    samples.into_iter().flatten().enumerate().flat_map(move |(i, pair)| {
+        pair.iter().map(move |&[x, y, z]| (4 + i as u16, [x * facing, y, z], 3.7))
+    })
+}
+
 /// Standing, dash, and pivot-grab statuses used for grab-data lookup.
 const GRAB_STATUSES: [i32; 3] = [CATCH, CATCH_DASH, CATCH_TURN];
 
@@ -22,6 +48,14 @@ pub struct Span {
     pub first: u16,
     /// Last active frame in this hitbox window.
     pub last: u16,
+}
+
+impl Span {
+    /// Catalog frames are one-based and inclusive. Native motion starts at zero.
+    pub fn native_frames(self) -> std::ops::Range<f32> {
+        let start = f32::from(self.first) - 1.;
+        start..f32::from(self.last)
+    }
 }
 
 /// One named fighter statistic exactly as loaded from the embedded data catalog.
@@ -64,78 +98,86 @@ impl MoveData {
     pub fn last_active(&self) -> Option<u16> {
         self.active.iter().map(|span| span.last).max()
     }
+}
 
-    /// Returns the observed recovery duration.
-    pub fn recovery(&self, observation: RecoveryObservation) -> Option<f32> {
-        let expected_status = match self.name.as_str() {
-            "Dash Attack" => status::ATTACK_DASH,
-            "Forward Tilt" => status::ATTACK_S3,
-            "Up Tilt" => status::ATTACK_HI3,
-            "Down Tilt" => status::ATTACK_LW3,
-            "Forward Smash" => status::ATTACK_S4,
-            "Down Smash" => status::ATTACK_LW4,
-            "Up Smash" => status::ATTACK_HI4,
-            _ => return None,
-        };
-        let total = self.total?;
-        let last_active = self.last_active()?;
+/// Numbered jab motions share the ATTACK status. They do not have entries
+/// in the catalog's motion lists. Never substitute one jab for another.
+fn jab_motion(motion: u64) -> Option<&'static str> {
+    use crate::shared::timing::motion_hash;
+    const JABS: [(u64, &str); 3] = [
+        (motion_hash("attack_11"), "Jab 1"),
+        (motion_hash("attack_12"), "Jab 2"),
+        (motion_hash("attack_13"), "Jab 3"),
+    ];
+    JABS.into_iter().find_map(|(hash, name)| (hash == motion).then_some(name))
+}
 
-        if !self.whiff_eligible || !self.motions.contains(&observation.motion) {
-            return None;
-        }
-        if observation.status != expected_status || !observation.grounded {
-            return None;
-        }
-        if observation.can_cancel
-            || observation.active_attack
-            || observation.registered_contact
-            || !observation.vulnerable
-        {
-            return None;
-        }
-        if !observation.frame.is_finite()
-            || observation.frame <= f32::from(last_active)
-            || !observation.end.is_finite()
-            || (observation.end - f32::from(total)).abs() > 2.0
-        {
-            return None;
-        }
-
-        crate::shared::observations::gameplay::recovery_frames(
-            observation.frame,
-            observation.end.min(f32::from(total)),
-            observation.cancel,
-            observation.rate,
-        )
-        .filter(|remaining| *remaining > 0.0)
+/// One timing lookup for spacing, shield and counter. Numbered jabs and
+/// angled attacks require an exact motion and the matching native status.
+pub(crate) fn observed_attack(kind: i32, status: i32, motion: u64) -> Option<&'static MoveData> {
+    use super::native_states::status as st;
+    use crate::shared::timing::motion_hash;
+    if let Some(name) = jab_motion(motion) {
+        return if status == st::ATTACK { named_move(kind, name) } else { None };
+    }
+    if let Some(data) = fighter(kind)?.move_for_motion(motion) {
+        return Some(data);
+    }
+    match status {
+        st::ATTACK_S3 if [motion_hash("attack_s3_hi"), motion_hash("attack_s3_lw")].contains(&motion) =>
+            named_move(kind, "Forward Tilt"),
+        st::ATTACK_S4_START | st::ATTACK_S4
+            if [motion_hash("attack_s4_hi"), motion_hash("attack_s4_lw")].contains(&motion) =>
+            named_move(kind, "Forward Smash"),
+        _ => None,
     }
 }
 
-/// Copied native facts used to verify that a grounded attack is in punishable recovery.
-#[derive(Clone, Copy, Debug)]
-pub struct RecoveryObservation {
-    /// Current native motion hash.
-    pub motion: u64,
-    /// Current native fighter status.
-    pub status: i32,
-    /// Whether the attacker is currently grounded.
-    pub grounded: bool,
-    /// Current motion frame.
-    pub frame: f32,
-    /// Current motion playback rate.
-    pub rate: f32,
-    /// Observed motion end frame.
-    pub end: f32,
-    /// Observed cancel-enable frame.
-    pub cancel: f32,
-    /// Whether the attacker can already cancel the move.
-    pub can_cancel: bool,
-    /// Whether an attack hitbox is still active.
-    pub active_attack: bool,
-    /// Whether the move has hit or been blocked.
-    pub registered_contact: bool,
-    /// Whether the attacker can currently be hit.
-    pub vulnerable: bool,
+/// Only counter startup may estimate an unlisted, unambiguous base special.
+pub(crate) fn counter_special(kind: i32, status: i32, motion: u64) -> Option<&'static MoveData> {
+    use super::native_states::status as st;
+    use crate::shared::timing::motion_hash;
+    let (prefix, ground, air) = match status {
+        st::SPECIAL_N => ("Neutral B", motion_hash("special_n"), motion_hash("special_air_n")),
+        st::SPECIAL_S => ("Side B", motion_hash("special_s"), motion_hash("special_air_s")),
+        st::SPECIAL_HI => ("Up B", motion_hash("special_hi"), motion_hash("special_air_hi")),
+        st::SPECIAL_LW => ("Down B", motion_hash("special_lw"), motion_hash("special_air_lw")),
+        _ => return None,
+    };
+    if motion != ground && motion != air { return None; }
+    unique(fighter(kind)?.moves.iter().filter(|m| m.name.starts_with(prefix)))
+}
+
+/// Resolve the last swing for spacing. A charge can still be held or released.
+pub fn spacing_attack(kind: i32, status: i32, motion: u64) -> Option<&'static MoveData> {
+    use super::native_states::status as st;
+    match status {
+        st::ATTACK_S4_START | st::ATTACK_S4_HOLD | st::ATTACK_LW4_START | st::ATTACK_LW4_HOLD
+            | st::ATTACK_HI4_START | st::ATTACK_HI4_HOLD => None,
+        st::ATTACK..=st::ATTACK_AIR => observed_attack(kind, status, motion),
+        _ => None,
+    }
+}
+
+/// Remaining lifetime of an already measured attack. A catalog gap permits
+/// current overlap only. An unlisted motion has no catalog bound.
+pub fn active_remaining(kind: i32, status: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {
+    if !crate::shared::timing::clock_known(motion, frame, rate) {
+        return None;
+    }
+    let data = observed_attack(kind, status, motion)?;
+    if !data.has_damage_data() {
+        return None;
+    }
+    let first = data.active.iter().min_by_key(|span| span.first)?.native_frames();
+    let end = if frame < first.start {
+        // A measured early activation still expires with the first swing.
+        first.end
+    } else {
+        data.active.iter().map(|span| span.native_frames())
+            .find(|window| window.contains(&frame)).map_or(frame, |window| window.end)
+    };
+    Some((end - frame) / rate)
 }
 
 /// Validated statistics and move data for one roster fighter.
@@ -149,6 +191,8 @@ pub struct FighterData {
     pub stats: Vec<Stat>,
     /// Validated move frame data.
     pub moves: Vec<MoveData>,
+    /// First defensive frame of an unconditional down-special counter.
+    pub counter_startup: Option<u8>,
 }
 
 impl FighterData {
@@ -291,7 +335,25 @@ fn parse_fighter(record: FighterRecord) -> Result<FighterData, String> {
         .map(|move_record| parse_move(&record.name, move_record))
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(FighterData { kind: record.kind, name: record.name, stats: record.stats, moves })
+    let counter_startup = defensive_startup(&moves);
+    Ok(FighterData { kind: record.kind, name: record.name, stats: record.stats, moves, counter_startup })
+}
+
+/// Only fixed down specials with explicit activation evidence qualify. Forms,
+/// loadout choices, directional belly armor and neutral specials need other facts.
+/// Never substitute the retaliation's first damaging frame.
+fn defensive_startup(moves: &[MoveData]) -> Option<u8> {
+    let counter = unique(moves.iter().filter(|m| {
+        m.name.starts_with("Down B (") && m.name != "Down B (Gut Check)"
+            && !m.name.contains(',')
+            && m.raw.iter().any(|stat| stat.key == "startup"
+                && matches!(stat.value.split_once(' '), Some((_, label)) if
+                    label.eq_ignore_ascii_case("(start of counter)")
+                    || label.eq_ignore_ascii_case("(start of counter/reflect)")))
+    }))?;
+    let raw = counter.raw.iter().find(|stat| stat.key == "startup")?;
+    let frames = raw.value.split_once(' ')?.0.parse::<u8>().ok()?;
+    (1..=12).contains(&frames).then_some(frames)
 }
 
 /// Validates one serialized move and converts its active frames and motion IDs.
@@ -418,15 +480,15 @@ fn unique<'a, T>(mut matches: impl Iterator<Item = &'a T>) -> Option<&'a T> {
 #[path = "../../tests/unit/fighter_data_grab_reference_cache.rs"]
 mod grab_reference_cache_tests;
 
-/// First hit used by the roster's startup tables, not an alternate move request.
-pub(crate) fn first_tilt_name(kind: i32, tilt: &'static str) -> &'static str {
-    use crate::fighters::fighter_kinds::*;
-    match (kind, tilt) {
-        (SNAKE | PIRANHA_PLANT, "Forward Tilt") => "Forward Tilt 1",
-        (SIMON | RICHTER, "Down Tilt") => "Down Tilt 1",
-        (KEN | RYU, "Down Tilt") => "Down Tilt (Light)",
-        (KEN | RYU, "Up Tilt") => "Up Tilt (Light)",
-        (KAZUYA, "Up Tilt") => "Up Tilt (Twin Pistons)",
-        _ => tilt,
-    }
+/// A single unmodified tilt tap selects the standard, first or light hit.
+/// Only admit unambiguous catalog entries. Distance and equipment variants
+/// require additional native facts, even when several share a startup.
+pub(crate) fn first_tilt(kind: i32, tilt: &str) -> Option<&'static MoveData> {
+    unique(fighter(kind)?.moves.iter().filter(|data| {
+        matches!(data.name.strip_prefix(tilt), Some("" | " 1" | " (Light)"))
+            || matches!((tilt, data.name.as_str()),
+                ("Up Tilt", "Up Tilt (Twin Pistons)")
+                | ("Forward Tilt", "Forward Tilt (Oni Front Kick)")
+                | ("Down Tilt", "Down Tilt (Neijiri Uraken)"))
+    }))
 }

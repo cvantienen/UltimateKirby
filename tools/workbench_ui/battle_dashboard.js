@@ -69,7 +69,23 @@ function channelPad(parent, channel, input) {
   drawPad(parent, input.sticks, bits, channel === "Mapped" ? 128 : 1);
 }
 
+// A synchronized poll travels in a later frame. Match its original observation
+// within this recording window, including the generation when a new match starts.
+function inputPolls(row) {
+  if (row.match_class === 'spectating' || row.update == null || row.global_counter == null) return [];
+  const polls = [];
+  for (const carrier of records) {
+    if (carrier.generation !== row.generation || carrier.is_frame === false) continue;
+    for (const poll of carrier.synchronized_inputs ?? []) {
+      if (poll.update === row.update && poll.global_counter === row.global_counter && poll.object != null)
+        polls.push(poll);
+    }
+  }
+  return polls;
+}
+
 function playerHud(row) {
+  const polls = inputPolls(row);
   const cards = document.createDocumentFragment();
   $('input-summary').textContent = row.noFrame ? 'No battle frame' :
     `${row.match_class === 'spectating' ? 'Spectating · ' : ''}${inputCoverage(row)} with buttons + both sticks · game inputs only${row.is_frame === false ? ' · last frame' : ''}`;
@@ -95,8 +111,8 @@ function playerHud(row) {
     }
     node('p', nativeInputLabel(input), card);
     drawPad(card, input.sticks, input.buttons);
-    const poll = row.match_class !== 'spectating' && row.synchronized_inputs?.findLast(p => p.object === id);
-    if (poll) {
+    for (const poll of polls) {
+      if (poll.object !== id || (entry != null && poll.entry !== entry)) continue;
       const inputs = node("details", "", card);
       node("summary", `Entry ${poll.entry} · Controller ${poll.index} · Input tick ${poll.global_counter}`, inputs);
       node("p", `NPad ${poll.npad} · Style ${poll.style} · Assistance flags ${poll.flags ?? "unreported"}`, inputs);

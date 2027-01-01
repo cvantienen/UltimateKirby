@@ -1055,6 +1055,7 @@ Lucina,lucina,22,auto_react,auto_roll,Down tilt,false,0,240,,True,,auto_roll:10:
 Lucina,lucina,22,auto_react,auto_spot_dodge,Up-B,false,0,240,,True,,auto_spot_dodge:10:12,,input:b:0:1:4
 Lucina,lucina,22,auto_react,auto_air_dodge,Up tilt,false,0,240,,True,,auto_air_dodge:14:16,,opponent_input:a:0:0.6:1
 Lucina,lucina,22,auto_react,auto_grab_dodged,Up-B,false,0,240,,True,,auto_grab_dodged:10:12,,input:b:0:1:4
+Lucina,lucina,22,y,__builtin_counter_hold,Built-in: Counter (hold),true,,,,,,,counter_hold,
 Luigi,luigi,9,neutral,nair,Nair,false,0,3600,60,,,,,"short_hop:1, drift:opponent:0.5:10, opponent_input:a:0:0:1"
 Luigi,luigi,9,neutral,down_tilt,F ball Grab,false,0,3600,60,,,,,"opponent_input:b:0:0:4, range:fighter_range, wait:30, input:r:0:0:1"
 Luigi,luigi,9,neutral,forward_tilt,dash,true,20,3600,60,,,,,"drift:opponent:1:4, opponent_input:a:0.6:0:4"

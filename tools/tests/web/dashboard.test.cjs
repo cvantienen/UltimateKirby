@@ -812,10 +812,17 @@ test('inherited fighter settings only become overrides on explicit request', () 
 test('retired specialist fields stay in saved text without becoming editable actions', () => {
   const w = dashboard(), d = w.document;
   const draft = '[lucina.settings]\ncounter_startup=6\nreflect_default=true\ntilt_turn_down=true\n[lucina.y.old]\nbuiltin="counter_hold"\n';
-  w.applyResult({result_id:'loaded', action:'editor-load', result:{load_id:'l', fighters:['lucina'], source:'local', draft}});
+  w.applyResult({result_id:'loaded', action:'editor-load', result:{load_id:'l', fighters:['lucina'], source:'local', counter_startup:6, draft}});
   const settings = d.getElementById('sequenceBuilder').textContent;
+  assert.equal(d.getElementById('editorText').value, draft);
   assert.doesNotMatch(settings, /Counter startup|Reflect default|lucina\.y\.old/);
   assert.match(settings, /Tilt turn down/);
-  assert.equal(d.getElementById('editorText').value, draft);
+  assert.match(settings, /Hold to counter activates on frame 6\. Assign it to Y/);
+  w.applyResult({result_id:'saved', action:'editor-load', result:{load_id:'m', fighters:['lucina'], source:'local',
+    counter_startup:6, draft:draft + 'default=true\n'}});
+  assert.match(d.getElementById('sequenceBuilder').textContent, /frame 6\. Saved on Y/);
+  w.applyResult({result_id:'other', action:'editor-load', result:{load_id:'n', fighters:['mario'], source:'local',
+    draft:'[mario.settings]\ntilt_turn_down=true\n'}});
+  assert.doesNotMatch(d.getElementById('sequenceBuilder').textContent, /Hold to counter/);
   w.close();
 });

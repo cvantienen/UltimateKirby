@@ -1,5 +1,5 @@
 #[test]
-fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
+fn l_stays_reserved_and_disarmed_through_navigation_and_close() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
     for allow_editing in [false, true] {
         let p = neutral_presets();
@@ -40,7 +40,7 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
             assert_eq!(out.buttons.held & MAPPER_L, 0);
             assert_eq!(out.buttons.pressed & MAPPER_L, 0);
             if buttons == MAPPER_L && step > 0 {
-                assert!(m.ledge_held(buttons));
+                assert!(!m.ledge_held(buttons));
             }
         }
         if !allow_editing {
@@ -58,10 +58,10 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
             let consumed = m.input_with_editing(MAPPER_L, &p, false);
             assert_ne!(consumed & MAPPER_L, 0);
             assert!(
-                m.ledge_held(MAPPER_L),
-                "cancel={}, ready={:x}, hidden={}, native={:x}, preview={:?}",
+                !m.ledge_held(MAPPER_L),
+                "cancel={}, ready={}, hidden={}, native={:x}, preview={:?}",
                 m.cancel_pending,
-                m.trigger_ready,
+                m.ledge_ready,
                 m.menu_hidden,
                 m.native_buttons(MAPPER_L),
                 m.preview_slot
@@ -71,7 +71,7 @@ fn l_stays_reserved_and_armed_hidden_compact_navigation_and_page_switches() {
 }
 
 #[test]
-fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
+fn full_editor_reserves_l_and_pauses_ledge_helper() {
     let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
@@ -82,7 +82,7 @@ fn full_editor_reserves_native_l_but_preserves_ledge_helper() {
     let consumed = m.input(MAPPER_L, &p);
     assert!(m.recipe_editing);
     assert_ne!(consumed & MAPPER_L, 0);
-    assert!(m.ledge_held(MAPPER_L));
+    assert!(!m.ledge_held(MAPPER_L));
 }
 
 #[test]
@@ -106,21 +106,21 @@ fn editor_back_keeps_owned_buttons_quarantined_until_their_release() {
     assert_eq!(
         m.input(MAPPER_X, &p) & MAPPER_X,
         0,
-        "the action menu does not capture gameplay face buttons"
+        "page controls leave gameplay face buttons available"
     );
     m.input(0, &p);
     assert_eq!(m.input(MAPPER_X, &p) & MAPPER_X, 0);
 }
 
 #[test]
-fn l_press_arms_ledge_trap_without_resetting_menu_state() {
+fn l_press_navigates_without_arming_ledge_trap() {
     let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input(0, &p);
     m.menu_hidden = false;
     let consumed = m.input(MAPPER_L, &p);
     assert!(!m.cancel_pending);
-    assert!(m.ledge_held(MAPPER_L));
+    assert!(!m.ledge_held(MAPPER_L));
     assert_ne!(consumed & MAPPER_L, 0);
     m.input(0, &p);
     assert!(!m.cancel_pending);
@@ -128,11 +128,11 @@ fn l_press_arms_ledge_trap_without_resetting_menu_state() {
     m.input(MAPPER_L, &p);
     assert!(!m.cancel_pending); // Visible-menu L navigation preserves the active tools.
     m.input(MAPPER_L, &p);
-    assert!(m.ledge_held(MAPPER_L));
+    assert!(!m.ledge_held(MAPPER_L));
 }
 
 #[test]
-fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() {
+fn match_cursor_pages_and_close_suppress_held_l_without_rebuilding_values() {
     let p = neutral_presets();
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
@@ -152,9 +152,9 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     assert_eq!(m.content_revision, content);
     assert!(m.revision > revision);
     assert_eq!(m.choices, choices);
-    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
+    assert!(!m.ledge_held(MAPPER_L | DPAD_DOWN));
     m.input_with_editing(MAPPER_L, &p, false);
-    select_menu_action(&mut m, &p, "Button bindings", false);
+    battle_page(&mut m, &p, 1);
     assert!(m.button_menu);
     assert!(!m.cancel_pending);
     assert!(m.content_revision > content);
@@ -162,7 +162,7 @@ fn match_cursor_pages_and_close_keep_held_l_running_without_rebuilding_values() 
     m.input_with_editing(MAPPER_L | MAPPER_MINUS, &p, false);
     assert!(m.menu_hidden);
     assert!(!m.cancel_pending);
-    assert!(m.ledge_held(MAPPER_L | MAPPER_MINUS));
+    assert!(!m.ledge_held(MAPPER_L | MAPPER_MINUS));
     assert!(m.editor.is_none() && m.catalog.is_none());
 }
 #[test]
@@ -187,7 +187,10 @@ fn match_single_choice_swap_is_noop_and_unavailable_choice_does_not_claim_first_
 }
 #[test]
 fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
-    let p = kirby_presets("[kirby.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.neutral.b]\nname=Second\nstart_delay=2\nactions=press:b:7\n[kirby.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_special:3\n[kirby.x.two]\nname=Button Two\nstart_delay=0\nactions=press:r:4\n");
+    let p = fixture_presets(&format!("[{FIXTURE_NAME}.neutral.a]\nname=First\nstart_delay=0\ndefault=true\nactions=press:a:3\n\
+         [{FIXTURE_NAME}.neutral.b]\nname=Second\nstart_delay=2\nactions=press:b:7\n\
+         [{FIXTURE_NAME}.x.one]\nname=Button One\nstart_delay=0\ndefault=true\nactions=up_special:3\n\
+         [{FIXTURE_NAME}.x.two]\nname=Button Two\nstart_delay=0\nactions=press:r:4\n"));
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -198,7 +201,7 @@ fn match_choice_switches_match_actual_timeline_and_require_fresh_dpad_edges() {
     ] {
         if slot.is_button() {
             m.input_with_editing(0, &p, false);
-            select_menu_action(&mut m, &p, "Button bindings", false);
+            battle_page(&mut m, &p, 1);
         }
         m.row = row;
         for _ in 0..5 {
@@ -264,7 +267,7 @@ fn match_assist_switches_toggle_exactly_one_mode_once_per_press() {
     m.input_with_editing(MAPPER_MINUS, &p, false);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(0, &p, false);
-    select_menu_action(&mut m, &p, "Assist settings", false);
+    battle_page(&mut m, &p, 2);
     assert!(m.modes_menu);
     for (index, row) in rows.into_iter().enumerate() {
         assert!(m.row_visible(row));
@@ -327,9 +330,10 @@ fn match_all_supported_saved_slots_select_the_matching_payload() {
         "l3",
         "r3",
     ] {
-        source.push_str(&format!("[kirby.{slot}.one]\nname={slot} One\nstart_delay=0\ndefault=true\nactions=press:a:3\n[kirby.{slot}.two]\nname={slot} Two\nstart_delay=2\nactions=press:b:7\n"));
+        source.push_str(&format!("[{FIXTURE_NAME}.{slot}.one]\nname={slot} One\nstart_delay=0\ndefault=true\nactions=press:a:3\n\
+         [{FIXTURE_NAME}.{slot}.two]\nname={slot} Two\nstart_delay=2\nactions=press:b:7\n"));
     }
-    let p = kirby_presets(&source);
+    let p = fixture_presets(&source);
     let mut m = MenuSelection::new(&p);
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);
@@ -388,7 +392,7 @@ fn held_ledge_trap_distinguishes_menu_navigation_from_gameplay_dpad() {
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_L | DPAD_DOWN, &p, false);
     assert!(!m.cancel_pending);
-    assert!(m.ledge_held(MAPPER_L | DPAD_DOWN));
+    assert!(!m.ledge_held(MAPPER_L | DPAD_DOWN));
     let row = m.row;
     m.input_with_editing(0, &p, false);
     let consumed = m.input_with_editing(DPAD_DOWN, &p, false);
@@ -398,7 +402,7 @@ fn held_ledge_trap_distinguishes_menu_navigation_from_gameplay_dpad() {
     m.input_with_editing(0, &p, false);
     assert!(!m.ledge_held(0));
     m.input_with_editing(MAPPER_L | MENU_STICK_CLICK, &p, false);
-    assert!(m.ledge_held(MAPPER_L | MENU_STICK_CLICK));
+    assert!(!m.ledge_held(MAPPER_L | MENU_STICK_CLICK));
     assert!(!m.l_spacing_selected());
     m.input_with_editing(0, &p, false);
     m.input_with_editing(MAPPER_MINUS, &p, false);

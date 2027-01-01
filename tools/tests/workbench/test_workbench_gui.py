@@ -345,13 +345,13 @@ class GuiTests(unittest.TestCase):
         fighters.mkdir(parents=True)
         (fighters / 'kirby.toml').write_text('[kirby.settings]\n')
         device.read = lambda path, limit: None
+        device.names = lambda path: []
         with patch.object(workbench.tool_paths, 'release_root', return_value=package), \
              patch.object(workbench.deployment, 'upload_payloads', return_value=[]), \
-             patch.object(workbench.deployment, 'deploy', return_value=None), \
-             patch.object(workbench.transfer, 'commit', return_value={}) as commit:
+             patch.object(device, 'deploy_with_config', create=True, return_value={}) as commit:
             self.gui.perform({'action': 'upload', 'version': '2.2.5', 'target': 'switch2',
                               'ready': True, 'replace_fighters': True, 'replace_config': True})
-        self.assertEqual(list(commit.call_args.args[0].source_files), ['fighters/kirby.toml'])
+        self.assertEqual(list(commit.call_args.args[1].source_files), ['fighters/kirby.toml'])
         log = Path(history.rows()[-1]['log']).read_text()
         self.assertIn(str(fighters.parent), log)
         self.assertIn('1 changed, 0 identical', log)

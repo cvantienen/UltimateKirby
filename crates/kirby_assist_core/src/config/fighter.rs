@@ -2,8 +2,6 @@
 //! Stable menu/file fields and their policy conversion share this module.
 //! `Tuning` applies overrides with the shared `DEFAULTS` fallbacks.
 use crate::assistance::posture;
-use crate::fighters::fighter_profiles::tilt_turn_down_default;
-use crate::config::settings::AssistSettings;
 
 // Runtime checks use the same limits as the editor.
 pub const MIN_GRAB_DODGE_LOOKAHEAD_FRAMES: f32 = FIELDS[GRAB_DODGE_LOOKAHEAD].bounds.0;
@@ -70,12 +68,12 @@ include!(concat!(env!("OUT_DIR"), "/fighter_settings.rs"));
 
 /// The two independent damage controls always use DI, then SDI.
 pub const DAMAGE_STICKS: [usize; 2] = [AUTO_DI_DEFAULT, AUTO_SDI_DEFAULT];
+pub const DAMAGE_DEFAULTS: [bool; 2] = [DEFAULTS[AUTO_DI_DEFAULT] == 1., DEFAULTS[AUTO_SDI_DEFAULT] == 1.];
 
 /// Optional per-fighter overrides for input-assistance policy values.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tuning(
     /// Per-field optional tuning overrides in schema order.
-    #[serde(with = "serde_big_array::BigArray")]
     pub [Option<f32>; COUNT],
 );
 /// Resolved numeric tuning values after defaults and fighter overrides are applied.
@@ -161,9 +159,9 @@ impl Tuning {
     }
 
     /// Resolves which physical C-stick tilts should face the opponent.
-    pub fn tilt_turn(self, kind: i32) -> posture::TiltSettings {
+    pub fn tilt_turn(self) -> posture::TiltSettings {
         posture::TiltSettings {
-            down: self.value(TILT_TURN_DOWN, f32::from(tilt_turn_down_default(kind))) == 1.0,
+            down: self.get(TILT_TURN_DOWN) == 1.0,
             forward: self.get(TILT_TURN_FORWARD) == 1.0,
             up: self.get(TILT_TURN_UP) == 1.0,
         }
@@ -190,7 +188,7 @@ impl Tuning {
     pub fn dodge_lookahead(&self) -> f32 {
         self.get(GRAB_DODGE_LOOKAHEAD)
     }
-    pub fn defense_envelope(&self, _kind: i32) -> crate::assistance::autopilot_guard::Envelope {
+    pub fn defense_envelope(&self) -> crate::assistance::autopilot_guard::Envelope {
         use crate::assistance::autopilot_guard::Envelope;
         Envelope { forecast: self.get(SHIELD_FORECAST) }
     }
@@ -255,13 +253,6 @@ impl Tuning {
         self.0[index] = Self::checked_value(index, value)?;
         Ok(())
     }
-    /// Returns the resolved tuning values.
-    pub fn values(settings: AssistSettings) -> Values {
-        let mut values = DEFAULTS;
-        values[TILT_TURN_DOWN] = f32::from(tilt_turn_down_default(settings.fighter_kind));
-        Values(values)
-    }
-
 }
 
 #[cfg(test)]

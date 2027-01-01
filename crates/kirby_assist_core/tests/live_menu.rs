@@ -14,7 +14,6 @@ mod live_menu;
 mod view;
 use view::PanelWidget;
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
-use kirby_assist_core::sequence_config::Catalog;
 use kirby_assist_core::settings_menu::{MenuRow, MenuSelection, RecipePanel};
 
 #[test]
@@ -22,7 +21,7 @@ fn flat_pages_include_fighter_groups_and_telemetry_without_hold_to_enter() {
     use kirby_assist_core::settings_menu::{MenuSelection, MENU_STICK_CLICK};
     use kirby_assist_core::shared::native_input::*;
     let profiles = FighterProfiles::default();
-    let profile = profiles.profile(6).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let presets = &profile.menu_options;
     let mut selection = MenuSelection::new(presets);
     selection.set_training_category(0);
@@ -75,7 +74,7 @@ fn telemetry_requires_visible_action_confirmation_and_toggles_once_per_click() {
     use kirby_assist_core::shared::native_input::*;
     let _guard = live_menu::save_test_guard();
     let profiles = FighterProfiles::default();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut selection = MenuSelection::new(presets);
     selection.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
     let toggle = selection.command_labels().iter().position(|s| s == "Toggle TCP telemetry").unwrap();
@@ -115,22 +114,15 @@ fn telemetry_requires_visible_action_confirmation_and_toggles_once_per_click() {
     }
 }
 
-fn menu_with_jump_choices() -> live_menu::SettingsMenu {
-    PROFILES.get_or_init(|| {
-        let catalog = kirby_assist_core::sequence_config::Catalog::parse(
-            "[kirby.jump.first]\nstart_delay=0\nactions=short_hop\n[kirby.jump.second]\nstart_delay=0\nactions=neutral_air\n",
-        ).unwrap();
-        let mut profiles = FighterProfiles::default();
-        profiles.add_sequence_choices(&catalog).unwrap();
-        profiles
-    });
+fn host_menu() -> live_menu::SettingsMenu {
+    PROFILES.get_or_init(FighterProfiles::default);
     live_menu::SettingsMenu::default()
 }
 
 #[test]
 fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_scope() {
     let _save_guard = live_menu::save_test_guard();
-    let mut menu = menu_with_jump_choices();
+    let mut menu = host_menu();
     let mut input = live_menu::MenuInput {
         available: true,
         bindings_blocked: true,
@@ -146,7 +138,7 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
     menu.input(input);
     assert_ne!(menu.consumed & input.buttons, 0);
     assert!(!menu.ledge_held);
-    input.fighter_kind = Some(5);
+    input.fighter_kind = Some(FIXTURE_KIND);
     input.buttons = 0;
     input.physical = 0;
     menu.begin_match();
@@ -168,10 +160,10 @@ fn scene_menu_opens_before_a_fighter_and_survives_match_exit_without_gameplay_sc
 fn stream_only_preserves_menu_navigation_and_does_not_consume_fighter_bindings() {
     use kirby_assist_core::shared::native_input::*;
     let _guard = live_menu::save_test_guard();
-    let mut menu = menu_with_jump_choices();
+    let mut menu = host_menu();
     let sample = |menu: &mut live_menu::SettingsMenu, buttons| {
         menu.input(live_menu::MenuInput {
-            available: true, gameplay: true, fighter_kind: Some(6), buttons, physical: buttons,
+            available: true, gameplay: true, fighter_kind: Some(FIXTURE_KIND), buttons, physical: buttons,
             training: true, ..Default::default()
         });
     };
@@ -199,11 +191,11 @@ fn stream_only_preserves_menu_navigation_and_does_not_consume_fighter_bindings()
 fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_L, MAPPER_MINUS, MAPPER_ZR};
     let _save_guard = live_menu::save_test_guard();
-    let mut menu = menu_with_jump_choices();
+    let mut menu = host_menu();
     let sample = |menu: &mut live_menu::SettingsMenu, buttons| {
         menu.input(live_menu::MenuInput {
             available: true, gameplay: true, bindings_blocked: false, safety_jump: false,
-            fighter_kind: Some(6), buttons, physical: buttons,
+            fighter_kind: Some(FIXTURE_KIND), buttons, physical: buttons,
             layout: kirby_assist_core::shared::native_input::ControlLayout::Default,
             base: AssistSettings::default(), mash_default: true, grab_default: true,
             tech_default: true, damage_defaults: [true, true], training: true,
@@ -215,16 +207,16 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
     assert!(menu.manual_assist());
     assert!(menu.combo_assist());
     let posture = menu.posture_modes();
-    let damage = menu.damage_sticks(6, [false, false]);
+    let damage = menu.damage_sticks(FIXTURE_KIND, [false, false]);
     for _ in 0..8 {
         sample(&mut menu, MAPPER_L);
         assert!(!sample(&mut menu, MAPPER_L | MAPPER_ZR), "navigation must not cancel manual tools");
         assert_eq!(menu.gameplay_buttons() & MAPPER_ZR, 0, "page switch cannot signal shield");
-        assert!(menu.ledge_held);
+        assert!(!menu.ledge_held);
         assert!(menu.auto_tech(false));
         assert!(menu.grab_dodge_enabled());
         assert_eq!(menu.posture_modes(), posture);
-        assert_eq!(menu.damage_sticks(6, [false, false]), damage);
+        assert_eq!(menu.damage_sticks(FIXTURE_KIND, [false, false]), damage);
         sample(&mut menu, 0);
         sample(&mut menu, MAPPER_ZR);
         assert_ne!(menu.gameplay_buttons() & MAPPER_ZR, 0, "manual shield still works");
@@ -238,11 +230,11 @@ fn live_adapter_keeps_fighter_assists_available_across_all_menu_categories() {
 #[test]
 fn inherited_damage_defaults_invalidate_content_only_when_changed() {
     let _save_guard = live_menu::save_test_guard();
-    let mut menu = menu_with_jump_choices();
+    let mut menu = host_menu();
     let mut input = live_menu::MenuInput {
         available: true,
         gameplay: true,
-        fighter_kind: Some(6),
+        fighter_kind: Some(FIXTURE_KIND),
         mash_default: true,
         grab_default: true,
         tech_default: true,
@@ -259,17 +251,17 @@ fn inherited_damage_defaults_invalidate_content_only_when_changed() {
     assert_eq!(menu.test_view_revision(), changed, "unchanged defaults must not rebuild every poll");
 }
 
+mod support;
+use support::FIXTURE_KIND;
+
 fn profiles() -> FighterProfiles {
-    let source = Catalog::parse("[bowser.neutral.first]\nname=First / recipe\nstart_delay=0\nactions=grab:4\n[bowser.neutral.second]\nname=Second recipe\nstart_delay=0\nactions=up_special:4\n").unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&source).unwrap();
-    profiles
+    support::menu_profiles("First / recipe")
 }
 
 #[test]
 fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
@@ -301,7 +293,7 @@ fn appearance_widgets_follow_ordered_fields_and_narrow_width_range() {
 #[test]
 fn cached_options_match_controller_order_and_hide_the_blank_quick_template() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.input_with_editing(0, &profile.menu_options, false);
     menu.input_with_editing(kirby_assist_core::shared::native_input::MAPPER_MINUS, &profile.menu_options, false);
@@ -322,7 +314,7 @@ fn cached_options_match_controller_order_and_hide_the_blank_quick_template() {
 #[test]
 fn reused_snapshot_refreshes_selected_option_and_keeps_owned_options() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.input_with_editing(0, &profile.menu_options, false);
     let slot = MenuRow::Neutral.slot().unwrap();
@@ -338,7 +330,7 @@ fn reused_snapshot_refreshes_selected_option_and_keeps_owned_options() {
 #[test]
 fn button_options_use_source_overrides_and_deduplicate_builtin_choices() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let menu = MenuSelection::new(&profile.menu_options);
     let slot = PresetSlot::X;
     let options = menu.visible_choice_labels(&profile.menu_options, slot);
@@ -358,7 +350,7 @@ fn button_options_use_source_overrides_and_deduplicate_builtin_choices() {
 fn widget_semantics_do_not_depend_on_display_text_or_headers() {
     use kirby_assist_core::settings_menu::{PanelRow, PanelWidget as Widget};
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let menu = MenuSelection::new(&profile.menu_options);
     let panel = RecipePanel {
         header: vec!["Changed wording".into()],
@@ -381,7 +373,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
     use kirby_assist_core::shared::native_input::MAPPER_L;
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.input_with_editing(0, &profile.menu_options, true);
     menu.menu_hidden = false;
@@ -394,18 +386,22 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
         menu.input_with_editing(MAPPER_L, presets, true);
         menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
         menu.input_with_editing(MAPPER_L, presets, true);
-        for _ in 0..2 {
-            if menu.menu_actions().contains(&label) { break; }
-            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
+        let choose = |menu: &mut MenuSelection, index: usize| {
+            for _ in 0..index {
+                menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
+                menu.input_with_editing(MAPPER_L, presets, true);
+            }
+            menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
             menu.input_with_editing(MAPPER_L, presets, true);
+        };
+        let actions = menu.menu_actions();
+        if let Some(index) = actions.iter().position(|action| *action == label) {
+            choose(menu, index);
+        } else {
+            choose(menu, actions.iter().position(|action| *action == "Sequence").unwrap());
+            let index = menu.command_labels().iter().position(|action| action == label).unwrap();
+            choose(menu, index);
         }
-        let index = menu.menu_actions().iter().position(|action| *action == label).unwrap();
-        for _ in 0..index {
-            menu.input_with_editing(MAPPER_L | kirby_assist_core::shared::native_input::MAPPER_DPAD_RIGHT, presets, true);
-            menu.input_with_editing(MAPPER_L, presets, true);
-        }
-        menu.input_with_editing(MAPPER_L | MENU_STICK_CLICK, presets, true);
-        menu.input_with_editing(MAPPER_L, presets, true);
     };
     command(&mut menu, "Edit sequence");
     command(&mut menu, "Rename sequence");
@@ -434,7 +430,7 @@ fn rename_and_delete_fields_use_core_state_without_parsing_name_punctuation() {
 fn recipe_producer_preserves_units_and_stable_field_identity() {
     use kirby_assist_core::settings_menu::{PanelField, PanelWidget as Widget};
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.training_categories_active = false;
     menu.quick_menu = false;
@@ -486,7 +482,7 @@ fn button_picker_state_is_explicit_not_inferred_from_its_label() {
 #[test]
 fn every_page_has_aligned_rows_without_changing_selection() {
     let profiles = profiles();
-    let profile = profiles.profile(15).unwrap();
+    let profile = profiles.profile(FIXTURE_KIND).unwrap();
     let mut menu = MenuSelection::new(&profile.menu_options);
     menu.menu_hidden = false;
     for category in 0..MenuSelection::TRAINING_CATEGORIES.len() {
@@ -518,14 +514,14 @@ fn invalid_authored_widget_text_keeps_its_row_and_focus() {
 }
 
 #[test]
-fn disconnect_during_confirmation_cannot_run_another_tcp_command() {
+fn disconnect_during_confirmation_cannot_save_settings() {
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     use kirby_assist_core::shared::native_input::*;
     let profiles = FighterProfiles::default();
-    let presets = profiles.profile(6).unwrap().menu_options;
+    let presets = profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut menu = MenuSelection::new(&presets);
     menu.menu_hidden = false;
-    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.sync_menu_controllers(0, 0b11);
     for key in [0, MAPPER_L, MAPPER_L | MENU_STICK_CLICK, MAPPER_L, MAPPER_L | MENU_STICK_CLICK] {
         menu.input(key, &presets);
@@ -534,7 +530,7 @@ fn disconnect_during_confirmation_cannot_run_another_tcp_command() {
     menu.sync_menu_controllers(0, 0);
     menu.input(MAPPER_L, &presets);
     assert!(menu.menu_action_cursor.is_none() && menu.dropdown_title().is_none());
-    assert!(!menu.editor_toggle_requested && menu.player_request.is_none());
+    assert!(!menu.save_settings_requested && menu.player_request.is_none());
     assert!(!menu.menu_actions().contains(&"Controller"));
 }
 
@@ -543,7 +539,7 @@ fn losing_reader_during_a_click_does_not_confirm_save_instead() {
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     use kirby_assist_core::shared::native_input::*;
     let profiles = FighterProfiles::default();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
     menu.menu_hidden = false;
     menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
@@ -565,9 +561,9 @@ fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
     use kirby_assist_core::settings_menu::MENU_STICK_CLICK;
     use kirby_assist_core::shared::native_input::*;
     let profiles = FighterProfiles::default();
-    let presets = &profiles.profile(6).unwrap().menu_options;
+    let presets = &profiles.profile(FIXTURE_KIND).unwrap().menu_options;
     let mut menu = MenuSelection::new(presets);
-    menu.set_training_category(MenuSelection::TELEMETRY_CATEGORY);
+    menu.set_training_category(MenuSelection::APPEARANCE_CATEGORY);
     menu.menu_hidden = false;
     menu.connected_players = 0b1001;
     let click = |menu: &mut MenuSelection, key| {
@@ -577,7 +573,7 @@ fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
     menu.input(0, presets);
     menu.input(MAPPER_L, presets);
     click(&mut menu, MENU_STICK_CLICK);
-    let index = menu.command_labels().iter().position(|s| s == "Switch controller...").unwrap();
+    let index = menu.command_labels().iter().position(|s| s == "Switch pad").unwrap();
     for _ in 0..index { click(&mut menu, MAPPER_DPAD_RIGHT); }
     click(&mut menu, MENU_STICK_CLICK);
     assert_eq!(menu.command_labels(), ["P1 - active", "P4"]);
@@ -587,4 +583,26 @@ fn controller_picker_shows_only_connected_players_and_confirms_one_request() {
     assert_eq!(menu.player_request, Some(3));
     menu.input(0, presets);
     assert_eq!(menu.player_request, None);
+}
+
+
+#[test]
+fn settings_and_connections_have_distinct_commands_and_stable_page_ids() {
+    let mut menu = MenuSelection::default();
+    menu.menu_hidden = false;
+    menu.set_training_category(4);
+    menu.sync_menu_controllers(0, 1);
+    assert_eq!(menu.menu_actions(), ["Save settings"]);
+    menu.sync_menu_controllers(0, 3);
+    assert_eq!(menu.menu_actions(), ["Controller", "Save settings"]);
+    menu.set_training_category(5);
+    assert_eq!(menu.menu_actions(), ["Toggle Live Editor", "Toggle Assist sampling", "Toggle TCP telemetry"]);
+    menu.sync_reader_controls(false, true);
+    assert_eq!(menu.menu_actions(), ["Toggle Live Editor"]);
+    menu.set_training_category(6);
+    assert!(menu.menu_actions().is_empty());
+    let rows = MenuSelection::ASSIST_ROWS;
+    let split = rows.partition_point(|row| MenuSelection::tuning_toggle_index(*row).is_none());
+    assert!(split > 0 && split < rows.len());
+    assert!(rows[split..].iter().all(|row| MenuSelection::tuning_toggle_index(*row).is_some()));
 }

@@ -342,6 +342,7 @@ impl ManualFrame {
 pub struct ManualOverlay {
     buttons: MapperButtonOverlay,
     last_requested: u32,
+    last_owner: Option<crate::assistance::controller::action_owner::Owner>,
     guard_handoff: AssistGuardHandoff,
     had_stick_override: bool,
 }
@@ -352,8 +353,14 @@ impl ManualOverlay {
     }
 
     pub fn previously_held(&self, buttons: u32) -> bool {
+        self.held_before(self.last_owner, buttons)
+    }
+
+    /// A new owner needs a fresh button edge. Preserve holds within one sequence.
+    pub fn held_before(&self, owner: Option<crate::assistance::controller::action_owner::Owner>, buttons: u32) -> bool {
         use crate::shared::native_input::{SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS};
-        let previous = self.buttons.previous_manual_buttons();
+        let mut previous = self.buttons.previous_manual_buttons();
+        if owner != self.last_owner { previous |= self.last_requested; }
         // Switching physical sources does not release the shared mapped action.
         previous & buttons != 0
             || [SEQUENCE_GRAB_BUTTONS, SEQUENCE_JUMP_BUTTONS]
@@ -371,11 +378,11 @@ impl ManualOverlay {
         use crate::assistance::controller::action_owner::Owner;
         use crate::shared::native_input::{MAPPER_A, MAPPER_B};
         let pulse = match owner {
-            Some(Owner::Counter | Owner::Reflect) => MAPPER_B,
+            Some(Owner::Counter) => MAPPER_B,
             Some(Owner::Spacing) => MAPPER_A,
             _ => return false,
         };
-        self.previously_held(requested & pulse)
+        self.held_before(owner, requested & pulse)
     }
 
     /// Do not turn an old held shield into a new dodge when automation releases it.
@@ -389,6 +396,7 @@ impl ManualOverlay {
     ) -> ManualFrame {
         use crate::assistance::controller::{action_owner::Owner, mode_rules::ModeRules};
         use crate::shared::native_input::{fully_owned, SEQUENCE_GUARD_BUTTONS, SEQUENCE_GUARD_INPUTS};
+        self.last_owner = owner;
         let tech = owner == Some(Owner::Safety);
         let blocked = self.guard_handoff.sample(
             tech || owner.is_some_and(ModeRules::automatic) || fully_owned(output.owned),
@@ -491,24 +499,14 @@ mod takeover {
     pub struct ManualTakeover {
         previous: Option<(u32, [f32; 4])>,
         epoch: u64,
-        action_epoch: u64,
     }
     impl ManualTakeover {
         pub const fn new() -> Self {
-            Self { previous: None, epoch: 0, action_epoch: 0 }
+            Self { previous: None, epoch: 0 }
         }
         /// Returns the current session epoch.
         pub fn epoch(&self) -> u64 {
             self.epoch
-        }
-        /// Returns the requested stick direction.
-        pub fn stick(&self) -> [f32; 2] {
-            self.previous.map_or([0.; 2], |(_, axes)| [axes[0], axes[1]])
-        }
-        /// Physical gameplay-button/C-stick edges, separate from movement intent.
-        /// Committed automation reads the owner's frozen policy snapshot.
-        pub fn action_epoch(&self) -> u64 {
-            self.action_epoch
         }
         /// Checks whether shield input is currently held.
         pub fn shield_held(&self) -> bool {
@@ -519,14 +517,6 @@ mod takeover {
             use crate::shared::native_input::*;
             buttons & (MAPPER_A | MAPPER_B | SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS | MAPPER_RIGHT_STICK_DIRECTIONS) != 0
                 || self.previous.is_some_and(|(_, axes)| axes[2..].iter().any(|v| !v.is_finite() || v.abs() > 0.2))
-        }
-
-        /// Recheck the latest physical report before committing a spacing poke.
-        pub fn spacing_attack_clear(&self, status: i32) -> bool {
-            use crate::shared::native_input::{SEQUENCE_GUARD_INPUTS, SEQUENCE_JUMP_BUTTONS};
-            self.previous.is_some_and(|(buttons, _)| {
-                buttons & (SEQUENCE_GUARD_INPUTS | SEQUENCE_JUMP_BUTTONS) == 0
-            }) && self.stationary_assist(status)
         }
 
         /// A fresh action or deliberate shield roll takes priority over a
@@ -540,34 +530,6 @@ mod takeover {
                     || buttons & SEQUENCE_GUARD_BUTTONS != 0 && (axes[0].abs() > 0.7 || axes[1] < -0.7)
             })
         }
-        /// Native WAIT can lag a fresh run input. Stationary assists must inspect
-        /// the physical stick too; an existing shield still permits OOS actions.
-        pub fn stationary_assist(&self, status: i32) -> bool {
-            self.assist_axes_clear(status, false)
-        }
-
-        /// A grounded grab permits horizontal travel until shield is involved.
-        pub fn grounded_grab_assist(&self, status: i32) -> bool {
-            self.assist_axes_clear(status, true)
-        }
-
-        fn assist_axes_clear(&self, status: i32, allow_travel: bool) -> bool {
-            use crate::fighters::native_states::{GUARD, GUARD_DAMAGE, GUARD_ON};
-            use crate::shared::native_input::*;
-            let Some((buttons, [x, y, right_x, right_y])) = self.previous else { return false };
-            if buttons & (MAPPER_A | MAPPER_B | MAPPER_R) != 0
-                || !x.is_finite() || !(right_x.abs() <= 0.2 && right_y.abs() <= 0.2)
-            {
-                return false;
-            }
-            let shield = buttons & MAPPER_ZR != 0;
-            if allow_travel && !shield && !(GUARD_ON..=GUARD_DAMAGE).contains(&status) {
-                return y.abs() <= 0.7;
-            }
-            let cap = if shield && matches!(status, GUARD_ON | GUARD) { 0.7 } else { 0.2 };
-            x.abs() <= cap && y.abs() <= cap
-        }
-
         pub fn sample(&mut self, buttons: u32, sticks: [f32; 4]) {
             use crate::shared::native_input::*;
             let mask = MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R | MAPPER_ZR | MAPPER_ZL;
@@ -578,12 +540,8 @@ mod takeover {
             };
             if let Some((old_buttons, old)) = self.previous {
                 let pressed = buttons & !old_buttons & mask != 0;
-                let cstick_moved = sticks[2..].iter().zip(&old[2..]).any(axis_changed);
-                if pressed || cstick_moved || sticks[..2].iter().zip(&old[..2]).any(axis_changed) {
+                if pressed || sticks.iter().zip(&old).any(axis_changed) {
                     self.epoch = self.epoch.wrapping_add(1);
-                }
-                if pressed || cstick_moved {
-                    self.action_epoch = self.action_epoch.wrapping_add(1);
                 }
             }
             self.previous = Some((buttons, sticks));

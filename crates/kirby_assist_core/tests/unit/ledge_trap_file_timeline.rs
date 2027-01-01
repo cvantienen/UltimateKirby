@@ -13,14 +13,11 @@ fn sequence(actions: &str) -> Sequence {
         .sequence
 }
 #[test]
-fn literal_metadata_keeps_tap_pulse_width_and_controller_axes() {
+fn literal_input_keeps_total_tap_duration_and_controller_axes() {
     let seq = sequence("tap:a:0:-0.6:2:3:300,controller_input:b:0:1:1:0:4:opponent:facing,wait:1");
-    let tap = helpers::literal(seq.actions()[0]).unwrap();
-    assert_eq!((tap.buttons, tap.stick, tap.cstick, tap.hold), (MAPPER_A, [0., -0.6], [0.; 2], 2));
-    let controller = helpers::literal(seq.actions()[1]).unwrap();
-    assert_eq!((controller.buttons, controller.stick, controller.cstick, controller.hold),
-        (MAPPER_B, [0., 1.], [1., 0.], 4));
-    assert!(helpers::literal(seq.actions()[2]).is_none());
+    assert_eq!(seq.actions()[0].literal_input(), Some((MAPPER_A, [0., -0.6], [0.; 2], 300)));
+    assert_eq!(seq.actions()[1].literal_input(), Some((MAPPER_B, [0., 1.], [1., 0.], 4)));
+    assert!(seq.actions()[2].literal_input().is_none());
 }
 
 fn ctx(frame: f32) -> GameplayContext {
@@ -313,8 +310,8 @@ fn taps_release_between_pulses_pause_on_hitstop_and_continue_to_next_action() {
 fn taps_hold_mapping_only_during_a_pulse_and_never_catch_up_missed_edges() {
     let mut t = timeline("tap:a:0:0:2:2:8");
     for frame in 0..8 {
-        sample(&mut t, ctx(frame as f32));
-        assert_eq!(t.attack_hold(), frame % 4 < 2);
+        let out = sample(&mut t, ctx(frame as f32));
+        assert_eq!(out.requested & MAPPER_A != 0, frame % 4 < 2);
     }
     let mut t = timeline("tap:a:0:0:1:1:8");
     sample(&mut t, ctx(0.));
@@ -923,10 +920,10 @@ fn playback_guard_wait_cannot_dodge_in_air_during_hitstop() {
 }
 
 #[test]
-fn kirby_ledge_attack_rechecks_facing_during_native_catch_lockout() {
+fn ledge_attack_rechecks_facing_during_native_catch_lockout() {
     use crate::fighters::native_states::status::{CLIFF_ATTACK, GUARD};
-    // Ness getup attack, counter 5998. GUARD and CONT_CATCH returned
-    // with INVALID_CATCH_FRAME still at 4 after shield pushback.
+    // On shield pushback, GUARD and CONT_CATCH can return
+    // with INVALID_CATCH_FRAME still at 4.
     for crosses in [false, true] {
         let mut target = enemy(CLIFF_ATTACK, true);
         target.position[0] = 76.4;
@@ -1873,4 +1870,85 @@ fn confirmed_up_b_drift_keeps_the_original_deadline_and_rejects_late_inputs() {
             assert_eq!(tape.completion_reason(), Some("native_clock_gap"));
         }
     }
+}
+
+#[test]
+fn fighter_grab_waits_for_same_level_and_projected_facing() {
+    let profiles = crate::fighters::fighter_profiles::FighterProfiles::default();
+    for profile in profiles.all_profiles() {
+        let settings = AssistSettings { fighter: profile.grab, fighter_kind: profile.fighter_kind, ..Default::default() };
+        let reach = settings.fighter.grab.standing_range;
+        let startup = f32::from(settings.fighter.grab.standing_startup);
+        if reach <= 0. || startup == 0. { continue; }
+        for facing in [-1., 1.] {
+            let own = GameplayContext { facing, input_delay: 6., ..ctx(0.) };
+            for (x, y, vx, expected) in [
+                (5.6, -24.1, 0., 0), (14.1, 0., -4.07, 0),
+                (reach * 0.5, 0., 0., MAPPER_R),
+                (-4., 0., (4. + reach * 0.5) / (startup + 6.), MAPPER_R),
+            ] {
+                let target = Opponent { position: [x * facing, y], velocity: [vx * facing, 0.],
+                    ..enemy(crate::fighters::native_states::status::CLIFF_ESCAPE, true) };
+                let mut tape = Timeline::new(sequence("range:fighter_range,grab"), target);
+                assert_eq!(tape.sample(settings, own, Some(target), None, 0.).requested, expected,
+                    "kind {}, x {x}, y {y}", profile.fighter_kind);
+            }
+        }
+    }
+}
+
+#[test]
+fn live_climb_tilt_waits_until_startup_reaches_normal_hit_status() {
+    let kind = crate::fighters::fighter_kinds::LUCINA;
+    let target = enemy(CLIFF_CLIMB, false);
+    let mut tape = Timeline::new(sequence("opponent_input:a:0.6:0:1"), target);
+    tape.time_climb_attack(kind, ctx(0.));
+    for tick in 0..=4 {
+        let t = Opponent { vulnerable_in: Some(12. - tick as f32), ..target };
+        let result = tape.sample(AssistSettings::default(), ctx(tick as f32), Some(t), None, 0.);
+        assert_eq!(result.requested, if tick == 4 { MAPPER_A } else { 0 });
+    }
+}
+
+#[test]
+fn looped_presses_release_on_the_boundary_and_finish_the_current_pass() {
+    for (actions, button) in [("press:a:2", MAPPER_A), ("press:b:2", MAPPER_B),
+        ("controller_input:none:0:0:1:0:2:screen:screen", MAPPER_RIGHT_STICK_RIGHT)] {
+        let mut seq = sequence(actions);
+        seq.while_held = true;
+        let mut t = Timeline::new(seq, enemy(CLIFF_CLIMB, false));
+        for tick in 0..=5 {
+            if tick == 4 { t.stop_repeating(); }
+            let out = sample(&mut t, ctx(tick as f32));
+            assert_eq!(out.requested, if tick % 3 == 2 { 0 } else { button }, "{actions} {tick}");
+            assert_eq!(sample(&mut t, ctx(tick as f32)), out);
+            assert_eq!(t.finished(), tick == 5);
+        }
+    }
+}
+
+#[test]
+fn looping_spatial_steps_request_live_observations_before_rewind() {
+    let mut seq = sequence("walk:opponent:2:50%,wait:2");
+    seq.while_held = true;
+    let mut t = Timeline::new(seq, enemy(CLIFF_CLIMB, false));
+    t.next(0.);
+    assert!(!t.inputs_only() && t.needs_ground());
+    t.stop_repeating();
+    assert!(t.inputs_only() && !t.needs_ground());
+}
+
+#[test]
+fn release_in_the_loop_gap_does_not_start_an_extra_pass_or_charge_the_next_timeout() {
+    let mut seq = sequence("press:a:2");
+    seq.timeout = 2;
+    seq.while_held = true;
+    let mut t = Timeline::new(seq, enemy(CLIFF_CLIMB, false));
+    for tick in 0..12 {
+        assert_eq!(sample(&mut t, ctx(tick as f32)).requested, if tick % 3 == 2 { 0 } else { MAPPER_A });
+        assert!(!t.finished());
+    }
+    t.stop_repeating();
+    assert_eq!(sample(&mut t, ctx(12.)).requested, 0);
+    assert!(t.finished());
 }

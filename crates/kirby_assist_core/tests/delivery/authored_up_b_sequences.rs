@@ -1,7 +1,7 @@
 //! Authored Up-B sequences control follow-through without fighter-specific tracking.
 use crate::mapper_model;
-use mapper_model::{mapped_sequence_cstick};
-use kirby_assist_core::config::settings::AssistSettings;
+use mapper_model::mapped_sequence_cstick;
+use kirby_assist_core::fighters::native_states::status;
 use kirby_assist_core::manual_controls::ManualTakeover;
 use kirby_assist_core::assistance::defense_response::Response;
 use kirby_assist_core::assistance::ledge_trap::{InputTimeline, SEQUENCE_BUTTONS};
@@ -10,16 +10,22 @@ use kirby_assist_core::assistance::reaction_rules::{Engine, Resolved};
 use kirby_assist_core::sequence_config::{Catalog, Sequence};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, MotionTiming, Opponent};
+
+const DRIFT_FRAMES: u32 = 28;
+const STARTUP_INPUT_FRAMES: u32 = 4;
+// Defensive responses skip the remaining startup inputs on native confirmation at frame 1.
+const CONFIRM_FRAME: u32 = 1;
+const RESPONSE_RELEASE: u32 = CONFIRM_FRAME + DRIFT_FRAMES;
+
 fn recipe(event: &str) -> Sequence {
+    let actions = format!("up_special:{STARTUP_INPUT_FRAMES},drift:opponent:1:{DRIFT_FRAMES}");
     Sequence {
         ground_only: true,
-        ..support::auto_recipe(event, 30., 12., "up_special:4,drift:opponent:1:69")
+        ..support::auto_recipe(event, 30., 12., &actions)
     }
 }
 use crate::support;
-fn settings() -> AssistSettings {
-    support::fighter_settings(kirby_assist_core::fighters::fighter_kinds::BOWSER)
-}
+use support::fixture_settings as settings;
 
 fn history() -> ManualTakeover {
     let mut h = ManualTakeover::default();
@@ -34,10 +40,8 @@ fn context(frame: u32, h: &ManualTakeover) -> GameplayContext {
         can_act: frame == 0,
         status: if frame == 0 {
             kirby_assist_core::fighters::native_states::status::GUARD
-        } else if frame < 20 {
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
         } else {
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_A
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI
         },
         situation: if frame < 20 {
             kirby_assist_core::fighters::native_states::situation::GROUND
@@ -56,7 +60,7 @@ fn enemy(frame: u32) -> Opponent {
     Opponent {
         id: 2,
         status: if frame == 0 {
-            0x20
+            status::ESCAPE_F
         } else if frame < 4 {
             kirby_assist_core::fighters::native_states::status::DAMAGE_FLY
         } else {
@@ -139,9 +143,9 @@ fn target(e: Opponent) -> [Option<kirby_assist_core::shared::observations::gamep
 #[test]
 fn authored_option_sequences_drive_their_own_full_drift_through_enemy_ledge_grab() {
     for (event, status) in [
-        ("auto_roll", 0x20),
-        ("auto_spot_dodge", 0x1f),
-        ("auto_air_dodge", 0x22),
+        ("auto_roll", status::ESCAPE_F),
+        ("auto_spot_dodge", status::ESCAPE),
+        ("auto_air_dodge", status::ESCAPE_AIR),
     ] {
         let r = rules(event);
         let mut engine = Engine::default();
@@ -162,12 +166,13 @@ fn authored_option_sequences_drive_their_own_full_drift_through_enemy_ledge_grab
                 & MAPPER_B,
             0
         );
-        for frame in 1..73 {
+        let release_frame = STARTUP_INPUT_FRAMES + DRIFT_FRAMES;
+        for frame in 1..release_frame {
             let e = enemy(frame);
             let out =
                 engine.sample_simple(true, &r, settings(), context(frame, &h), [None; 8], Some(e));
             assert_eq!(out.owned, SEQUENCE_BUTTONS, "{event} frame {frame}");
-            if frame >= 4 {
+            if frame >= STARTUP_INPUT_FRAMES {
                 assert_eq!(out.requested, 0);
                 assert_eq!(
                     out.stick,
@@ -180,9 +185,9 @@ fn authored_option_sequences_drive_their_own_full_drift_through_enemy_ledge_grab
             true,
             &r,
             settings(),
-            context(73, &h),
+            context(release_frame, &h),
             [None; 8],
-            Some(enemy(73)),
+            Some(enemy(release_frame)),
         );
         assert_eq!(release.requested, 0);
         assert_eq!(release.stick, Some([0.; 2]));
@@ -192,9 +197,9 @@ fn authored_option_sequences_drive_their_own_full_drift_through_enemy_ledge_grab
                     true,
                     &r,
                     settings(),
-                    context(74, &h),
+                    context(release_frame + 1, &h),
                     [None; 8],
-                    Some(enemy(74))
+                    Some(enemy(release_frame + 1))
                 )
                 .owned,
             0
@@ -211,7 +216,7 @@ fn authored_dodge_followup_runs_its_configured_drift() {
         ..context(0, &h)
     };
     assert!(r.start_sequence(recipe("auto_grab_dodged"), start, enemy(0)));
-    for frame in 0..60 {
+    for frame in 0..RESPONSE_RELEASE {
         let c = if frame == 0 {
             start
         } else {
@@ -220,24 +225,21 @@ fn authored_dodge_followup_runs_its_configured_drift() {
         let e = enemy(frame);
         let out = r.sample(true, settings(), c, Some(e));
         assert_eq!(out.owned, SEQUENCE_BUTTONS);
-        if frame >= 4 {
+        if frame >= CONFIRM_FRAME {
             assert_eq!(out.requested, 0);
             assert_eq!(out.stick, Some([e.position[0].signum(), 0.]));
         }
     }
-    let mut owned = SEQUENCE_BUTTONS;
-    for frame in 60..=81 {
-        owned = r
-            .sample(true, settings(), context(frame, &h), Some(enemy(frame)))
-            .owned;
-    }
-    assert_eq!(owned, 0);
+    let release = r.sample(true, settings(), context(RESPONSE_RELEASE, &h), Some(enemy(RESPONSE_RELEASE)));
+    assert_eq!(release.stick, Some([0.; 2]));
+    let next = RESPONSE_RELEASE + 1;
+    assert_eq!(r.sample(true, settings(), context(next, &h), Some(enemy(next))).owned, 0);
     assert!(r.target().is_none());
 }
 fn shield(c: GameplayContext) -> ShieldContext {
     ShieldContext {
         object: 1,
-        kind: kirby_assist_core::fighters::fighter_kinds::BOWSER,
+        kind: support::FIXTURE_KIND,
         status: c.status,
         motion: 1,
         frame: c.motion_frame,
@@ -246,7 +248,7 @@ fn shield(c: GameplayContext) -> ShieldContext {
         position: c.position,
         facing: 1.,
         shield_ready: c.can_act,
-        can_up_special: c.can_act,
+        can_up_smash: false, can_up_special: c.can_act,
         can_grab: false,
         can_jump: false,
         threatened: false,
@@ -269,77 +271,31 @@ fn sample_backup(
 #[test]
 fn authored_shield_backup_runs_its_configured_drift() {
     let b = recipe("auto_shield_backup");
-    let mut o = check_shield_drift(&b, 1);
-    let config = AutomaticConfig { backup: Some(&b), ..Default::default() };
-    let h = history();
-    for frame in 60..=81 {
-        let c = context(frame, &h);
-        sample_backup(&mut o, config, c, [None; 8], Some(enemy(frame)), false);
+    check_shield_drift(&b, DRIFT_FRAMES);
+}
+
+#[test]
+fn authored_drift_preserves_ownership_across_the_roster_after_stick_changes() {
+    let sequence = recipe("auto_grab_dodged");
+    for profile in kirby_assist_core::fighters::fighter_profiles::FighterProfiles::default().all_profiles() {
+        let settings = support::fighter_settings(profile.fighter_kind);
+        let mut response = Response::default();
+        let mut h = history();
+        assert!(response.start_sequence(sequence, context(0, &h), enemy(0)));
+        for frame in 0..=4 {
+            response.sample(true, settings, context(frame, &h), Some(enemy(frame)));
+        }
+        move_stick(&mut h, 5);
+        let output = response.sample(true, settings, context(5, &h), Some(enemy(1)));
+        assert_eq!(output.owned, SEQUENCE_BUTTONS, "{}", profile.name);
     }
-    let c = context(81, &h);
-    assert_eq!(
-        sample_backup(&mut o, config, c, [None; 8], Some(enemy(81)), false)
-        .owned,
-        0
-    );
 }
 #[test]
-fn other_fighters_keep_authored_drift_despite_manual_stick_changes() {
-    let mut h = history();
-    let start = h.action_epoch();
-    h.sample(0, [1., 0., 0., 0.]);
-    assert_eq!(h.action_epoch(), start);
-    h.sample(0, [0., 0., 1., 0.]);
-    assert_ne!(h.action_epoch(), start);
-    let mut r = Response::default();
-    let mut h = history();
-    let c = GameplayContext { ..context(0, &h) };
-    assert!(r.start_up_b(recipe("auto_grab_dodged"), c, enemy(0)));
-    for frame in 0..=4 {
-        r.sample(
-            true,
-            AssistSettings {
-                fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
-                ..Default::default()
-            },
-            GameplayContext {
-                status: if frame == 0 {
-                    kirby_assist_core::fighters::native_states::GUARD
-                } else {
-                    kirby_assist_core::fighters::native_states::status::SPECIAL_HI
-                },
-                ..context(frame, &h)
-            },
-            Some(Opponent {
-                status: kirby_assist_core::fighters::native_states::status::WAIT,
-                ..enemy(frame)
-            }),
-        );
-    }
-    move_stick(&mut h, 5);
-    assert_eq!(
-        r.sample(
-            true,
-            AssistSettings {
-                fighter_kind: kirby_assist_core::fighters::fighter_kinds::KIRBY,
-                ..Default::default()
-            },
-            GameplayContext {
-                status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
-                ..context(5, &h)
-            },
-            Some(enemy(1))
-        )
-        .owned,
-        kirby_assist_core::assistance::ledge_trap::SEQUENCE_BUTTONS
-    );
-}
-#[test]
-fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_spin_end() {
+fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_special_end() {
     for case in 0..6 {
         let mut h = history();
         let mut r = Response::default();
-        assert!(r.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
+        assert!(r.start_sequence(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
         for frame in 0..=4 {
             r.sample(true, settings(), context(frame, &h), Some(enemy(frame)));
         }
@@ -369,7 +325,7 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
     }
     // The extra action clock never changes literal shield-until-manual behavior.
     let seq =
-        Catalog::parse(&format!("[{}.attack.literal]\nstart_delay=0\nactions=shield_until_manual\n", support::FIXTURE_NAME))
+        Catalog::parse_toml(&format!("[{}.attack.literal]\nstart_delay=0\nactions='shield_until_manual'\n", support::FIXTURE_NAME))
             .unwrap()
             .entries()[0]
             .sequence;
@@ -393,12 +349,12 @@ fn chasing_never_survives_target_loss_capture_death_damage_ledge_mode_or_native_
 fn noncanonical_configured_shield_backup_runs_its_authored_drift() {
     let b = support::auto_recipe(
         "auto_shield_backup", 30., 12.,
-        "facing_input:b:0:1:4,drift:opponent:1:30,drift:opponent:1:39",
+        "facing_input:b:0:1:4,drift:opponent:1:7,drift:opponent:1:12",
     );
-    check_shield_drift(&b, 4);
+    check_shield_drift(&b, 7 + 12);
 }
 
-fn check_shield_drift(backup: &Sequence, drift_start: u32) -> OutOfShield {
+fn check_shield_drift(backup: &Sequence, duration: u32) {
     let config = AutomaticConfig {
         backup: Some(backup),
         ..Default::default()
@@ -415,17 +371,20 @@ fn check_shield_drift(backup: &Sequence, drift_start: u32) -> OutOfShield {
             & MAPPER_B,
         0
     );
-    for frame in 1..60 {
+    let release = CONFIRM_FRAME + duration;
+    for frame in 1..release {
         let c = context(frame, &h);
         let e = enemy(frame);
         let out = sample_backup(&mut o, config, c, [None; 8], Some(e), false);
         assert_eq!(out.owned, SEQUENCE_BUTTONS, "frame {frame}");
-        if frame >= drift_start {
-            assert_eq!(out.requested & MAPPER_B, 0);
-            assert_eq!(out.stick, Some([e.position[0].signum(), 0.]));
-        }
+        assert_eq!(out.requested & MAPPER_B, 0);
+        assert_eq!(out.stick, Some([e.position[0].signum(), 0.]));
     }
-    o
+    let out = sample_backup(&mut o, config, context(release, &h), [None; 8], Some(enemy(release)), false);
+    assert_eq!(out.stick, Some([0.; 2]));
+    let next = release + 1;
+    let out = sample_backup(&mut o, config, context(next, &h), [None; 8], Some(enemy(next)), false);
+    assert_eq!(out.owned, 0);
 }
 
 #[test]
@@ -435,8 +394,8 @@ fn authored_drift_owns_physical_buttons_and_sticks() {
     let mut overlay = ManualOverlay::default();
     let mut r = Response::default();
     let h = history();
-    assert!(r.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
-    for frame in 0..60 {
+    assert!(r.start_sequence(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
+    for frame in 0..RESPONSE_RELEASE {
         let out = r.sample(true, settings(), context(frame, &h), Some(enemy(frame)));
         let raw = overlay.apply_controls(
             ButtonTrace {
@@ -457,7 +416,7 @@ fn authored_drift_owns_physical_buttons_and_sticks() {
             out.requested
         );
         assert_eq!(raw.stick, out.stick.unwrap());
-        if frame >= 4 {
+        if frame >= CONFIRM_FRAME {
             assert_eq!(raw.buttons.held & GAMEPLAY_BUTTONS, 0);
             assert_eq!(raw.stick, [enemy(frame).position[0].signum(), 0.]);
         }
@@ -471,7 +430,7 @@ fn fresh_startup_input_prevents_unrequested_follow_through() {
     let rules = rules("auto_roll");
     let mut engine = Engine::default();
     let mut response = Response::default();
-    assert!(response.start_up_b(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
+    assert!(response.start_sequence(recipe("auto_grab_dodged"), context(0, &h), enemy(0)));
     let b = recipe("auto_shield_backup");
     let config = AutomaticConfig {
         backup: Some(&b),
@@ -573,7 +532,7 @@ fn start_roll_and_dodge(h: &ManualTakeover, r: &Resolved) -> (Engine, Response) 
         target(enemy(0)),
         Some(enemy(0)),
     );
-    assert!(response.start_up_b(recipe("auto_grab_dodged"), context(0, h), enemy(0)));
+    assert!(response.start_sequence(recipe("auto_grab_dodged"), context(0, h), enemy(0)));
     response.sample(true, settings(), context(0, h), Some(enemy(0)));
     (engine, response)
 }
@@ -651,7 +610,7 @@ fn shielded_up_b_does_not_add_drift_when_the_recipe_has_no_drift_action() {
         o.mapped_up_special(frame as i64, 2);
     }
     let c = GameplayContext {
-        status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         can_act: false,
         ..context(4, &h)
     };
@@ -684,7 +643,8 @@ fn all_late_confirmed_sequence_tails_keep_their_full_budget_after_hitstop() {
             assert_eq!(out.owned, 0);
         }
     }
-    for frame in 9..78 {
+    let release = 9 + DRIFT_FRAMES;
+    for frame in 9..release {
         for out in [
             engine.sample_simple(
                 true,
@@ -705,11 +665,11 @@ fn all_late_confirmed_sequence_tails_keep_their_full_budget_after_hitstop() {
         true,
         &r,
         settings(),
-        context(78, &h),
+        context(release, &h),
         [None; 8],
-        Some(enemy(78)),
+        Some(enemy(release)),
     );
-    response.sample(true, settings(), context(78, &h), Some(enemy(78)));
+    response.sample(true, settings(), context(release, &h), Some(enemy(release)));
     assert!(!engine.committed());
     assert!(!response.automatic_up_b());
 }
@@ -816,15 +776,15 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
     }
     for owner in [Owner::AutoReact, Owner::OptionRead, Owner::OutOfShield] {
         let mut arbiter = ActionOwnership::new();
-        let receipt = Intent::sequence_receipt(owner, 0, true);
+        let receipt = Intent::committed(owner, true);
         assert_eq!(arbiter.select(true, &[receipt]), Some(owner));
         arbiter.acknowledge_action(owner);
-        assert!(arbiter.allows(Owner::GrabDodge));
+        assert!(!arbiter.allows(Owner::GrabDodge));
         assert!(!arbiter.allows(Owner::Ledge));
         arbiter.set_automatic_suspended(true);
         assert!(
             arbiter.allows(owner),
-            "committed automatic receipt retains its packet until safety preempts"
+            "committed automatic receipt retains its packet"
         );
         assert_eq!(
             arbiter.select(
@@ -834,9 +794,9 @@ fn passive_receipt_scope_does_not_acquire_and_reserves_priority_without_owning_i
                     Intent::input_sequence(Owner::Safety, SEQUENCE_BUTTONS)
                 ]
             ),
-            Some(Owner::Safety)
+            Some(owner)
         );
-        assert!(!arbiter.allows(owner));
+        assert!(arbiter.protected(owner));
     }
     assert!(!mapped_up_special_delivered(MAPPED_GUARD, 127));
     assert!(!mapped_up_special_delivered(MAPPED_SPECIAL, 0));
@@ -956,18 +916,18 @@ fn losing_the_locked_target_during_passive_receipt_releases_priority_immediately
 }
 
 #[test]
-fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
+fn up_special_releases_ownership_on_an_unrelated_status_or_final() {
     for status in [
         kirby_assist_core::fighters::native_states::status::FINAL,
-        0x1e3,
-        0x1e6,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_LW,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_S,
     ] {
         let h = history();
         let rules = rules("auto_roll");
         let mut engine = Engine::default();
         let mut response = Response::default();
         let start = context(0, &h);
-        assert!(response.start_up_b(recipe("auto_grab_dodged"), start, enemy(0)));
+        assert!(response.start_sequence(recipe("auto_grab_dodged"), start, enemy(0)));
         let b = recipe("auto_shield_backup");
         let config = AutomaticConfig {
             backup: Some(&b),
@@ -1001,7 +961,6 @@ fn confirmed_spin_cannot_follow_into_an_unrelated_custom_move_or_final() {
         sample_backup(&mut oos, config, confirmed, [None; 8], Some(enemy(1)), false);
         let changed = GameplayContext {
             status,
-            previous_status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             ..context(5, &h)
         };
         for output in [

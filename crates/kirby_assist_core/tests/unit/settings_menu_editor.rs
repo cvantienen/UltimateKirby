@@ -21,7 +21,7 @@ fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
     let mut menu = MenuSelection::new(&options);
     menu.show();
     tap(&mut menu, &options, MENU_STICK_CLICK);
-    let actions = menu.menu_actions();
+    let actions = menu.available_actions();
     assert!(!actions.contains(&"Sequence settings"));
     assert!(!actions.contains(&"Insert template"));
     for action in ["Save sequence", "New sequence", "Copy sequence", "Use sequence or template", "Steps"] {
@@ -29,7 +29,7 @@ fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
     }
     let key = (0, menu.choices[0]);
     menu.editor.as_mut().unwrap().jump_step(key, true).unwrap();
-    let actions = menu.menu_actions();
+    let actions = menu.available_actions();
     assert!(!actions.contains(&"Previous step"));
     assert!(!actions.contains(&"Clear step"));
     for action in ["Next step", "Sequence settings", "Insert template", "Delete step", "Copy step"] {
@@ -41,7 +41,7 @@ fn editor_actions_follow_focus_without_duplicate_clear_or_rule_noops() {
     menu.editor.as_mut().unwrap().close_commands();
     menu.show_quick();
     menu.row = crate::settings_menu::MenuRow::AutoReact;
-    let actions = menu.menu_actions();
+    let actions = menu.available_actions();
     for action in ["New sequence", "Duplicate sequence", "Set as default"] {
         assert!(!actions.contains(&action), "{action}");
     }
@@ -334,7 +334,7 @@ fn button_activation_is_editable_and_not_exposed_for_ledge_recipes() {
     assert!(!fields(&e.recipes[&(0, 0)])
         .iter()
         .any(|f| matches!(f, Field::WhileHeld)));
-    let key = (5, 0);
+    let key = (PresetSlot::X as usize, 0);
     e.ensure(key, source);
     e.focus_field(key, Field::WhileHeld);
     assert!(!e.repeatable(key));
@@ -355,7 +355,7 @@ fn repeated_tap_picker_has_only_buttons_and_tilts_with_gap_and_total_fields() {
     .entries()[0]
         .sequence;
     let mut e = RecipeEditor::default();
-    let key = (5, 0);
+    let key = (PresetSlot::X as usize, 0);
     e.ensure(key, source);
     assert!(!PRESETS.iter().any(|(name, _)| *name == "Repeat down tilt"));
     let fs = fields(&e.recipes[&key]);
@@ -984,7 +984,7 @@ fn menu_edited_a_hold_continues_after_jab_into_the_next_action() {
                 ..Opponent::default()
             }),
         );
-        assert_eq!(trap.requests_attack_hold(), frame < 60);
+        assert_eq!(out.requested & MAPPER_A != 0, frame < 60);
         let mapped = overlay.apply_raw(ButtonTrace::default(), out.requested, out.owned);
         assert_eq!(
             mapped.held & MAPPER_A,
@@ -1063,18 +1063,17 @@ impl RecipeEditor {
 
 #[test]
 fn tap_and_sequence_settings_survive_save_and_reload() {
-    use crate::sequence_config::{persist, Catalog};
-    let text = "[kirby.x.test]\nstart_delay=0\ntimeout=300\nactions=tap:a:0:0:3:11:120, chase_if_far:80:1:14, face:opponent\n";
-    let original = Catalog::parse(text).unwrap().entries()[0].sequence;
-    let key = (5, 0);
+    use crate::sequence_config::{toml_format::persist, Catalog};
+    use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
+    let text = format!("[{FIXTURE_NAME}.x.test]\nstart_delay=0\ntimeout=300\nactions='tap:a:0:0:3:11:120, chase_if_far:80:1:14, face:opponent'\n");
+    let original = Catalog::parse_toml(&text).unwrap().entries()[0].sequence;
+    let key = (PresetSlot::X as usize, 0);
     let mut editor = RecipeEditor::default();
     editor.ensure(key, original);
     for field in [
         Field::TapButtons(0),
         Field::TapHold(0),
         Field::Gap(1),
-        Field::GroundOnly,
-        Field::GroundOnly,
         Field::GroundOnly,
         Field::Timeout,
         Field::SpatialTimeout,
@@ -1100,9 +1099,9 @@ fn tap_and_sequence_settings_survive_save_and_reload() {
     assert!(edited.ground_only);
     assert_eq!(edited.timeout, original.timeout + 1);
     assert_eq!(edited.spatial_timeout, original.spatial_timeout + 1);
-    let saved = persist::update(text, 6, PresetSlot::X, "test", edited, false).unwrap();
+    let saved = persist::update(&text, FIXTURE_KIND, PresetSlot::X, "test", edited, false).unwrap();
     assert_eq!(
-        Catalog::parse(&saved).unwrap().entries()[0].sequence,
+        Catalog::parse_toml(&saved).unwrap().entries()[0].sequence,
         edited
     );
 }
@@ -1133,21 +1132,22 @@ fn every_preset_has_unique_labeled_fields_that_respond_to_edits() {
 
 #[test]
 fn distance_measurement_roundtrips_without_changing_limit_or_wait() {
-    use crate::sequence_config::{persist, Catalog};
+    use crate::sequence_config::{toml_format::persist, Catalog};
+    use crate::settings_menu::tests::{FIXTURE_KIND, FIXTURE_NAME};
     for comparison in ["within", "outside"] {
         let text =
-            format!("[kirby.x.test]\nstart_delay=0\nactions=check:enemy_{comparison}:17:6,grab\n");
+            format!("[{FIXTURE_NAME}.x.test]\nstart_delay=0\nactions='check:enemy_{comparison}:17:6,grab'\n");
         let mut editor = RecipeEditor::default();
-        let key = (5, 0);
-        editor.ensure(key, Catalog::parse(&text).unwrap().entries()[0].sequence);
+        let key = (PresetSlot::X as usize, 0);
+        editor.ensure(key, Catalog::parse_toml(&text).unwrap().entries()[0].sequence);
         editor.focus_field(key, Field::Measure(0));
         for axis in ["y_", "next_x_", ""] {
             assert!(editor.adjust(key, true));
             let edited = editor.compiled(key).unwrap();
-            let saved = persist::update(&text, 6, PresetSlot::X, "test", edited, false).unwrap();
+            let saved = persist::update(&text, FIXTURE_KIND, PresetSlot::X, "test", edited, false).unwrap();
             assert!(saved.contains(&format!("check:enemy_{axis}{comparison}:17:6")));
             assert_eq!(
-                Catalog::parse(&saved).unwrap().entries()[0].sequence,
+                Catalog::parse_toml(&saved).unwrap().entries()[0].sequence,
                 edited
             );
         }

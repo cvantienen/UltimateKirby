@@ -14,13 +14,9 @@ pub(super) fn context() -> GameplayContext {
         motion_rate: 1.0,
         ground_brake: Some(0.1),
         facing: 1.0,
-        previous_status: crate::fighters::native_states::status::WAIT,
         can_grab: true,
-        can_tilt: true,
         can_down_tilt: true,
         can_down_special: true,
-        can_dash_attack: true,
-        can_down_smash: true,
         can_jump: true,
         can_air_attack: true,
         safe_ground: [true, true],
@@ -221,7 +217,6 @@ fn missing_selected_row_has_no_fallback_input_or_move_window() {
         );
     }
     assert!(!trap.needs_response_observation());
-    assert!(!trap.reserves_response(Some(enemy(CLIFF_CLIMB, true))));
     assert_eq!(trap.action_name(), "missing_sequence");
 }
 #[test]
@@ -295,7 +290,7 @@ fn menu_preview_runs_selected_timeline_once_without_getup_recognition() {
     assert_eq!(duplicate, out);
     trap.sample(input_settings(), 1, frame(1.0), Some(opponent));
     assert!(trap.manual_after_response());
-    assert!(!trap.preview_active());
+    assert!(!trap.needs_response_observation());
     assert_eq!(
         trap.sample(input_settings(), 2, frame(2.0), Some(opponent))
             .requested,
@@ -331,7 +326,7 @@ fn menu_preview_cancels_without_target_or_gameplay_and_on_damage() {
         let mut trap = LedgeTrap::default();
         trap.request_preview(PresetSlot::Neutral);
         assert_eq!(trap.sample(input_settings(), 0, ctx, opponent).requested, 0);
-        assert!(!trap.preview_active());
+        assert!(!trap.needs_response_observation());
     }
 }
 
@@ -492,42 +487,44 @@ fn button_slots_execute_authored_delays_and_holds_without_a_ledge_or_move_readin
 }
 
 #[test]
-fn ness_can_execute_first_neutral_recipe_without_other_ledge_entries() {
+fn first_neutral_recipe_works_without_other_ledge_entries_across_the_roster() {
     use crate::fighters::fighter_profiles::FighterProfiles;
     use crate::shared::native_input::*;
     use crate::settings_menu::MenuSelection;
     let mut profiles = FighterProfiles::default();
-    let catalog = crate::sequence_config::Catalog::parse(
-        "[ness.neutral.first]\ndefault=true\nstart_delay=0\nactions=x\n",
-    ).unwrap();
+    let source: String = profiles.all_profiles().map(|profile| format!(
+        "[{}.neutral.first]\ndefault=true\nstart_delay=0\nactions=x\n", profile.name
+    )).collect();
+    let catalog = crate::sequence_config::Catalog::parse(&source).unwrap();
     profiles.add_sequence_choices(&catalog).unwrap();
-    let profile = profiles.profile(10).unwrap();
-    let p = &profile.menu_options;
-    let base = profile.apply(AssistSettings {
-        enabled: true,
-        ..AssistSettings::default()
-    });
-    let settings = MenuSelection::new(p).settings(p, base);
-    assert!(settings.enabled);
-    assert!(settings.sequence_overrides[0].is_some());
-    assert!(settings.sequence_overrides[1..5]
-        .iter()
-        .all(Option::is_none));
-    let mut trap = LedgeTrap::default();
-    trap.sample(settings, 0, frame(0.), Some(enemy(CLIFF_WAIT, false)));
-    assert_eq!(
-        trap.sample(settings, 1, frame(1.), Some(enemy(CLIFF_CLIMB, true)))
-            .requested,
-        MAPPER_X
-    );
-    assert!(
-        !profile
-            .apply(AssistSettings {
-                enabled: false,
-                ..base
-            })
-            .enabled
-    );
+    for profile in profiles.all_profiles() {
+        let p = &profile.menu_options;
+        let base = profile.apply(AssistSettings {
+            enabled: true,
+            ..AssistSettings::default()
+        });
+        let settings = MenuSelection::new(p).settings(p, base);
+        assert!(settings.enabled);
+        assert!(settings.sequence_overrides[0].is_some());
+        assert!(settings.sequence_overrides[1..5]
+            .iter()
+            .all(Option::is_none));
+        let mut trap = LedgeTrap::default();
+        trap.sample(settings, 0, frame(0.), Some(enemy(CLIFF_WAIT, false)));
+        assert_eq!(
+            trap.sample(settings, 1, frame(1.), Some(enemy(CLIFF_CLIMB, true)))
+                .requested,
+            MAPPER_X
+        );
+        assert!(
+            !profile
+                .apply(AssistSettings {
+                    enabled: false,
+                    ..base
+                })
+                .enabled
+        );
+    }
 }
 
 #[test]
@@ -554,4 +551,23 @@ fn an_observation_gap_cannot_transfer_an_anchor_to_another_fighter() {
     trap.sample(input_settings(), 2, frame(2.), Some(other));
     assert_eq!(trap.anchor, None);
     assert_eq!(trap.inward, 0.);
+}
+
+#[test]
+fn solo_button_loops_need_no_roster_but_opponent_relative_commands_require_a_target() {
+    let mut settings = input_settings();
+    let slot = PresetSlot::X;
+    for (actions, needs_target) in [("press:a:1", false), ("opponent_input:a:1:0:1", true)] {
+        let catalog = crate::sequence_config::Catalog::parse(&format!(
+            "[kirby.x.route]\nstart_delay=0\nwhile_held=true\nactions={actions}\n"
+        )).unwrap();
+        settings.sequence_overrides[slot as usize] = Some(catalog.entries()[0].sequence);
+        let mut trap = LedgeTrap::default();
+        trap.request_preview(slot);
+        for tick in 0..6 {
+            let out = trap.sample(settings, tick, frame(tick as f32), None);
+            assert_eq!(out.requested != 0, !needs_target && tick % 2 == 0);
+            assert_eq!(trap.target(), None);
+        }
+    }
 }

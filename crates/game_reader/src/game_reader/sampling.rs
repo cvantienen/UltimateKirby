@@ -10,7 +10,6 @@ pub(super) const ATTACK_CAPACITY: i32 = 8;
 /// CONTROL_PAD_BUTTON_ATTACK through SPECIAL_RAW2, excluding TERM.
 pub(super) const BUTTON_COUNT: i32 = 0x12;
 pub const NO_LOCAL_FIGHTER: u32 = u32::MAX;
-pub use game_reader_api::SNAPSHOT_LIFETIME as FRESHNESS;
 
 #[path = "fields.rs"]
 pub mod fields;
@@ -19,7 +18,6 @@ pub mod fields;
 // Preserve the original 16-bit projection for the v9 fighter packet.
 pub const FIRST_TERM: i32 = 0x1e000000;
 pub const TERM_COUNT: usize = 0xa7;
-pub type TransitionWords = [u64; TERM_COUNT.div_ceil(64)];
 
 pub const OBSERVED_TRANSITIONS: [i32; 16] = {
     use game_reader_api::fighters::native_states::transition_terms as t;
@@ -137,8 +135,6 @@ pub struct AdditionalFighterFacts {
     /// Native whole-body hit status; not individual hurtbox coverage.
     pub hit_status: Option<i32>,
     pub transitions: [bool; 16],
-    pub transition_words: Option<TransitionWords>,
-    pub character: Option<[u32; fields::WIDTH]>,
     pub battle: Option<BattleContext>,
     pub surfaces: [Option<SurfaceContact>; 4],
 }
@@ -230,10 +226,6 @@ impl FighterSample {
 
     pub fn transition(&self, term: i32) -> Option<bool> {
         if !self.has_recording_pose() { return None; }
-        if let Some(words) = self.additional.transition_words {
-            let index = term.checked_sub(FIRST_TERM)? as usize;
-            return (index < TERM_COUNT).then(|| words[index / 64] & (1 << (index % 64)) != 0);
-        }
         OBSERVED_TRANSITIONS.iter().position(|observed| *observed == term)
             .map(|index| self.additional.transitions[index])
     }
@@ -245,7 +237,8 @@ pub struct MatchContext {
     pub unresolved_entries: u64,
     pub entries: [game_reader_api::objects::RosterEntry; 8],
     pub training: bool,
-    #[cfg(not(test))]
+    /// Verified global counter used to fence this callback, independent of publication order.
+    pub tick: Option<u32>,
     pub mode: Option<super::scene::ModeObservation>,
     pub slow_rate: f32,
     #[cfg(not(test))]
@@ -270,43 +263,37 @@ pub struct MatchSample {
     pub fighters: [Option<FighterSample>; CAPACITY],
 }
 
+/// A raw mode is useful only once initialized. Preserve the last known mode
+/// across brief gaps on the same stage, without carrying it into a new scene.
+#[derive(Clone, Copy)]
+pub(crate) struct BattleScene {
+    stage: i32,
+    training: bool,
+    mode: Option<u32>,
+}
+
+impl BattleScene {
+    fn observe(previous: Option<Self>, stage: i32, training: bool, mode: Option<u32>) -> (Self, bool) {
+        let same = previous.filter(|old| old.stage == stage && old.training == training);
+        let prior_mode = same.and_then(|old| old.mode);
+        let changed = previous.is_some() && (same.is_none()
+            || prior_mode.zip(mode).is_some_and(|(old, new)| old != new));
+        (Self { stage, training, mode: mode.or(prior_mode) }, changed)
+    }
+}
+
 impl MatchSample {
+    pub(crate) fn battle_scene(&self, previous: Option<BattleScene>) -> Option<(BattleScene, bool)> {
+        let mode = self.context.mode.filter(|m| m.initialized).map(|m| m.mode);
+        Some(BattleScene::observe(previous, self.stage_id?, self.context.training, mode))
+    }
+
     pub(super) fn empty(captured: Instant) -> Self {
         Self {
             context: MatchContext::default(),
             generation: 0, update: 0, captured, local: NO_LOCAL_FIGHTER, stage_id: None,
             roster_ids: [None; CAPACITY], fighters: [None; CAPACITY],
         }
-    }
-
-    /// An unspecified target is unambiguous only in a duel.
-    #[cfg(test)]
-    pub(crate) fn opponent_sample(&self, target: Option<u32>) -> Option<&FighterSample> {
-        let id = target.or_else(|| self.duel_opponent_id())?;
-        let unique = |actor| self.roster_ids.iter().filter(|&&entry| entry == Some(actor)).count() == 1;
-        if id == self.local || !unique(self.local) || !unique(id) {
-            return None;
-        }
-        self.fighter_ref(id, self.captured)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn duel_opponent_id(&self) -> Option<u32> {
-        if self.context.unresolved_entries != 0 { return None; }
-        let mut ids = self.roster_ids.iter().flatten().copied();
-        let first = ids.next()?;
-        let second = ids.next()?;
-        if ids.next().is_some() || first == second {
-            return None;
-        }
-        let opponent = if first == self.local {
-            second
-        } else if second == self.local {
-            first
-        } else {
-            return None;
-        };
-        Some(opponent)
     }
 
     pub fn identity(&self) -> game_reader_api::SnapshotId {
@@ -399,4 +386,18 @@ impl FighterSample {
             up_special,
         }
     }
+}
+
+#[test]
+fn same_stage_mode_changes_split_battles_only_when_confirmed() {
+    let (first, changed) = BattleScene::observe(None, 5, false, Some(1));
+    assert!(!changed);
+    let (gap, changed) = BattleScene::observe(Some(first), 5, false, None);
+    assert!(!changed);
+    assert!(!BattleScene::observe(Some(gap), 5, false, Some(1)).1);
+    assert!(BattleScene::observe(Some(gap), 5, false, Some(2)).1);
+    let (next, changed) = BattleScene::observe(Some(gap), 6, false, None);
+    assert!(changed);
+    assert!(!BattleScene::observe(Some(next), 6, false, Some(2)).1);
+    assert!(BattleScene::observe(Some(next), 6, true, None).1);
 }

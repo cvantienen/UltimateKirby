@@ -7,7 +7,7 @@ use kirby_assist_core::fighters::fighter_tuning::Tuning;
 use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::assistance::reaction_rules::Resolved;
-use kirby_assist_core::sequence_config::{Catalog, persist};
+use kirby_assist_core::sequence_config::{Catalog, toml_format::persist};
 use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::assistance::spot_dodge;
 fn rules(trigger: &str, max: f32, _side: &str, actions: &str) -> Resolved {
@@ -37,7 +37,7 @@ fn native(c: GameplayContext, ready: bool) -> kirby_assist_core::assistance::out
         shield_ready: ready,
         can_grab: false,
         can_jump: false,
-        can_up_special: false,
+        can_up_smash: false, can_up_special: false,
         threatened: false,
     }
 }
@@ -107,7 +107,6 @@ fn shared_sequence_supports_delays_holds_and_fresh_target_facing() {
             & MAPPER_A,
         MAPPER_A
     );
-    assert!(response.attack_hold());
     response.sample(
         true,
         AssistSettings::default(),
@@ -129,7 +128,6 @@ fn grab() -> spot_dodge::Target {
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(3.),
         first: 7,
         last: 9,
-        reach: 10.,
     }
 }
 fn dodge_context(status: i32, frame: f32) -> spot_dodge::Context {
@@ -194,7 +192,7 @@ fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once()
     targets[0] = Some(grab());
     s.sample(true, dodge_context(0, 1.), targets);
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 1.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 1.) },
             Some(enemy(4., 1.))
         )
         .owned,
@@ -203,25 +201,25 @@ fn punish_requires_an_accepted_dodge_and_waits_until_actionable_then_runs_once()
     s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: false, ..context(spot_dodge::ESCAPE, 1.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: false, ..context(spot_dodge::ESCAPE, 1.) },
             Some(enemy(4., 1.))
         )
         .owned,
         0
     );
     assert_ne!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 30.) },
             Some(enemy(4., 30.))
         )
         .requested
             & MAPPER_B,
         0
     );
-    s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 34.) },
+    s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 34.) },
         Some(enemy(4., 34.)),
     );
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 35.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 35.) },
             Some(enemy(4., 35.))
         )
         .owned,
@@ -241,7 +239,7 @@ fn forecast_is_bounded_and_fighter_settings_round_trip_new_defaults_as_booleans(
     t.set("grab_dodge_lookahead", "3.5").unwrap();
     let output = persist::update_tuning("", FIXTURE_KIND, t).unwrap();
     assert!(output.contains("grab_dodge_lookahead = 3.5"));
-    assert_eq!(Catalog::parse(&output).unwrap().tuning[&FIXTURE_KIND], t);
+    assert_eq!(Catalog::parse_toml(&output).unwrap().tuning[&FIXTURE_KIND], t);
     use kirby_assist_core::settings_menu::{MenuRow, MenuSelection};
     let mut menu = MenuSelection::default();
     menu.tuning = t;
@@ -264,7 +262,7 @@ fn native_actionable_dodge_cancel_can_start_without_waiting_for_idle() {
         s.punish_automatic(
             true,
             r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged),
-            AssistSettings::default(),
+            support::fixture_settings(),
             GameplayContext { can_act: true, ..c },
             Some(enemy(4., 18.))
         )
@@ -284,30 +282,27 @@ fn only_a_reachable_new_grab_can_interrupt_a_running_dodge_followup() {
     s.mapped_dodge(1, grab().id);
     s.sample(true, dodge_context(spot_dodge::ESCAPE, 1.), targets);
     assert_ne!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 30.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 30.) },
             Some(enemy(4., 30.))
         )
         .requested
             & MAPPER_A,
         0
     );
-    assert!(s.attack_hold());
     targets[0] = Some(spot_dodge::Target { id: 3, position: [100., 0.], forecast: spot_dodge::GrabForecast::NoContact, ..grab() });
     assert_eq!(
         s.sample(true, dodge_context(0, 31.), targets).requested & MAPPER_ZR,
         0
     );
-    let old = s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 31.) },
+    let old = s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 31.) },
         Some(enemy(4., 31.)),
     );
     assert_ne!(old.requested & MAPPER_A, 0);
-    assert!(s.attack_hold());
     targets[0] = Some(spot_dodge::Target { id: 3, ..grab() });
     assert_eq!(s.sample(true, dodge_context(0, 32.), targets).requested, MAPPER_ZR);
-    assert!(!s.attack_hold());
     assert_eq!(s.target(), Some(3));
     assert_eq!(
-        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), AssistSettings::default(), GameplayContext { can_act: true, ..context(0, 32.) },
+        s.punish_automatic(true, r.automatic_sequence(kirby_assist_core::assistance::reaction_rules::AutomaticEvent::GrabDodged), support::fixture_settings(), GameplayContext { can_act: true, ..context(0, 32.) },
             Some(enemy(4., 32.))
         )
         .owned,
@@ -388,6 +383,34 @@ fn shield_hit_survives_guard_status_until_a_transition_is_ready() {
 }
 
 #[test]
+fn other_modes_up_b_cannot_spend_a_block_while_grab_is_recovering() {
+    use kirby_assist_core::assistance::out_of_shield::{Runtime, ShieldReadiness};
+    use kirby_assist_core::fighters::native_states::{GUARD, GUARD_DAMAGE, transition_terms::*};
+    let transitions = |grab, special| ShieldReadiness {
+        can_grab: grab, can_up_special: special, ..Default::default()
+    };
+    for backup in [None, Some(CONT_ATTACK_HI4_START), Some(CONT_JUMP_SQUAT_BUTTON)] {
+        let mut runtime = Runtime::new();
+        let mut gameplay = context(GUARD, 0.);
+        for (frame, status) in [GUARD_DAMAGE, GUARD, GUARD].into_iter().enumerate() {
+            let ready = transitions(frame > 0, true).for_recipes(false, backup);
+            assert!(!ready.can_up_special);
+            let mut shield = native(gameplay, ready.ready());
+            shield.can_grab = ready.can_grab;
+            runtime.admit_response(true, status, shield, &mut gameplay);
+            assert_eq!(gameplay.shield_hit, frame < 2);
+        }
+    }
+    assert!(transitions(false, true).for_recipes(false, Some(CONT_SPECIAL_HI)).ready());
+    for grab in [false, true] {
+        for special in [false, true] {
+            let custom = transitions(grab, special).for_recipes(true, None);
+            assert_eq!(custom.ready(), grab && special);
+        }
+    }
+}
+
+#[test]
 fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
     use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
     use kirby_assist_core::assistance::out_of_shield::Runtime;
@@ -403,14 +426,15 @@ fn shield_hit_admission_rearms_when_the_controlled_object_changes_in_damage() {
 }
 
 #[test]
-fn only_imminent_contacts_can_renew_automatic_shield() {
-    use kirby_assist_core::assistance::autopilot_guard::IncomingAssessment::*;
-    assert!(!WarningOnly { source: Some(2), requires_guard: true }.imminent(1.));
-    assert!(!ObservedGeometry { source: Some(2), time: Some(0.), hit: false }.imminent(1.));
-    for time in [0., 1., 6.] {
-        assert!(!CatalogEstimate { source: Some(2), time: Some(time) }.imminent(1.));
+fn shield_admission_rejects_invalid_times_misses_and_unavailable_sources() {
+    use kirby_assist_core::assistance::autopilot_guard::{Envelope, IncomingAssessment::*};
+    let scan = Envelope { forecast: 6. };
+    assert!(!scan.includes(Unavailable));
+    assert!(!scan.includes(ObservedGeometry { source: Some(2), time: Some(0.), hit: false }));
+    for time in [None, Some(-1.), Some(f32::NAN), Some(f32::INFINITY), Some(6.01)] {
+        assert!(!scan.includes(ObservedGeometry { source: Some(2), time, hit: true }));
     }
-    assert!(ObservedGeometry { source: Some(2), time: Some(4.), hit: true }.imminent(1.));
+    assert!(scan.includes(ObservedGeometry { source: Some(2), time: Some(6.), hit: true }));
 }
 
 #[test]
@@ -429,7 +453,7 @@ fn released_dodge_punish_rechecks_the_original_target_before_a_one_frame_special
         });
         for (frame, x) in [(30., 4.), (31., distance)] {
             runtime.clear_output();
-            runtime.evaluate_punish(|policy| policy.punish_automatic(true, recipe, AssistSettings::default(),
+            runtime.evaluate_punish(|policy| policy.punish_automatic(true, recipe, support::fixture_settings(),
                 GameplayContext { can_act: true, ..context(0, frame) }, Some(enemy(x, frame))));
             assert_eq!(runtime.output().requested & MAPPER_B != 0, x == 4.);
             if frame == 30. {

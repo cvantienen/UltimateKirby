@@ -47,8 +47,8 @@ fn collect_sections(
     Ok(())
 }
 
-fn sections(source: &str, owner: Option<&str>) -> Result<Vec<(String, toml::Table)>, String> {
-    let Value::Table(root) = document(source)? else {
+fn sections(document: Value, owner: Option<&str>) -> Result<Vec<(String, toml::Table)>, String> {
+    let Value::Table(root) = document else {
         return Err("Expected TOML document".into());
     };
     // Flattening drops empty tables. Remember foreign roots even if they have no recipes.
@@ -64,7 +64,7 @@ fn sections(source: &str, owner: Option<&str>) -> Result<Vec<(String, toml::Tabl
 }
 
 fn owned_sections(source: &str, fighter: Option<&str>) -> Result<Vec<(String, toml::Table)>, String> {
-    let sections = sections(source, Some(fighter.unwrap_or("template")))?;
+    let sections = sections(document(source)?, Some(fighter.unwrap_or("template")))?;
     for (header, _) in &sections {
         let mut parts = header.split('.');
         let owner = parts.next();
@@ -131,12 +131,12 @@ impl Catalog {
     }
 
     pub fn parse_toml(source: &str) -> Result<Self, String> {
-        Self::parse_sections(sections(source, None)?)
+        Self::parse_sections(sections(document(source)?, None)?)
     }
 
     /// Startup-only recovery; explicit saves must use strict `parse_toml` validation.
     pub fn parse_toml_for_startup(source: &str) -> Result<(Self, Vec<String>), String> {
-        Self::recover_sections(sections(source, None)?)
+        Self::recover_sections(sections(document(source)?, None)?)
     }
 
     /// Startup-only aggregation; never writes an assembled catalog to disk.

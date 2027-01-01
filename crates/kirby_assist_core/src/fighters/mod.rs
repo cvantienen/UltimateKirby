@@ -16,22 +16,16 @@ pub mod capabilities {
     //! Verified fighter-specific input adapters, not a roster of native move abilities.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Capability {
-        MeleeCounter,
-        ProjectileReflector,
+        DownSpecialCounter,
         FairFollowup,
         TripFollowup,
     }
 
-    pub const fn supported_fighters(capability: Capability) -> &'static [i32] {
-        match capability {
-            Capability::MeleeCounter | Capability::ProjectileReflector => &[],
-            Capability::FairFollowup | Capability::TripFollowup => {
-                &[crate::fighters::fighter_kinds::KIRBY]
-            }
-        }
-    }
-
     pub fn supports(kind: i32, capability: Capability) -> bool {
-        supported_fighters(capability).contains(&kind)
+        match capability {
+            Capability::DownSpecialCounter => super::fighter_data::fighter(kind)
+                .is_some_and(|data| data.counter_startup.is_some()),
+            Capability::FairFollowup | Capability::TripFollowup => kind == super::fighter_kinds::KIRBY,
+        }
     }
 }

@@ -264,8 +264,9 @@ impl Timeline {
         {
             return Some(facing);
         }
-        let startup = crate::fighters::fighter_data::standing_grab_startup(f.fighter_kind)?;
-        facing_toward(f.ctx, enemy.position[0] + enemy.velocity[0] * startup)
+        let time = f.grab_startup? + f.ctx.input_delay;
+        let [x, _] = crate::shared::observations::trajectory::Motion::contact_offset(&f.ctx, &enemy, time)?;
+        facing_toward(f.ctx, f.ctx.position[0] + x)
     }
     fn branch(&self, away: bool, toward: Option<bool>, missing: &'static str, now: f32) -> Step {
         let Some(jump) = self.facing_jump() else {
@@ -384,7 +385,23 @@ impl Timeline {
         if waiting && f.elapsed > limit {
             return Step::End("range_check_failed");
         }
-        if f.enemy_dx().abs() <= max {
+        let grab_next = matches!(range, RangeCheck::FighterGrabRange | RangeCheck::FighterGrabRangeInstant)
+            && self.sequence.actions().get(usize::from(self.cursor) + 1).is_some_and(|a| a.requests_grab());
+        let in_range = if grab_next {
+            // A roll can change sides between R and the first catch slot.
+            // Check the target at contact, in the fighter's current facing.
+            let Some(startup) = f.grab_startup else { return Step::End("range_check_failed"); };
+            let time = startup + f.ctx.input_delay;
+            f.grounded() && f.enemy.situation == situation::GROUND
+                && (0.0..=120.).contains(&f.ctx.input_delay)
+                && f.enemy.vulnerable_in.is_none_or(|first| (0.0..=time).contains(&first))
+                && crate::shared::observations::trajectory::Motion::contact_offset(&f.ctx, &f.enemy, time)
+                    .is_some_and(|[x, y]| x * f.ctx.facing > 0. && x.abs() <= max
+                        && y.abs() <= max.min(10. * f.ctx.grab_scale.unwrap_or(0.)))
+        } else {
+            f.enemy_dx().abs() <= max
+        };
+        if in_range {
             Step::Advance(f.now)
         } else if !waiting || f.elapsed >= limit {
             Step::End("range_check_failed")

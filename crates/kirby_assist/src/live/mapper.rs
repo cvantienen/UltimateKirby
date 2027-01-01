@@ -76,7 +76,9 @@ pub(super) unsafe fn prepare_poll(
         if CONFIG.get().is_some_and(|config| {
             config.controls.enabled && RUNTIME_ENABLED.load(Ordering::Acquire)
         }) {
-            if runtime::suspend_unsampled_controller(wrapper, index, master_switch::player()) {
+            if runtime::suspend_unsampled_controller(
+                wrapper, index, master_switch::player(), delivery::settle_before_miss,
+            ) {
                 return Poll::Pass;
             }
         }
@@ -105,11 +107,17 @@ pub(super) unsafe fn prepare_poll(
         return Poll::Pass;
     };
     let enabled = RUNTIME_ENABLED.load(Ordering::Acquire);
-    if enabled && prep.restore.is_some() && feature_activity_allowed() && game::complete() {
-        return Poll::Assist(ticket, prep, slot);
-    }
     if prep.restore.is_some() {
+        // The scene or local player may change during policy evaluation.
+        // Probe the native route again before committing the copied report.
+        if enabled && feature_activity_allowed() && prep.snapshot.is_some_and(|snapshot| {
+            game::facts::local_accessor(snapshot.local, index) == Some(snapshot.local)
+                && game::complete()
+        }) {
+            return Poll::Assist(ticket, prep, slot);
+        }
         INTERRUPT_PENDING.store(true, Ordering::Release);
+        prep.menu_consumed = 0;
     }
     prep.restore_physical();
     delivery::abandon_mapper_overlay(index, ticket, &prep, slot);
@@ -145,7 +153,7 @@ unsafe fn prepare_mapper_overlay(
     }
     let frame = sample_physical_controller(controller, index, config, physical);
     // Menu bindings and Training shortcuts must use the same scene sample.
-    let Some((menu_consumed, assist)) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
+    let Some((menu_consumed, navigation, assist)) = update_mapper_menu_and_input(&frame, master_ready_go, training_mode) else {
         INTERRUPT_PENDING.store(true, Ordering::Release);
         return Some(prep);
     };
@@ -165,7 +173,6 @@ unsafe fn prepare_mapper_overlay(
             } else {
                 state.delivery.trace.skip(rejection.unwrap_or(Rejection::Stale));
                 state.miss_snapshot();
-                prep.menu_consumed = 0;
             }
         } else {
             state.delivery.trace.skip(Rejection::SessionChanged);
@@ -174,6 +181,8 @@ unsafe fn prepare_mapper_overlay(
     } else {
         INTERRUPT_PENDING.store(true, Ordering::Release);
     }
+    // Without a gameplay report, reserve only the controls used to navigate.
+    prep.menu_consumed = navigation;
     Some(prep)
 }
 
@@ -185,7 +194,6 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         .filter(|object| state.session_route.observed_object == Some(*object))
     else {
         state.miss_snapshot();
-        prep.menu_consumed = 0;
         state.delivery.trace.skip(rejection.unwrap_or(Rejection::Unknown));
         return;
     };
@@ -194,26 +202,13 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
         let transition = if gate.manual_scope
             && state.delivery.evaluated_tick == state.delivery.raw_tick.checked_sub(1)
         {
-            use kirby_assist_core::fighters::native_states::{situation, status};
-            game::with_current(|sample, _| {
-                let last = state.delivery.evaluated_snapshot?;
-                if sample.local != object || last.local != object || last.generation != sample.generation
-                    || last.update.wrapping_add(1) != sample.update
-                    || Some(sample.kind) != state.session_route.fighter_kind
-                    || sample.situation != situation::GROUND || sample.stopped != 0 || sample.captured != 0
-                    || !matches!(sample.status, status::WAIT..=status::WALK_BRAKE
-                        | status::TURN | status::SQUAT..=status::SQUAT_RV)
-                    || sample.changing != 1 {return None;}
-                let tilt = state.combat.tilt_turn.pending_down_tilt() && frame.physical.held == 0
-                    && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2);
-                (sample.has_next == 1 && (tilt || sample.next_status == status::JUMP_SQUAT))
-                    .then_some(sample.next_status)
-            }).flatten()
+            let tilt = state.combat.tilt_turn.pending_down_tilt() && frame.physical.held == 0
+                && frame.physical_stick.into_iter().chain(frame.physical_right_stick).all(|v| v.abs() <= 0.2);
+            game::with_current(|sample, _| state.verified_transition(sample, object, tilt)).flatten()
         } else {
             None
         };
         state.interrupt_transition(transition);
-        prep.menu_consumed = 0;
         state.delivery.trace.skip(rejection.unwrap_or(if gate.manual_scope { Rejection::Stale } else { Rejection::Interrupted }));
         return;
     }
@@ -264,7 +259,13 @@ unsafe fn compose_overlay(state: &mut State, frame: &OverlayFrame, prep: &mut Ma
             tech_cooldown: state.survival.tech_input.as_ref()
                 .map_or(0, |t| t.cooldown_remaining().ceil() as u16),
         };
-        state.delivery.trace.retain_owner(record.owner, record.target);
+        // A counter releases B while waiting for startup. Keep attribution
+        // only while the same threat persists and no other owner takes over.
+        if record.owner.is_none() && state.survival.counter_delivered && state.survival.counter_press {
+            state.delivery.trace.retain_owner(Some(Owner::Counter), state.survival.counter_source);
+        } else {
+            state.delivery.trace.retain_owner(record.owner, record.target);
+        }
         if record.owner.is_some() || record.proposed != 0 {
             state.delivery.trace.push(record);
             prep.decision = Some(record);
@@ -346,17 +347,17 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     let session_ticket = live_match_ticket()?;
     // The menu runs before policy evaluation. Bind it to this poll's
     // verified fighter, including the first poll after a respawn or swap.
-    let (local, kind, generation) = game::with_current(|s, _| (s.local, s.kind, s.generation))?;
+    let (snapshot, kind) = game::with_current(|s, _| (s.identity(), s.kind))?;
     {
         let mut state = STATE.try_lock().ok()?;
         state.delivery.trace.set_enabled(config.decision_trace_enabled);
         state.interrupt_if_pending(&INTERRUPT_PENDING);
         if let Some(last) = state.delivery.evaluated_snapshot {
-            let delta = generation.wrapping_sub(last.generation);
-            if delta > i64::MAX as u64 { return None; }
-            if delta != 0 { state.cancel(); }
+            // Reject stale updates before a reassignment can clear the previous ID.
+            if !snapshot.newer_than(last) { return None; }
+            if snapshot.generation != last.generation { state.cancel(); }
         }
-        if !state.publish_reader_route(index, session_ticket, local, kind, Instant::now()) {
+        if !state.publish_reader_route(index, session_ticket, snapshot.local, kind, Instant::now()) {
             return None;
         }
     }

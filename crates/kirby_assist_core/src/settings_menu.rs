@@ -38,6 +38,7 @@ pub use editor::{action_presets, RecipeField};
 
 pub use crate::shared::native_input::{MAPPER_L3 as MENU_L3, MAPPER_R3 as MENU_STICK_CLICK};
 pub const MENU_TOGGLE_CHORD: u32 = MAPPER_MINUS;
+const NAVIGATION_KEYS: u32 = MAPPER_L | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MENU_L3 | MAPPER_ZL | MAPPER_ZR;
 
 /// Ticks a direction must be held before auto-repeat begins.
 const MENU_REPEAT_INITIAL_DELAY_TICKS: u16 = 24;
@@ -195,19 +196,19 @@ menu_rows! {
     // Display order. A colon binds session state; an arrow binds fighter tuning.
     assists {
         AutoReact = 30 => "Auto React": auto_react,
-        OutOfShield = 20 => "Out of shield" => OUT_OF_SHIELD_DEFAULT,
-        GrabDodge = 14 => "Dodge incoming grabs" => GRAB_DODGE_DEFAULT,
         AutoShield = 38 => "Auto-shield": auto_shield,
         HeldLedge = 43 => "Ledge trap (hold L)": held_ledge_disabled,
         AutoSpacing = 44 => "Spacing (hold L)": spacing_disabled,
         AutoTech = 15 => "Auto-tech": auto_tech,
-        AutoDi = 36 => "Auto DI (experimental)" => AUTO_DI_DEFAULT,
-        AutoSdi = 37 => "Auto SDI (experimental)" => AUTO_SDI_DEFAULT,
         AutoMash = 11 => "Auto-mash",
         ManualAssist = 49 => "Manual tools": manual_assist,
         IdleCrouch = 12 => "Idle crouch": idle_crouch,
         TiltTurn = 13 => "Auto Tilt": tilt_turn,
         ComboAssist = 48 => "Combo follow-ups": combo_assist,
+        OutOfShield = 20 => "Out of shield" => OUT_OF_SHIELD_DEFAULT,
+        GrabDodge = 14 => "Dodge incoming grabs" => GRAB_DODGE_DEFAULT,
+        AutoDi = 36 => "Auto DI (experimental)" => AUTO_DI_DEFAULT,
+        AutoSdi = 37 => "Auto SDI (experimental)" => AUTO_SDI_DEFAULT,
         TripFollowup = 50 => "Trip follow-up" => TRIP_FOLLOWUP,
         FairFollowup = 51 => "Fair follow-up" => FAIR_FOLLOWUP,
     }
@@ -278,6 +279,8 @@ pub struct MenuSelection {
     tuning_expanded: u8,
     pub fighter_request: Option<i32>,
     pub roster: &'static [(i32, &'static str)],
+    pub favorite_fighters: u128,
+    pub preferences_modified: bool,
     pub recent_fighters: [Option<i32>; 4],
     pub clipboard: Option<std::sync::Arc<crate::sequence_config::Sequence>>,
     pub clipboard_fighter: Option<i32>,
@@ -386,10 +389,11 @@ pub struct MenuSelection {
     previous: Option<u32>,
     // Menu-held directions must be released before becoming gameplay triggers.
     pad_quarantine: u32,
-    passthrough_directions: u32,
-    // A held button must be released after reset/config changes before it can
-    // control an assist. Unowned gameplay input remains physical.
-    trigger_ready: u32,
+    /// Physical menu controls only, independent of fighter binding reservations.
+    pub navigation_consumed: u32,
+    // The ledge trigger must see a release after cancellation. Other bindings
+    // track their own physical sources in binding_ready.
+    ledge_ready: bool,
     pub cancel_pending: bool,
 }
 impl MenuSelection {
@@ -554,20 +558,10 @@ impl MenuSelection {
     }
     /// Checks whether ledge assistance is currently held.
     pub fn ledge_held(&self, buttons: u32) -> bool {
-        let buttons = self.native_buttons(buttons)
-            & if self.menu_navigation() { !MAPPER_DPAD_BUTTONS } else { u32::MAX };
-        let blocked = if self.menu_hidden {
-            MAPPER_DPAD_BUTTONS | MAPPER_Y
-        } else if self.menu_navigation() {
-            0
-        } else {
-            MAPPER_Y
-        };
-        !self.held_ledge_disabled
-            && !self.cancel_pending
-            && buttons & self.trigger_ready & MAPPER_L != 0
-            && (!self.menu_navigation() || buttons & MAPPER_DPAD_BUTTONS == 0)
-            && buttons & blocked == 0
+        let buttons = self.native_buttons(buttons);
+        let blocked = if self.menu_hidden { MAPPER_DPAD_BUTTONS | MAPPER_Y } else { MAPPER_Y };
+        !self.held_ledge_disabled && !self.cancel_pending && self.ledge_ready
+            && buttons & MAPPER_L != 0 && buttons & blocked == 0
     }
     /// Merely watching for a ledge option does not reserve a packet.
     pub fn reserves_automatic_modes(&self) -> bool {
@@ -590,7 +584,7 @@ impl MenuSelection {
         self.browsing_without_fighter = browsing;
         self.roster = if browsing { roster } else { &[] };
         self.fighter_request = None;
-        self.close_toolbar();
+        self.reset_control_focus();
         self.content_changed();
     }
 
@@ -639,7 +633,9 @@ impl MenuSelection {
 
     fn recipes_edited(&mut self, status: &str) {
         self.bump_recipes();
-        self.save_status = Some(status.into());
+        self.save_status = Some(if matches!(status, "Unsaved sequence" | "Pasted sequence") && !self.has_edits() {
+            "Saved steps restored".into()
+        } else { status.into() });
     }
     /// Closes the recipe catalog and returns to the previous view.
     fn close_catalog(&mut self) {
@@ -672,15 +668,38 @@ impl MenuSelection {
         self.editor_toggle_requested = false;
     }
 
+    /// Keep session choices across a live document replacement. Bindings and
+    /// tuning come from the new document. Held inputs must be sampled again.
+    pub fn restore_after_reload(&mut self, old: &mut Self) {
+        self.tuning_values = old.tuning_values;
+        self.native_body_available = old.native_body_available;
+        self.auto_tech = old.auto_tech;
+        self.auto_react = old.auto_react;
+        self.auto_shield = old.auto_shield;
+        self.combo_assist = old.combo_assist;
+        self.manual_assist = old.manual_assist;
+        self.idle_crouch = old.idle_crouch;
+        self.tilt_turn = old.tilt_turn;
+        self.held_ledge_disabled = old.held_ledge_disabled;
+        self.spacing_disabled = old.spacing_disabled;
+        self.clipboard = old.clipboard.take();
+        self.clipboard_fighter = old.clipboard_fighter;
+        self.reset_inputs();
+        self.l_spacing_selected = old.l_spacing_selected;
+        self.menu_hidden = old.menu_hidden;
+        self.set_training_category(old.current_page());
+    }
+
     /// Resets the inputs.
     pub fn reset_inputs(&mut self) {
-        self.close_toolbar();
+        self.reset_control_focus();
         self.fighter_request = None;
         self.popup_scroll = 0;
         self.navigation_blocked = 0;
         self.menu_preview_active = false;
         self.l_spacing_selected = false;
         self.binding_roles_stamp = None;
+        self.park_rename();
         self.restore_mode_choices();
         self.tuning_page = false;
         self.close_tools();
@@ -695,6 +714,7 @@ impl MenuSelection {
         self.binding_input = None;
         self.binding_safety_jump = false;
         self.binding_starts_blocked = false;
+        self.navigation_consumed = 0;
         self.pad_quarantine = MAPPER_DPAD_BUTTONS | MAPPER_X;
         self.cancel_actions();
     }
@@ -719,8 +739,7 @@ impl MenuSelection {
         self.hold.reset();
         self.previous = Some(buttons);
         self.pad_quarantine &= physical;
-        self.passthrough_directions = buttons & MAPPER_DPAD_BUTTONS;
-        self.trigger_ready |= !buttons & (MAPPER_L | bindings::BUTTON_MASK);
+        self.ledge_ready |= buttons & MAPPER_L == 0;
     }
     /// Keep real edge history while a visible editor waits for its save worker.
     /// Do not accumulate invisible edits or replay a held Save on completion.
@@ -728,6 +747,13 @@ impl MenuSelection {
     pub fn waits_for_save(&self, busy: bool) -> bool {
         busy && !self.match_visibility_pending && !self.menu_hidden
     }
+    /// Closing with Minus owns L and prior navigation through release.
+    /// A shoulder first pressed on that poll was never a page command.
+    fn retain_navigation(&mut self, closing: bool) {
+        let keys = if closing { NAVIGATION_KEYS & !(MAPPER_ZL | MAPPER_ZR) } else { NAVIGATION_KEYS };
+        self.pad_quarantine |= self.binding_physical & keys;
+    }
+
     /// Waits for the pending save operation to complete.
     pub fn wait_for_save(&mut self, buttons: u32) -> u32 {
         let close = !self.menu_hidden
@@ -735,14 +761,15 @@ impl MenuSelection {
         let (physical, layout) = self.binding_input.take().unwrap_or((buttons, self.binding_layout));
         let navigating = !self.menu_hidden && physical & MAPPER_L != 0;
         let cancel_pending = self.preview_slot.is_some() || self.held_binding.is_some();
+        let prior = self.pad_quarantine;
+        let minus = (physical | self.binding_physical) & MAPPER_MINUS;
         self.observe_physical_passthrough(physical, layout);
         if navigating {
-            self.pad_quarantine |= physical
-                & (MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR);
+            self.retain_navigation(close);
             self.navigation_blocked |= physical & MAPPER_DPAD_BUTTONS;
         }
         if close {
-            self.close_toolbar();
+            self.reset_control_focus();
             self.menu_hidden = true;
             self.view_changed();
         }
@@ -753,17 +780,18 @@ impl MenuSelection {
         // Keep held navigation and assigned recipes out of gameplay even
         // when L is released while the save worker is still busy.
         let bindings = if self.assistance_off { 0 } else { self.button_latch | self.recipe_sources };
-        physical & (MAPPER_MINUS | self.pad_quarantine | bindings | if navigating { MAPPER_L } else { 0 })
+        self.navigation_consumed = minus | ((prior | self.pad_quarantine) & NAVIGATION_KEYS);
+        self.navigation_consumed | (physical & (self.pad_quarantine | bindings))
     }
     /// A momentary Training save/load may resume held-L practice, never Y.
     pub fn resume_training_ledge_hold(&mut self) {
-        self.trigger_ready |= MAPPER_L;
+        self.ledge_ready = true;
     }
     /// Combat cancellation must not erase menu press history during entry,
     /// death or respawn: saved choices remain editable in those phases.
     pub fn cancel_actions(&mut self) {
         self.held_binding = None;
-        self.trigger_ready = 0;
+        self.ledge_ready = false;
         self.cancel_pending = true;
     }
     /// Builds the requested display representation.

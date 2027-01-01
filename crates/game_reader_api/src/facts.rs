@@ -76,6 +76,8 @@ pub enum Field {
     DeadArea([f32; 3]),
     ShapedAttack(i32),
     SurfaceContacts,
+    /// Verified global counter from the current mapper lease, if available.
+    NativeTick,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]

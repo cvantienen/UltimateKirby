@@ -3,8 +3,8 @@
 //! consumed-button mask or declines with `None` so the next phase can run.
 use super::*;
 
-#[path = "action_menu.rs"]
-mod action_menu;
+#[path = "page_controls.rs"]
+mod page_controls;
 
 impl MenuSelection {
     fn command_buttons(&self, buttons: u32) -> u32 {
@@ -95,7 +95,7 @@ impl MenuSelection {
                 self.save_status = Some(format!("Cannot save: {error}"));
                 return;
             }
-            self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
+            self.ledge_ready = false;
         }
         self.save_requested = true;
         self.default_requested = builtin;
@@ -124,7 +124,7 @@ impl MenuSelection {
         }
         if edited {
             self.recipes_edited("Unsaved sequence");
-            self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
+            self.ledge_ready = false;
             self.changed();
         } else {
             self.content_changed();
@@ -150,7 +150,7 @@ impl MenuSelection {
         self.preview_slot = next;
         self.test_result = None;
         self.menu_preview_active = next.is_some();
-        self.trigger_ready &= !(MAPPER_L | MAPPER_Y);
+        self.ledge_ready = false;
     }
 
     fn page_input(&mut self, presets: &MenuPresets, sample: &Sample, bound: u32) -> u32 {
@@ -179,9 +179,8 @@ impl MenuSelection {
                 }
             }
         }
-        self.trigger_ready |= !sample.buttons & (MAPPER_L | bindings::BUTTON_MASK);
+        self.ledge_ready |= sample.buttons & MAPPER_L == 0;
         if quick {
-            self.trigger_ready &= !MAPPER_Y;
             return sample.consume(self.button_latch | bound);
         }
         self.page_mask(sample, bound)
@@ -214,7 +213,7 @@ impl MenuSelection {
             if sample.editing && self.recipe_editing { EDITOR_BUTTONS & !MAPPER_B } else { 0 };
         self.pad_quarantine |= sample.buttons & editor_buttons;
         if !self.menu_navigation() {
-            self.trigger_ready |= !self.binding_physical & MAPPER_L;
+            self.ledge_ready |= self.binding_physical & MAPPER_L == 0;
         }
         // input_with_permissions retains all quarantined buttons through release.
         let mut mask = bound | editor_buttons | self.button_latch | MAPPER_MINUS;
@@ -299,10 +298,11 @@ impl MenuSelection {
         let quarantined = self.pad_quarantine;
         let mask = self.input_menu_sample(buttons, presets, allow_editing, allow_editing && allow_preview)
             | quarantined | self.pad_quarantine;
+        self.navigation_consumed = MAPPER_MINUS | ((quarantined | self.pad_quarantine) & NAVIGATION_KEYS);
         if navigating {
-            mask & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_L3 | MENU_STICK_CLICK | MAPPER_MINUS)
+            mask & (NAVIGATION_KEYS | MAPPER_MINUS)
         } else if self.assistance_off {
-            MAPPER_MINUS | (quarantined | self.pad_quarantine) & (MAPPER_DPAD_BUTTONS | MENU_L3 | MENU_STICK_CLICK | MAPPER_ZL | MAPPER_ZR)
+            self.navigation_consumed
         } else {
             mask
         }
@@ -330,7 +330,7 @@ impl MenuSelection {
             self.binding_ready &= !held_dpad;
         }
         let native = self.native_buttons(buttons);
-        let buttons = if !self.menu_hidden && self.binding_physical & MAPPER_L != 0 {
+        let buttons = if self.menu_navigation() {
             self.binding_physical & (MAPPER_L | MAPPER_ZL | MAPPER_ZR | MAPPER_DPAD_BUTTONS | MENU_STICK_CLICK | MAPPER_MINUS | MAPPER_PLUS)
         } else if buttons & MAPPER_MINUS != 0
         {
@@ -350,25 +350,23 @@ impl MenuSelection {
         if permission_changed {
             // Training adds/removes actions. An old cursor or held click can
             // otherwise select a different command at the same index.
-            self.close_toolbar();
+            self.reset_control_focus();
             self.content_changed();
         }
         let mut sample = self.begin_sample(buttons, allow_editing, cancel_editor || cancel_preview);
-        // Navigation and toolbar commands can return before process_bindings.
+        // Page controls can return before process_bindings.
         self.release_recipe_hold_if_interrupted();
         if sample.toggled {
             self.toggle_menu();
         }
         sample.editing = !self.menu_hidden;
-        if sample.navigation {
-            self.pad_quarantine |= sample.pad | (sample.buttons & MENU_STICK_CLICK);
-            if !sample.toggled {
-                self.pad_quarantine |= sample.buttons & (MAPPER_ZL | MAPPER_ZR);
-            }
+        // L belongs to the menu until its physical release, including a Minus close.
+        if sample.navigation || self.menu_navigation() {
+            self.retain_navigation(sample.toggled && self.menu_hidden);
         }
         if !sample.navigation || sample.toggled {
             self.select_pending = false;
-        } else if let Some(mask) = self.toolbar_input(presets, &sample) {
+        } else if let Some(mask) = self.page_controls_input(presets, &sample) {
             return mask;
         }
         if !sample.navigation && !sample.toggled {
@@ -384,7 +382,7 @@ impl MenuSelection {
                 self.changed();
             }
             let bound = self.process_bindings(presets, true, sample.quarantined);
-            self.trigger_ready |= !sample.buttons & (MAPPER_L | bindings::BUTTON_MASK);
+            self.ledge_ready |= sample.buttons & MAPPER_L == 0;
             return bound | self.button_latch | MAPPER_MINUS;
         }
         // Only navigation and visibility toggles reach the page handlers.
@@ -440,6 +438,7 @@ impl MenuSelection {
     }
     /// Release editor state when Training permission is revoked.
     pub(super) fn cancel_training_tools(&mut self, presets: &MenuPresets) {
+        self.park_rename();
         let restored = self.restore_mode_choices().is_some();
         self.mode_rule_list = false;
         self.mode_rule_cursor = 0;
@@ -466,7 +465,6 @@ impl MenuSelection {
         self.toggle_mash = false;
         self.clear_requests();
         self.button_latch &= self.binding_physical;
-        self.passthrough_directions &= buttons;
         let previous = self.previous.unwrap_or(buttons);
         self.navigation_blocked &= buttons;
         if buttons & MAPPER_L != 0 && previous & MAPPER_L == 0 {
@@ -498,7 +496,7 @@ impl MenuSelection {
             }
             self.menu_hidden = false;
         } else {
-            self.close_toolbar();
+            self.reset_control_focus();
             self.menu_hidden = true;
         }
         self.view_changed();

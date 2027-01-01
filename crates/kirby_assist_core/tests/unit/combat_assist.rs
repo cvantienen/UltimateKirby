@@ -1,5 +1,11 @@
 // Regression cases for damage-hitstop SDI.
 use super::*;
+use crate::assistance::survival::auto_di::BlastZone;
+
+fn sample(sdi: &mut SdiState, ctx: SdiContext, previous: [f32; 2]) -> Option<[f32; 2]> {
+    let bounds = BlastZone { left: -200., right: 200., bottom: -120., top: 180. };
+    sdi.sample_exclusive_with_previous(true, ctx, Some(([0.; 2], bounds)), previous)
+}
 
 #[test]
 fn sdi_accepts_high_damage_but_releases_on_invalid_damage() {
@@ -19,12 +25,11 @@ fn sdi_accepts_high_damage_but_releases_on_invalid_damage() {
     }
     for damage_percent in [f32::NAN, f32::INFINITY, -1.0] {
         let mut sdi = SdiState::default();
-        assert_eq!(sdi.sample(true, ctx, [0.; 2]), Some([-1., 0.]));
+        assert_eq!(sdi.sample_exclusive(true, ctx), Some([-1., 0.]));
         let blocked = SdiContext {
             damage_percent,
             ..ctx
         };
-        assert_eq!(sdi.sample(true, blocked, [0.; 2]), None);
         assert_eq!(sdi.sample_exclusive(true, blocked), None);
         assert_eq!(
             sdi.sample_exclusive_with_previous(true, blocked, None, [1., 0.]),
@@ -47,55 +52,19 @@ fn sdi_accepts_high_damage_but_releases_on_invalid_damage() {
 }
 
 #[test]
-fn sdi_flicks_follow_native_hitstop_and_hands_back_on_new_manual_input() {
+fn sdi_repeats_one_flick_until_hitstop_advances_then_releases() {
     let mut sdi = SdiState::default();
     let ctx = SdiContext {
-        object: 1,
-        damage_stop: true,
-        damage_percent: 0.0,
-        remaining: 8,
-        outward: -1.0,
-        input_delay: 0.0,
+        object: 1, damage_stop: true, damage_percent: 0., remaining: 8, outward: 1., input_delay: 0.,
     };
     for _ in 0..30 {
-        assert_eq!(sdi.sample(true, ctx, [0.0; 2]), Some([-1.0, 0.0]));
+        assert_eq!(sample(&mut sdi, ctx, [0.; 2]), Some([1., 0.]));
     }
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 7,
-                ..ctx
-            },
-            [0.0; 2]
-        ),
-        Some([0.0; 2])
-    );
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 6,
-                ..ctx
-            },
-            [0.0, 0.7]
-        ),
-        None
-    );
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                damage_stop: false,
-                ..ctx
-            },
-            [0.3, 0.4]
-        ),
-        None
-    );
-    assert_eq!(sdi.sample(true, ctx, [0.0; 2]), Some([-1.0, 0.0]));
-    assert_eq!(sdi.sample(false, ctx, [0.0; 2]), None);
+    let next = SdiContext { remaining: 7, ..ctx };
+    assert_eq!(sample(&mut sdi, next, [1., 0.]), Some([0.; 2]));
+    assert_eq!(sample(&mut sdi, SdiContext { damage_stop: false, ..next }, [1., 0.]), None);
 }
+
 #[test]
 fn sdi_uses_shared_stick_overlay_without_changing_buttons_and_restores_physical_input() {
     use crate::manual_controls::{ManualOverlay, TurboOutput};
@@ -115,13 +84,13 @@ fn sdi_uses_shared_stick_overlay_without_changing_buttons_and_restores_physical_
         outward: -1.0,
         input_delay: 0.0,
     };
-    let stick = sdi.sample(true, context, [0.0; 2]);
+    let stick = sdi.sample_exclusive(true, context);
     let mapped = overlay.apply_controls(human, [0.0; 2], TurboOutput { stick }, 0, 0, 0);
     assert_eq!(mapped.stick, [-1.0, 0.0]);
     assert_eq!(mapped.buttons.held & MAPPER_ZR, MAPPER_ZR);
     let physical = [0.3, -0.4];
-    let stick = sdi.sample(
-        true,
+    let stick = sample(
+        &mut sdi,
         SdiContext {
             damage_stop: false,
             ..context
@@ -143,10 +112,10 @@ fn sdi_stops_early_enough_for_known_delayed_inputs_to_clear_hitstop() {
         outward: -1.0,
         input_delay: 5.0,
     };
-    assert_eq!(sdi.sample(true, ctx, [0.0; 2]), Some([-1.0, 0.0]));
+    assert_eq!(sdi.sample_exclusive(true, ctx), Some([-1.0, 0.0]));
     assert_eq!(
-        sdi.sample(
-            true,
+        sample(
+            &mut sdi,
             SdiContext {
                 remaining: 5,
                 ..ctx
@@ -158,89 +127,25 @@ fn sdi_stops_early_enough_for_known_delayed_inputs_to_clear_hitstop() {
 }
 
 #[test]
-fn sdi_respects_preheld_stick_and_keeps_manual_control_for_the_hit() {
-    let mut sdi = SdiState::default();
+fn sdi_releases_a_preheld_stick_once_before_a_flick() {
     let ctx = SdiContext {
-        object: 1,
-        damage_stop: true,
-        damage_percent: 0.0,
-        remaining: 8,
-        input_delay: 0.0,
-        outward: -1.0,
+        object: 1, damage_stop: true, damage_percent: 0., remaining: 8, outward: 1., input_delay: 0.,
     };
-    // Even a pre-held direction is manual control, including inward SDI.
-    assert_eq!(sdi.sample(true, ctx, [1.0, 0.0]), None);
-    assert_eq!(sdi.sample(true, ctx, [1.0, 0.0]), None);
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 7,
-                ..ctx
-            },
-            [0.0; 2]
-        ),
-        None
-    );
-    // A fresh movement takes full control, including the choice to go inward.
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 6,
-                ..ctx
-            },
-            [1.0, 0.0]
-        ),
-        None
-    );
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 5,
-                ..ctx
-            },
-            [0.0; 2]
-        ),
-        None
-    );
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                damage_stop: false,
-                ..ctx
-            },
-            [0.0; 2]
-        ),
-        None
-    );
-    assert_eq!(sdi.sample(true, ctx, [0.0; 2]), Some([-1.0, 0.0]));
+    for previous in [[-1., 0.], [1., 0.], [0., 0.3]] {
+        let mut sdi = SdiState::default();
+        assert_eq!(sample(&mut sdi, ctx, previous), Some([0.; 2]));
+        assert_eq!(sample(&mut sdi, ctx, [0.; 2]), Some([0.; 2]));
+        assert_eq!(sample(&mut sdi, SdiContext { remaining: 7, ..ctx }, [0.; 2]), Some([1., 0.]));
+    }
 }
 
 #[test]
-fn sdi_does_not_guess_a_direction_when_attacker_is_unknown() {
-    let mut sdi = SdiState::default();
+fn sdi_does_not_guess_a_direction_when_attacker_or_previous_stick_is_unknown() {
     let ctx = SdiContext {
-        object: 1,
-        damage_stop: true,
-        damage_percent: 0.0,
-        remaining: 8,
-        input_delay: 0.0,
-        outward: 0.0,
+        object: 1, damage_stop: true, damage_percent: 0., remaining: 8, input_delay: 0., outward: 0.,
     };
-    assert_eq!(sdi.sample(true, ctx, [0.0; 2]), None);
-    assert_eq!(
-        sdi.sample(
-            true,
-            SdiContext {
-                remaining: 7,
-                ..ctx
-            },
-            [0.8, 0.0]
-        ),
-        None
-    );
-    assert!(sdi.manual_control);
+    let mut sdi = SdiState::default();
+    assert_eq!(sample(&mut sdi, ctx, [0.; 2]), None);
+    assert_eq!(sample(&mut sdi, ctx, [0.8, 0.]), None);
+    assert_eq!(sample(&mut sdi, SdiContext { outward: 1., ..ctx }, [f32::NAN, 0.]), None);
 }

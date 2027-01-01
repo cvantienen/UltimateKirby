@@ -81,7 +81,9 @@ pub(super) fn mapper_output_current(
 /// A missing sample can also mean that another controller is being mapped.
 /// # Safety
 /// The wrapper must belong to this live mapper callback.
-pub(super) unsafe fn suspend_unsampled_controller(wrapper: *mut std::ffi::c_void, index: i32, player: u32) -> bool {
+pub(super) unsafe fn suspend_unsampled_controller(
+    wrapper: *mut std::ffi::c_void, index: i32, player: u32, settle: impl FnOnce(&mut State),
+) -> bool {
     let Some(pad) = controller::selected_controller(wrapper, index, player) else {
         return false;
     };
@@ -94,6 +96,9 @@ pub(super) unsafe fn suspend_unsampled_controller(wrapper: *mut std::ffi::c_void
             && state.delivery.missed_at.is_none() && state.delivery.evaluated_snapshot.is_some()
             && state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP).is_some()
         {
+            // The preceding report still belongs to this route. Settle it under
+            // the same lock before revoking participation and invalidating proposals.
+            settle(&mut state);
             LOCAL_PARTICIPANT.store(false, Ordering::Release);
             state.miss_snapshot();
             state.session_route.human_routes[index as usize] = None;
@@ -199,7 +204,7 @@ pub(super) mod master_switch {
     }
 
     pub(in crate::live) fn selected_hid_buttons() -> Option<u64> {
-        game::selected_hid_buttons(player())
+        crate::api::hid::selected_hid_buttons(player())
     }
 
     fn can_switch() -> bool {
@@ -211,7 +216,11 @@ pub(super) mod master_switch {
         let Some(_guard) = controller::CallbackGuard::acquire(&MAPPING_CALLBACK) else { return false };
         if !can_switch() { return false; }
         let Ok(mut state) = STATE.try_lock() else { return false };
-        if game::call::<_, ()>(crate::api::SELECT_PLAYER, &u32::from(next)).is_none() { return false; }
+        if game::SERVICE.get().is_some()
+            && game::call::<_, ()>(crate::api::SELECT_PLAYER, &u32::from(next)).is_none()
+        {
+            return false;
+        }
         LOCAL_PARTICIPANT.store(false, Ordering::Release);
         PENDING_RESET.store(0, Ordering::Release);
         attack_sources::clear();
@@ -236,11 +245,7 @@ pub(super) mod master_switch {
                     let elapsed = clock.elapsed();
                     // Scene ownership is published by native callbacks, never
                     // read through the fighter manager on this HID worker.
-                    let Some(pads) = game::call::<_, [Option<u64>; 8]>(crate::api::CONTROLLERS, &()) else {
-                        gesture.disarm();
-                        pending = None;
-                        continue;
-                    };
+                    let pads = std::array::from_fn(|i| crate::api::hid::selected_hid_buttons(i as u32));
                     let active = player() as usize;
                     let (connected, claim) = minus.sample(&pads, active);
                     CONNECTED.store(connected, Ordering::Release);

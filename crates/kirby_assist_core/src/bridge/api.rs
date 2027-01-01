@@ -8,7 +8,6 @@ pub use game_reader_api::*;
 #[serde(crate = "crate::bridge::serde")]
 pub struct CaptureOptions {
     pub sequence_input_delay_frames: u8,
-    pub lookahead: f32,
     pub tilt_stick: bool,
     pub auto_di: bool,
     pub auto_sdi: bool,
@@ -26,7 +25,6 @@ impl From<&LiveConfig> for CaptureOptions {
     fn from(config: &LiveConfig) -> Self {
         Self {
             sequence_input_delay_frames: config.sequence_input_delay_frames,
-            lookahead: config.lookahead,
             tilt_stick: config.auto_turn_tilts_c_stick_tilt_mapping,
             auto_di: config.auto_di.enabled,
             auto_sdi: config.auto_sdi,
@@ -38,12 +36,8 @@ impl From<&LiveConfig> for CaptureOptions {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(crate = "crate::bridge::serde")]
 pub struct Request {
-    pub generation: u64,
-    pub update: u64,
-    pub local: u32,
+    pub snapshot: SnapshotId,
     pub index: i32,
     pub config: CaptureOptions,
     pub flags: AutomaticFlags,
@@ -53,13 +47,10 @@ pub struct Request {
     pub tracked: Option<u32>,
     pub preview: bool,
 }
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(crate = "crate::bridge::serde")]
 pub struct Response {
     pub facts: CapturedFacts,
     pub own: NativeObservationBasics,
     pub tech_obs: TechObservation,
-    pub floor_history: crate::assistance::survival::tech_prediction::FloorMotionHistory,
     pub grab_clock_opponent: Option<crate::shared::observations::gameplay::Opponent>,
     pub guard_clock: Option<(u32, crate::assistance::autopilot_guard::GuardClock)>,
 }

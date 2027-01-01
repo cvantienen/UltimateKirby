@@ -10,7 +10,7 @@ impl MenuSelection {
         *Self::QUICK_ROWS.last_chunk().unwrap();
 
     pub const TRAINING_CATEGORIES: [&'static str; 7] =
-        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Appearance", "TCP", "Diagnostics"];
+        ["Ledge", "Buttons", "Assistance", "Fighter settings", "Menu settings", "Connections", "Diagnostics"];
     // Page IDs are also used by saved menu state. Navigation has its own order.
     pub const PAGE_ORDER: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
 
@@ -159,11 +159,12 @@ impl MenuSelection {
             }
         }
         self.navigation_blocked |= self.binding_physical & MAPPER_DPAD_BUTTONS;
+        self.park_rename();
         if self.restore_mode_choices().is_some() {
             self.binding_roles_stamp = None;
         }
         self.close_tools();
-        self.close_toolbar();
+        self.reset_control_focus();
         self.popup_scroll = 0;
         self.training_categories_active = true;
         self.training_category = category % Self::TRAINING_CATEGORIES.len() as u8;

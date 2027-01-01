@@ -209,7 +209,7 @@ builtin = "counter_hold"
 shield_forecast = 6
 # Extra game frames to keep defensive shield held after a threat warning ends. Increase for a longer safety tail; decrease to release sooner. New grab threats clear the old tail.
 shield_hold = 3
-# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. Kirby, Lucina and Yoshi default ON. This does not change move startup or auto-spacing's selected move.
+# ON prepares manual down tilt facing toward the tracked opponent; OFF keeps your own facing. This does not change move startup or auto-spacing's selected move.
 tilt_turn_down = true
 # ON aims manual forward C-stick tilts toward the tracked opponent; OFF keeps your direction. Requires Tilt Attack C-stick mapping. Does not change attack reach or startup.
 tilt_turn_forward = false

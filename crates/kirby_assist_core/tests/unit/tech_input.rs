@@ -1,4 +1,3 @@
-//! Existing regression cases for `tech_input`. Kept outside the runtime code.
 use super::*;
 fn ctx(frame: f32) -> TechContext {
     TechContext {

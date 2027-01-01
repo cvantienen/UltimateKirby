@@ -1,4 +1,5 @@
 //! Ledge watch, defensive-only shield and acknowledged tech clocks share one owner.
+use crate::support::guard_clock;
 use crate::mapper_model;
 use mapper_model::{mapped_guard};
 use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner};
@@ -7,16 +8,8 @@ use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::shared::native_input::*;
 use kirby_assist_core::settings_menu::MenuSelection;
 use kirby_assist_core::assistance::survival::tech_input::{TechContext, TechInput};
-use kirby_assist_core::assistance::survival::tech_prediction::{TechGate, tech_gate_with_floor};
-fn clock(frame: f32) -> GuardClock {
-    GuardClock {
-        status: kirby_assist_core::fighters::native_states::GUARD,
-        motion: 1,
-        frame,
-        rate: 1.,
-        stopped: false,
-    }
-}
+use kirby_assist_core::assistance::survival::tech_input::native_contact_due;
+
 fn tc(frame: f32) -> TechContext {
     TechContext {
         object: 1,
@@ -35,7 +28,7 @@ fn tc(frame: f32) -> TechContext {
 #[test]
 fn acquired_ledge_reserves_new_work_while_safety_and_shield_still_win() {
     let profiles = FighterProfiles::default();
-    let p = &profiles.profile(15).unwrap().menu_options;
+    let p = &profiles.profile(crate::support::FIXTURE_KIND).unwrap().menu_options;
     let mut menu = MenuSelection::new(p);
     menu.input(0, p);
     menu.input(MAPPER_L, p);
@@ -99,15 +92,15 @@ fn acquired_ledge_reserves_new_work_while_safety_and_shield_still_win() {
     assert!(owners.allows(Owner::GrabDodge));
 }
 #[test]
-fn recovery_startup_alone_cannot_arm_guard_or_hide_measured_contact() {
-    let startup = IncomingAssessment::PredictedStrike { source: 2, time: 0. };
+fn inactive_source_cannot_arm_guard_or_hide_measured_contact() {
+    let startup = IncomingAssessment::Clear;
     let hit = IncomingAssessment::ObservedGeometry { source: Some(3), time: Some(2.), hit: true };
     let mut guard = GuardHold::default();
-    assert!(!guard.sample(true, startup.imminent(0.), clock(1.)));
+    assert!(!guard.sample(true, startup.requires_guard(), guard_clock(1.)));
     let observed = startup.merge(hit);
     assert_eq!(observed.source(), Some(3));
     assert!(!observed.contact_within(0., 1.));
-    assert!(guard.sample(true, observed.contact_within(1., 1.), clock(2.)));
+    assert!(guard.sample(true, observed.contact_within(1., 1.), guard_clock(2.)));
 }
 
 #[test]
@@ -140,7 +133,7 @@ fn rising_below_stage_and_crossing_weapon_geometry_requests_defense() {
 #[test]
 fn shield_stun_multihit_gaps_and_invalid_hitstop_clock_keep_guard_then_release_without_a_punish() {
     let mut shield = GuardHold::default();
-    assert!(shield.sample(true, true, clock(10.)));
+    assert!(shield.sample(true, true, guard_clock(10.)));
     let frozen = GuardClock {
         status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
         motion: kirby_assist_core::shared::timing::NO_MOTION_KIND,
@@ -156,35 +149,23 @@ fn shield_stun_multihit_gaps_and_invalid_hitstop_clock_keep_guard_then_release_w
         false,
         GuardClock {
             status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
-            ..clock(0.)
+            ..guard_clock(0.)
         }
     ));
-    assert!(shield.sample(true, false, clock(0.)));
+    assert!(shield.sample(true, false, guard_clock(0.)));
     // An unexplained non-stopped rewind must not leave shield latched.
-    assert!(shield.sample(true, false, clock(0.5)));
-    assert!(!shield.sample(true, false, clock(0.)));
-    assert!(!shield.sample(true, false, clock(10.)));
-    assert!(!shield.sample(false, true, clock(11.)));
+    assert!(shield.sample(true, false, guard_clock(0.5)));
+    assert!(!shield.sample(true, false, guard_clock(0.)));
+    assert!(!shield.sample(true, false, guard_clock(10.)));
+    assert!(!shield.sample(false, true, guard_clock(11.)));
 }
 #[test]
 fn floor_tech_requires_native_transition_and_never_accepts_normal_ground_states_or_untechable_hits()
 {
-    assert_eq!(
-        tech_gate_with_floor(0x49, 0, false, false, true),
-        TechGate::Predict
-    );
-    assert_eq!(
-        tech_gate_with_floor(0x4b, 0, false, true, true),
-        TechGate::Hitstop
-    );
-    assert_eq!(
-        tech_gate_with_floor(0x49, 0, false, false, false),
-        TechGate::NotAirborne
-    );
-    assert_eq!(
-        tech_gate_with_floor(0x49, 0, true, false, true),
-        TechGate::PassiveDisabled
-    );
+    assert!(native_contact_due(0x49, 0, false, true, false, false));
+    assert!(!native_contact_due(0x49, 0, false, false, true, true));
+    assert!(!native_contact_due(0x49, 0, true, true, true, true));
+    assert!(!native_contact_due(0x49, 1, false, true, true, true));
     for status in [
         kirby_assist_core::fighters::native_states::status::WAIT,
         kirby_assist_core::fighters::native_states::GUARD,
@@ -194,16 +175,7 @@ fn floor_tech_requires_native_transition_and_never_accepts_normal_ground_states_
         kirby_assist_core::fighters::native_states::status::DOWN_WAIT,
         kirby_assist_core::fighters::native_states::status::DOWN_DAMAGE,
     ] {
-        assert_eq!(
-            tech_gate_with_floor(
-                status,
-                kirby_assist_core::fighters::native_states::status::WAIT,
-                false,
-                false,
-                true
-            ),
-            TechGate::OutsideTumble
-        );
+        assert!(!native_contact_due(status, 0, false, true, true, true));
     }
 }
 #[test]

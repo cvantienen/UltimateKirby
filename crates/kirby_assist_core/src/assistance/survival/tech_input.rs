@@ -1,10 +1,18 @@
 //! Live tech requests with mapper acknowledgment. Input-only: native collision
 //! rules and lockout still decide whether the requested tech is possible.
 //!
-//! The live adapter supplies a bounded collision forecast through [`TechContext`]
+//! The live adapter supplies native transition and surface evidence through [`TechContext`]
 //! and this scheduler handles timing, release, cooldown, and native delivery.
 use crate::fighters::native_states::status;
-use crate::assistance::survival::tech_prediction::{is_tech_status, is_tumble_status};
+
+pub fn is_tumble_status(value: i32) -> bool {
+    (status::DAMAGE_FLY..=status::DAMAGE_FALL).contains(&value)
+}
+
+pub fn is_tech_status(value: i32) -> bool {
+    is_tumble_status(value) || matches!(value, status::STOP_WALL | status::STOP_CEIL)
+}
+
 /// Ultimate allows eleven frames before impact.
 pub const DEFAULT_PASSIVE_TRIGGER_FRAME: u16 = 11;
 /// Sets the upper bound for input delay frames.
@@ -14,8 +22,7 @@ pub const MAX_REACTION_REMAINING_FRAMES: f32 = 1200.0;
 /// Sets the lower bound for tech cooldown frames.
 pub const MIN_TECH_COOLDOWN_FRAMES: u16 = 2;
 
-/// Native surface contacts can need a Guard edge even when a ray forecast
-/// missed the collision. Airborne tumble alone is not evidence of contact.
+/// Airborne tumble alone is insufficient. Require the matching native passive term.
 pub fn native_contact_due(
     status: i32,
     situation: i32,

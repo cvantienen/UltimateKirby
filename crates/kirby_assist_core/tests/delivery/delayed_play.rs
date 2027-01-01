@@ -28,7 +28,6 @@ impl Link {
             input_delay: self.delay.into(),
             sequence_input_delay: self.delay.into(),
             can_control: true,
-            can_tilt: true,
             can_down_tilt: true,
             situation: GROUND,
             ..support::actionable_context(frame.into(), status::WAIT)
@@ -169,7 +168,7 @@ fn ledge_options_keep_both_inputs_in_order_across_missing_release_frames() {
         assistance::ledge_trap::{LedgeTrap, LedgeVisits},
         sequence_config::Catalog,
     };
-    let seq = Catalog::parse("[kirby.neutral.replay]\nstart_delay=0\nactions=a:2,wait:1,b:1")
+    let seq = Catalog::parse_toml(&format!("[{}.neutral.replay]\nstart_delay=0\nactions='a:2,wait:1,b:1'", crate::support::FIXTURE_NAME))
         .unwrap()
         .entries()[0]
         .sequence;
@@ -333,7 +332,7 @@ fn stalled_clatter_and_guard_tail_only_advance_on_observed_progress() {
                 hit: true,
                 time: Some(f32::from(link.delay) + 4.),
             };
-            let threat = frame == 0 && incoming.imminent(link.delay.into());
+            let threat = frame == 0 && incoming.contact_within(link.delay.into(), 4.);
             assert_eq!(
                 guard.sample_with_progress(true, threat, frozen, 4., Some((2, attacker))),
                 frame < 4
@@ -368,7 +367,7 @@ fn delayed_grabs_block_competing_specials_but_never_block_safety() {
                 Some(Owner::OutOfShield),
                 Some(2),
                 tick == 0,
-                false,
+                tick == 0,
                 true,
             );
             assert_eq!(wait.pending(), !arrived);

@@ -52,34 +52,35 @@ mod nn {
         }
     }
 }
-#[path = "../../../crates/game_reader/src/game_reader/hid.rs"]
+use game_reader_api::input;
+#[path = "../../../crates/game_reader_api/src/hid.rs"]
 mod native_hid;
 
 #[test]
 fn gamecube_uses_its_native_state_reader_not_the_reserved_style_bit() {
     nn::hid::DEVICES.with(|d| *d.borrow_mut() = vec![(0, 0x40, 1, 42)]);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(0) }, Some(42));
+    assert_eq!(native_hid::selected_hid_buttons(0), Some(42));
     nn::hid::READS.with(|r| assert_eq!(*r.borrow(), vec![(0, true)]));
     nn::hid::DEVICES.with(|d| d.borrow_mut()[0].1 = 0x20);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(0) }, None);
+    assert_eq!(native_hid::selected_hid_buttons(0), None);
 }
 
 #[test]
 fn disconnected_primary_does_not_hide_connected_handheld_or_replay_old_buttons() {
     use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
     nn::hid::DEVICES.with(|d| *d.borrow_mut() = vec![(0, 1, 0, 99), (HANDHELD_NPAD_ID, 2, 1, 7)]);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(0) }, Some(7));
+    assert_eq!(native_hid::selected_hid_buttons(0), Some(7));
     nn::hid::DEVICES.with(|d| d.borrow_mut()[1].2 = 0);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(0) }, None);
+    assert_eq!(native_hid::selected_hid_buttons(0), None);
 }
 
 #[test]
 fn another_player_never_falls_back_to_player_one_handheld() {
     use kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID;
     nn::hid::DEVICES.with(|d| *d.borrow_mut() = vec![(1, 4, 0, 99), (HANDHELD_NPAD_ID, 2, 1, 7)]);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(1) }, None);
+    assert_eq!(native_hid::selected_hid_buttons(1), None);
     nn::hid::DEVICES.with(|d| d.borrow_mut()[0].2 = 1);
-    assert_eq!(unsafe { native_hid::selected_hid_buttons(1) }, Some(99));
+    assert_eq!(native_hid::selected_hid_buttons(1), Some(99));
 }
 
 #[test]

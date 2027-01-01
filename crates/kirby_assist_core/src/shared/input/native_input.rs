@@ -111,25 +111,18 @@ pub fn selected_requests(owned: u32, selected: u32, other: u32) -> u32 {
     }
 }
 
-/// Check unreserved physical inputs for a manual override.
-pub fn automatic_escape(
-    layout: ControlLayout,
-    held: u32,
-    pressed: u32,
-    reacting: bool,
-    grounded: bool,
-    requested: u32,
-) -> bool {
-    let jumps = layout.physical_jump_buttons();
-    let starting_grounded_special = grounded && requested & MAPPER_B != 0;
-    held & (jumps | SEQUENCE_GRAB_BUTTONS) != 0
-        || reacting && !starting_grounded_special && pressed & SEQUENCE_GUARD_BUTTONS != 0
-}
-
 /// Arm a passive Up-B receipt only after final native Special + Up delivery.
 /// Failed mapper attempts still spend their separate bounded pulse budget.
 pub fn mapped_up_special_delivered(buttons: u32, left_y: i8) -> bool {
     buttons & MAPPED_SPECIAL != 0 && left_y > 63
+}
+
+/// A side-special direction or competing shield, jump or grab cannot confirm Down+B.
+pub fn mapped_down_special_delivered(buttons: u32, left_x: i8, left_y: i8) -> bool {
+    buttons & MAPPED_SPECIAL != 0
+        && buttons & (MAPPED_GUARD | MAPPED_GUARD_HOLD | MAPPED_CATCH | MAPPED_JUMP | MAPPED_JUMP_MINI) == 0
+        && (-63..=63).contains(&left_x)
+        && left_y < -63
 }
 
 /// A spot-dodge receipt needs Guard and a full Down request, without roll,
@@ -179,8 +172,6 @@ pub enum ControlLayout {
     Default,
 }
 impl ControlLayout {
-    pub fn physical_jump_buttons(self) -> u32 { SEQUENCE_JUMP_BUTTONS }
-
     /// Collapse the two Grab sources only for gameplay decisions.
     pub fn policy_buttons(self, physical: u32) -> u32 {
         (physical & !MAPPER_Y) | bits_if(physical & MAPPER_Y != 0, MAPPER_R)
@@ -236,8 +227,6 @@ impl ControllerSelector {
 /// Receipt requirements resolved only for the winning proposal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReceiptRequirements {
-    pub reflect: bool,
-    pub counter: bool,
     pub spacing: bool,
     pub grab_target: Option<u32>,
     pub dodge_punish_target: Option<u32>,
@@ -249,8 +238,6 @@ impl ReceiptRequirements {
     /// Raw delivery only stages receipts; mapped output still confirms native input.
     pub fn with_raw_delivery(self, grab: bool, special: bool) -> Self {
         Self {
-            reflect: false,
-            counter: false,
             grab_target: self.grab_target.filter(|_| grab),
             dodge_punish_target: self.dodge_punish_target.filter(|_| grab),
             up_special: self.up_special.filter(|_| special),

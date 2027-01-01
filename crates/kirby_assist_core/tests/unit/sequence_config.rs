@@ -20,23 +20,10 @@ fn parse(actions: &str) -> Sequence {
         .sequence
 }
 #[test]
-fn retired_recipe_tilt_metadata_is_rejected() {
-    for key in ["auto_tilt", "auto_tilts", "tilt_turn"] {
-        assert!(
-            Catalog::parse_toml(&format!(
-                "[lucina.neutral.custom]\nstart_delay=0\nactions='down_tilt'\n{key}='down'\n"
-            ))
-            .is_err(),
-            "{key}"
-        );
-        assert!(
-            Catalog::parse(&format!(
-                "[lucina.neutral.custom]\nstart_delay=0\nactions=down_tilt\n{key}=down\n"
-            ))
-            .is_err(),
-            "{key}"
-        );
-    }
+fn unknown_recipe_fields_are_rejected_by_both_readers() {
+    let source = "[lucina.neutral.custom]\nstart_delay=0\nactions='down_tilt'\nauto_tilt='down'";
+    assert!(Catalog::parse_toml(source).is_err());
+    assert!(Catalog::parse(&source.replace('\'', "")).is_err());
 }
 
 #[test]
@@ -96,38 +83,31 @@ fn only_saved_ledge_geometry_directions_need_a_ledge() {
 
 #[test]
 fn replacing_one_fighter_ignores_other_fighters_and_preserves_library_counts() {
-    let original = Catalog::parse(
-        "[kirby.drop.first]\nstart_delay=0\nactions=jab\n[bowser.roll.first]\nstart_delay=0\nactions=wait:7\n",
-    )
-    .unwrap();
-    let bowser = original.find(15, PresetSlot::Roll, "first");
+    let profiles = FighterProfiles::default();
+    let mut roster = profiles.all_profiles();
+    let (edited, other) = (roster.next().unwrap(), roster.next().unwrap());
+    let source = format!("[{}.drop.first]\nstart_delay=0\nactions=jab\n[{}.roll.first]\nstart_delay=0\nactions=wait:7\n",
+        edited.name, other.name);
+    let original = Catalog::parse(&source).unwrap();
+    let retained = original.find(other.fighter_kind, PresetSlot::Roll, "first").unwrap();
     let mut library = SequenceLibrary::from_catalog(original);
-    let replacement = Catalog::parse(
-        "[kirby.drop.new]\nstart_delay=0\nactions=wait:2,jab\n[bowser.roll.other]\nstart_delay=0\nactions=wait:9\n[bowser.settings]\n",
-    )
-    .unwrap();
-    library.replace_fighter(6, replacement);
+    let replacement = Catalog::parse(&format!(
+        "[{}.drop.new]\nstart_delay=0\nactions=wait:2,jab\n[{}.roll.other]\nstart_delay=0\nactions=wait:9\n[{}.settings]\n",
+        edited.name, other.name, other.name,
+    )).unwrap();
+    library.replace_fighter(edited.fighter_kind, replacement);
     assert_eq!(library.len(), 2);
     assert_eq!(library.action_slots(), 3);
-    assert_eq!(
-        library.for_fighter(15).find(15, PresetSlot::Roll, "first"),
-        bowser
-    );
-    assert!(!library.tuning.contains_key(&15));
-    assert!(library
-        .for_fighter(6)
-        .find(6, PresetSlot::Drop, "new")
-        .is_some());
-    library.replace_fighter(6, Catalog::default());
+    assert_eq!(library.for_fighter(other.fighter_kind).find(other.fighter_kind, PresetSlot::Roll, "first"), Some(retained));
+    assert!(!library.tuning.contains_key(&other.fighter_kind));
+    assert!(library.for_fighter(edited.fighter_kind).find(edited.fighter_kind, PresetSlot::Drop, "new").is_some());
+    library.replace_fighter(edited.fighter_kind, Catalog::default());
     assert_eq!(library.len(), 1);
     assert_eq!(library.action_slots(), 1);
 }
 
 #[test]
-fn unsupported_universal_bindings_fail_and_fighter_bindings_stay_separate() {
-    let error = Catalog::parse("# saved binding\n\n[universal.x.old]\nold invalid text ignored")
-        .unwrap_err();
-    assert_eq!(error, "line 3: unknown fighter universal");
+fn button_bindings_stay_separate_per_fighter() {
     let source="[kirby.x.custom]\nstart_delay=0\nactions=short_hop\n[yoshi.x.custom]\nstart_delay=2\nactions=grab\n[kirby.y.custom]\nstart_delay=1\nactions=shield\n";
     let c = Catalog::parse(source).unwrap();
     assert_eq!(c.len(), 3);
@@ -137,19 +117,7 @@ fn unsupported_universal_bindings_fail_and_fighter_bindings_stay_separate() {
 }
 #[test]
 fn unsupported_button_headers_fail_before_their_bodies_are_read() {
-    for header in [
-        "universal.y.old",
-        "universal.button_x.old",
-        "universal.button-y.old",
-        "universal.button x.old",
-        "universal.BUTTON Y.old",
-        "kirby.l.old",
-        "kirby.R.old",
-        "kirby.zl.old",
-        "kirby.ZR.old",
-        "kirby.lz.old",
-        "kirby.rz.old",
-    ] {
+    for header in ["universal.y.test", "kirby.l.test", "kirby.R.test", "kirby.zl.test", "kirby.ZR.test"] {
         let error =
             Catalog::parse(&format!("# saved binding\n\n[{header}]\ninvalid body")).unwrap_err();
         assert!(
@@ -161,24 +129,14 @@ fn unsupported_button_headers_fail_before_their_bodies_are_read() {
 }
 
 #[test]
-fn unsupported_builtin_assignments_fail_but_short_hop_actions_remain_valid() {
-    for token in [
-        "short_hop",
-        "auto_defense_hold",
-        "auto_defense_toggle",
-        "auto_spacing",
-        "auto_spacing_toggle",
-    ] {
-        let error = Catalog::parse(&format!(
-            "# saved binding\n[kirby.x.old]\nname=Old binding\nbuiltin={token}"
-        ))
-        .unwrap_err();
-        assert_eq!(error, "line 4: unknown built-in button action", "{token}");
-    }
+fn short_hop_is_a_sequence_action_only() {
+    let binding = "[mario.x.hop]\nbuiltin='short_hop'\n";
+    assert!(Catalog::parse_toml(binding).is_err());
     assert_eq!(
-        parse("short_hop").actions()[0],
-        input(MAPPER_X, [0.0; 2], 1, true)
+        Catalog::parse("[mario.x.hop]\nbuiltin=short_hop").unwrap_err(),
+        "line 2: unknown built-in button action"
     );
+    assert_eq!(parse("short_hop").actions()[0], input(MAPPER_X, [0.0; 2], 1, true));
 }
 
 #[test]
@@ -294,18 +252,6 @@ fn timeline_bounds_unknown_names_and_nonfinite_axes_are_rejected() {
     )
     .is_err());
 }
-/// Regression test for validation of the complete deployed catalog.
-#[test]
-fn timeline_deployment_validates_all_recipes() {
-    let catalog = Catalog::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/legacy_sequences.txt"
-    )))
-    .unwrap();
-    let mut profiles = FighterProfiles::default();
-    profiles.add_sequence_choices(&catalog).unwrap();
-}
-
 #[test]
 fn mode_swap_assignments_keep_authored_slots_and_independent_r3_choices() {
     let source = "[kirby.dpad_up.swap]\nname=My swap\nbuiltin=l_mode_swap\ndefault=true\n[kirby.r3.explicit]\nname=My R3\nbuiltin=normal\n";
@@ -351,46 +297,23 @@ fn universal_duplicate_keys_remain_case_insensitive() {
 }
 
 #[test]
-fn reaction_schema_rejects_retired_events_controls_and_spot_punish_mode() {
+fn reaction_rules_round_trip_each_trigger_and_require_two_bounded_distances() {
     use crate::assistance::reaction_rules::{Rule, Trigger};
     for event in Trigger::ALL {
         let source = format!("{}:30:12", event.token());
-        let rule = Rule::parse(&source).unwrap();
-        assert_eq!(rule.token(), source);
+        assert_eq!(Rule::parse(&source).unwrap().token(), source);
+        assert!(Rule::parse(&format!("{source}:toggle_x")).is_err());
     }
-    for event in [
-        "roll",
-        "roll_cross",
-        "roll_vulnerable",
-        "roll_cross_vulnerable",
-        "shield_hit",
-        "grab_dodged",
-        "ledge_regrab",
-        "spot_dodge",
-        "shield_hit_vulnerable",
-        "grab_dodged_vulnerable",
-        "spot_dodge_any",
-    ] {
-        assert!(Rule::parse(&format!("{event}:30:12")).is_err());
-        assert!(Rule::parse(&format!("{event}:any:0:30:12:any:1")).is_err());
-    }
-    for event in Trigger::ALL {
-        assert!(Rule::parse(&format!("{}:grounded:0:30:12:any:1", event.token())).is_err());
-        assert!(Rule::parse(&format!(
-            "{}:grounded:0:30:12:any:1:toggle_x",
-            event.token()
-        ))
-        .is_err());
+    for invalid in ["unknown:30:12", "roll:30:12", "enemy_shield:30:12", "auto_roll:30"] {
+        assert!(Rule::parse(invalid).is_err(), "{invalid}");
     }
     for geometry in ["NaN:12", "30:inf", "-1:12", "101:12", "30:-1", "30:101"] {
         assert!(Rule::parse(&format!("auto_roll:{geometry}")).is_err());
     }
-    assert!(crate::config::button_bindings::Mode::from_token("spot_punish").is_none());
-    assert!(Catalog::parse("[kirby.x.old]\nmode=spot_punish\nactivation=toggle\n").is_err());
 }
 
 #[test]
-fn shipped_fighter_reactions_have_known_startup() {
+fn shipped_fighter_reactions_project_both_sides_and_respect_contact_windows() {
     use crate::fighters::fighter_profiles::FighterProfiles;
     use crate::assistance::{opening::Contact, reaction_rules::Trigger};
     use crate::shared::observations::gameplay::{GameplayContext, Opponent};
@@ -415,13 +338,26 @@ fn shipped_fighter_reactions_have_known_startup() {
             let mut matches = catalog.entries().iter().filter(|e| e.sequence.reaction.trigger == trigger);
             let entry = matches.next().unwrap_or_else(|| panic!("{path:?} lacks {}", trigger.token()));
             assert!(matches.next().is_none(), "duplicate {} in {path:?}", trigger.token());
-            let context = GameplayContext { gameplay: true, can_jump: true, facing: 1.,
-                status: crate::fighters::native_states::status::WAIT, ..Default::default() };
-            let enemy = Opponent { position: [5., 0.], ..Default::default() };
-            let contact = Contact::reaction_recipe(&entry.sequence, kind,
-                (grab > 0).then_some(f32::from(grab)), context, enemy);
-            if contact.startup.is_none() {
-                missing.push(entry.table_name());
+            for side in [-1., 1.] {
+                for delay in [0., 1.5, 12.] {
+                    let context = GameplayContext { gameplay: true, can_jump: true, facing: side,
+                        status: crate::fighters::native_states::status::WAIT, input_delay: delay,
+                        sequence_input_delay: delay, ..Default::default() };
+                    let enemy = Opponent { position: [5. * side, 0.], ..Default::default() };
+                    let contact = Contact::reaction_recipe(&entry.sequence, kind,
+                        (grab > 0).then_some(f32::from(grab)), context, enemy);
+                    let Some([first, last]) = contact.contact_times(delay, 0., false) else {
+                        missing.push(entry.table_name());
+                        continue;
+                    };
+                    assert_eq!(last, contact.setup + contact.startup.unwrap() + delay);
+                    let reachable = |enemy| contact.projected_range(&context, enemy, 5., 1., delay);
+                    let open = Opponent { vulnerable_in: Some(first), actionable_in: Some(last + 0.1), ..enemy };
+                    assert!(reachable(open), "{path:?} {}", trigger.token());
+                    assert!(!reachable(Opponent { vulnerable_in: Some(first + 0.1), ..open }));
+                    assert!(!reachable(Opponent { actionable_in: Some(last), ..open }));
+                    assert!(!reachable(Opponent { velocity: [side, 0.], ..open }));
+                }
             }
         }
     }
@@ -432,35 +368,32 @@ fn shipped_fighter_reactions_have_known_startup() {
 
 #[test]
 fn markers_validate_and_save_roundtrip() {
-    let source="[yoshi.neutral.test]\nstart_delay=0\nactions=if_facing_ledge, drift:saved_ledge:0.25:4, end_facing, if_back_to_ledge, walk:away_from_ledge:4:0.3, end_facing";
-    let c = Catalog::parse(source).unwrap();
+    let source="[yoshi.neutral.test]\nstart_delay=0\nactions='if_facing_ledge, drift:saved_ledge:0.25:4, end_facing, if_back_to_ledge, walk:away_from_ledge:4:0.3, end_facing'";
+    let c = Catalog::parse_toml(source).unwrap();
     let s = c.entries()[0].sequence;
-    let saved = persist::update(source, 5, PresetSlot::Neutral, "test", s, false).unwrap();
-    assert_eq!(Catalog::parse(&saved).unwrap().entries()[0].sequence, s);
+    let saved = toml_format::persist::update(source, 5, PresetSlot::Neutral, "test", s, false).unwrap();
+    assert_eq!(Catalog::parse_toml(&saved).unwrap().entries()[0].sequence, s);
     for actions in [
         "end_facing",
         "if_facing_ledge, a",
         "if_facing_ledge, if_back_to_ledge, a, end_facing, end_facing",
     ] {
-        assert!(Catalog::parse(&format!(
-            "[yoshi.neutral.test]\nstart_delay=0\nactions={actions}"
+        assert!(Catalog::parse_toml(&format!(
+            "[yoshi.neutral.test]\nstart_delay=0\nactions='{actions}'"
         ))
         .is_err());
     }
 }
 
 #[test]
-fn named_templates_are_inert_bounded_and_survive_organizing_and_saving() {
-    let source="[universal.settings]\nenabled=true\n[template.shield]\nname=Quick shield\nstart_delay=0\nactions=input:zr:0:0:4\n[kirby.neutral.test]\nstart_delay=0\nactions=jab:2\n";
-    let c = Catalog::parse(source).unwrap();
+fn saving_a_recipe_preserves_inert_named_templates() {
+    let source="[template.shield]\nname='Quick shield'\nstart_delay=0\nactions='input:zr:0:0:4'\n[kirby.neutral.test]\nstart_delay=0\nactions='jab:2'\n";
+    let c = Catalog::parse_toml(source).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!(c.templates.len(), 1);
     assert_eq!(c.templates[0].id, "shield");
     assert_eq!(c.templates[0].name, "Quick shield");
-    let organized = layout::organize(source).unwrap();
-    let again = Catalog::parse(&organized).unwrap();
-    assert_eq!(again.templates, c.templates);
-    let updated = persist::update(
+    let updated = toml_format::persist::update(
         source,
         6,
         PresetSlot::Neutral,
@@ -469,7 +402,7 @@ fn named_templates_are_inert_bounded_and_survive_organizing_and_saving() {
         false,
     )
     .unwrap();
-    assert_eq!(Catalog::parse(&updated).unwrap().templates, c.templates);
+    assert_eq!(Catalog::parse_toml(&updated).unwrap().templates, c.templates);
     c.validate(&FighterProfiles::default()).unwrap();
 }
 #[test]

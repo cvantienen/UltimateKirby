@@ -1,7 +1,7 @@
 //! Dormant fighter definitions are compact; only a requested identity expands.
 use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
-use kirby_assist_core::fighters::{fighter_profiles::presets::PresetSlot, fighter_tuning::Tuning};
-use kirby_assist_core::sequence_config::{Catalog, MAX_ACTIONS, SequenceLibrary, layout, persist};
+use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
+use kirby_assist_core::sequence_config::{Catalog, MAX_ACTIONS, SequenceLibrary, toml_format::persist};
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 
 #[test]
@@ -149,33 +149,14 @@ fn replacing_one_fighter_retains_other_fighters_and_shared_templates() {
 }
 
 #[test]
-fn removed_pressure_triggers_are_rejected_without_reinterpreting_them() {
-    for token in [
-        "enemy_shield",
-        "shield_roll",
-        "shield_roll_cross",
-        "shield_roll_vulnerable",
-        "shield_roll_cross_vulnerable",
-        "shield_roll_away",
-        "shield_roll_away_vulnerable",
-        "shield_pressure_vulnerable",
-    ] {
-        let source = format!(
-            "[{FIXTURE_NAME}.auto_react.old_pressure]\nstart_delay=0\nreaction={token}:grounded:0:10:12:front:1\nactions=press:r:1\n"
-        );
-        assert!(Catalog::parse(&source).is_err(), "accepted {token}");
-    }
-}
-
-#[test]
 fn authored_shield_checks_remain_saveable_without_pressure_rules() {
     let source =
-        &format!("[{FIXTURE_NAME}.attack.authored]\nstart_delay=0\nactions=check:enemy_shielding,press:r:1\n");
-    let catalog = Catalog::parse(source).unwrap();
+        &format!("[{FIXTURE_NAME}.attack.authored]\nstart_delay=0\nactions='check:enemy_shielding,press:r:1'\n");
+    let catalog = Catalog::parse_toml(source).unwrap();
     let entry = &catalog.entries()[0];
     let saved =
         persist::update(source, entry.fighter_kind, entry.slot, &entry.choice, entry.sequence, false).unwrap();
-    let parsed = Catalog::parse(&saved).unwrap();
+    let parsed = Catalog::parse_toml(&saved).unwrap();
     assert_eq!(parsed.entries()[0].sequence, entry.sequence);
 }
 
@@ -195,46 +176,17 @@ fn master_validates_settings_and_rejects_errors() {
     assert!(Catalog::parse(&format!("{SOURCE}[universal.settings]\nenabled = true\n")).is_err());
 }
 #[test]
-fn saves_create_rename_settings_delete_in_fighter_group() {
-    let source = layout::organize(SOURCE).unwrap();
-    let sequence = Catalog::parse(&source).unwrap().entries()[0].sequence;
-    let added = persist::update_named(
-        &source,
-        6,
-        PresetSlot::Roll,
-        "new",
-        sequence,
-        true,
-        Some("New recipe"),
-    )
-    .unwrap();
-    assert!(added.find("[kirby.roll.new]").unwrap() < added.find("[yoshi.neutral.first]").unwrap());
-    assert!(added.contains("# ---- New recipe | kirby.roll.new ----"));
-    let mut tuning = Tuning::default();
-    tuning.set("auto_spacing_poke", "2").unwrap();
-    let tuned = persist::update_tuning(&added, 6, tuning).unwrap();
-    assert!(tuned.find("[kirby.settings]").unwrap() < tuned.find("[kirby.neutral.first]").unwrap());
-    let removed = persist::delete(&tuned, 6, PresetSlot::Roll, "new", false).unwrap();
-    assert!(!removed.contains("New recipe"));
-    assert_eq!(
-        Catalog::parse(&removed).unwrap().universal,
-        Catalog::parse(SOURCE).unwrap().universal
-    );
-    assert_eq!(layout::organize(&removed).unwrap(), removed);
-}
-
-#[test]
 fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
-    let source = format!("{SOURCE}[kirby.auto_react.oos]\nstart_delay=0\nreaction=auto_shield_backup:12:18\nactions=up_special:4\n");
-    assert!(persist::set_default(&source, 6, PresetSlot::AutoReact, "oos").is_err());
-    let saved = persist::set_default(&source, 6, PresetSlot::Neutral, "first").unwrap();
-    let catalog = Catalog::parse(&saved).unwrap();
+    let source = format!("[{FIXTURE_NAME}.neutral.first]\nstart_delay=0\nactions='grab:4'\n[{FIXTURE_NAME}.auto_react.oos]\nstart_delay=0\nreaction='auto_shield_backup:12:18'\nactions='up_special:4'\n");
+    assert!(persist::set_default(&source, FIXTURE_KIND, PresetSlot::AutoReact, "oos").is_err());
+    let saved = persist::set_default(&source, FIXTURE_KIND, PresetSlot::Neutral, "first").unwrap();
+    let catalog = Catalog::parse_toml(&saved).unwrap();
     assert!(
         catalog
             .entries()
             .iter()
             .find(|e| e.choice == "first"
-                && e.fighter_kind == kirby_assist_core::fighters::fighter_kinds::KIRBY)
+                && e.fighter_kind == FIXTURE_KIND)
             .unwrap()
             .default
     );
@@ -249,15 +201,15 @@ fn default_save_cannot_replace_ledge_defaults_with_an_assist_rule() {
 }
 
 fn manual_and_automatic_recipes() -> String {
-    let mut source = format!("[{FIXTURE_NAME}.neutral.keep]\nstart_delay=7\ndefault=true\nactions=down_smash:4\n[{FIXTURE_NAME}.y.keep]\nstart_delay=0\ndefault=true\nactions=grab:4\n");
+    let mut source = format!("[{FIXTURE_NAME}.neutral.keep]\nstart_delay=7\ndefault=true\nactions='down_smash:4'\n[{FIXTURE_NAME}.y.keep]\nstart_delay=0\ndefault=true\nactions='grab:4'\n");
     for event in ["auto_roll", "auto_spot_dodge", "auto_air_dodge"] {
-        source.push_str(&format!("[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\nreaction={event}:30:10\nactions=input:a:0:0:2\n"));
+        source.push_str(&format!("[{FIXTURE_NAME}.auto_react.{event}]\nstart_delay=0\nreaction='{event}:30:10'\nactions='input:a:0:0:2'\n"));
     }
     source
 }
 #[test]
 fn authored_dodge_events_resolve_one_sequence_per_event() {
-    let catalog = Catalog::parse(&manual_and_automatic_recipes()).unwrap();
+    let catalog = Catalog::parse_toml(&manual_and_automatic_recipes()).unwrap();
     let mut profiles = FighterProfiles::default();
     profiles.add_sequence_choices(&catalog).unwrap();
     profiles.validate().unwrap();
@@ -276,7 +228,7 @@ fn authored_dodge_events_resolve_one_sequence_per_event() {
 #[test]
 fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {
     let source = manual_and_automatic_recipes();
-    let catalog = Catalog::parse(&source).unwrap();
+    let catalog = Catalog::parse_toml(&source).unwrap();
     let sequence = catalog.find(FIXTURE_KIND, PresetSlot::AutoReact, "auto_roll").unwrap();
     let saved = persist::update_named(
         &source,
@@ -288,7 +240,7 @@ fn saving_auto_react_does_not_rewrite_manual_ledge_or_button_recipes() {
         Some("Roll response"),
     )
     .unwrap();
-    let after = Catalog::parse(&saved).unwrap();
+    let after = Catalog::parse_toml(&saved).unwrap();
     for slot in [PresetSlot::Neutral, PresetSlot::Y] {
         assert_eq!(after.find(FIXTURE_KIND, slot, "keep"), catalog.find(FIXTURE_KIND, slot, "keep"));
     }

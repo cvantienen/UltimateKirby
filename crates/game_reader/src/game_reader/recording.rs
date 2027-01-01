@@ -9,7 +9,7 @@
 //! length u32, generation/update/elapsed u64, local u32, options u8, slot masks
 //! u16, tick u32. Option bit 4 marks an observed global counter (not simulation
 //! frame identity). Only validated counters are published.
-use super::sampling::{FighterSample, MatchSample, ObjectSample, FRESHNESS};
+use super::sampling::{FighterSample, MatchSample, ObjectSample};
 use std::time::{Duration, Instant};
 
 const FRAME_LIMIT: usize = 524_288;
@@ -204,15 +204,25 @@ pub(crate) fn encode(
     out: &mut Vec<u8>, sample: &MatchSample, tick: u32, from_mapper: bool,
     objects: &[ObjectSample], batch: Details<'_>,
 ) -> Result<(), RecordingError> {
-    encode_at(out, sample, tick, from_mapper, objects, batch, Instant::now(), &[])
+    let stamp = FrameStamp { tick, from_mapper, completed: Instant::now() };
+    encode_at(out, sample, stamp, objects, batch, &[])
+}
+
+/// The source tick and its last callback time travel together through the worker queue.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameStamp {
+    pub tick: u32,
+    pub from_mapper: bool,
+    pub completed: Instant,
 }
 
 /// Validate against the callback time, never the worker's dequeue time.
 pub(crate) fn encode_at(
-    out: &mut Vec<u8>, sample: &MatchSample, tick: u32, from_mapper: bool,
-    objects: &[ObjectSample], mut batch: Details<'_>, now: Instant, extra: &[u8],
+    out: &mut Vec<u8>, sample: &MatchSample, stamp: FrameStamp,
+    objects: &[ObjectSample], mut batch: Details<'_>, extra: &[u8],
 ) -> Result<(), RecordingError> {
-    if !now.checked_duration_since(sample.captured).is_some_and(|age| age <= FRESHNESS) {
+    let FrameStamp { tick, from_mapper, completed: now } = stamp;
+    if !sample.stamp().fresh_at(now) {
         return Err(RecordingError::StaleSample);
     }
     if sample.generation == 0 || sample.update == 0 || objects.len() > FRAME_LIMIT / OBJECT_LEN

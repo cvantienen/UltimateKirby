@@ -47,11 +47,11 @@ pub(super) struct Metadata {
 }
 
 impl Metadata {
-    pub(super) fn capture(&mut self, generation: u64, session: u64) {
+    pub(super) fn capture(&mut self, generation: u64, session: u64, completed: std::time::Instant) {
         self.counts = FAILURES.get();
         ISSUES.with_borrow(|issues| self.issues.clone_from(issues));
         self.polls.clear();
-        controller_capture::drain(generation, session, |poll| self.polls.push(poll));
+        controller_capture::drain(generation, session, completed, |poll| self.polls.push(poll));
     }
 
     pub(super) fn encode(&self, sample: &MatchSample, out: &mut Vec<u8>) {

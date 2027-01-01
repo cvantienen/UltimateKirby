@@ -1,5 +1,6 @@
 //! Cross-fighter admission and revision-built observation requirements.
 use crate::support;
+use support::{FIXTURE_NAME, FIXTURE_KIND};
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
@@ -14,15 +15,11 @@ use kirby_assist_core::config::settings::AssistSettings;
 fn rules(events: &[(&str, &str)]) -> Resolved {
     let mut result = Resolved::default();
     for (index, (event, actions)) in events.iter().enumerate() {
-        let catalog = Catalog::parse(&format!(
-            "[yoshi.auto_react.test]\nstart_delay=0\nreaction={event}:20:8\nactions={actions}\n",
-        ))
-        .unwrap();
         result
             .add(Candidate {
                 slot: PresetSlot::AutoReact as usize,
                 index,
-                sequence: catalog.entries()[0].sequence,
+                sequence: support::reaction_sequence(&format!("{event}:20:8"), actions),
             })
             .unwrap();
     }
@@ -30,24 +27,27 @@ fn rules(events: &[(&str, &str)]) -> Resolved {
 }
 
 #[test]
-fn incoming_dodges_can_be_punished_on_the_first_feasible_observation() {
-    use kirby_assist_core::fighters::{fighter_kinds::YOSHI, native_states::status};
-    for (event, enemy_status, index) in [
-        ("auto_roll", status::ESCAPE_F, 0),
+fn dodge_range_is_inclusive_and_does_not_require_a_recovery_forecast() {
+    use kirby_assist_core::fighters::native_states::status;
+    for (event, status, index) in [
+        ("auto_roll", status::ESCAPE_F, 0), ("auto_roll", status::ESCAPE_B, 0),
+        ("auto_spot_dodge", status::ESCAPE, 1),
         ("auto_air_dodge", status::ESCAPE_AIR, 2),
+        ("auto_air_dodge", status::ESCAPE_AIR_SLIDE, 2),
     ] {
         let rules = rules(&[(event, "down_smash:1")]);
-        let mut targets = targets(enemy_status, 22., 0.);
-        let enemy = targets[0].as_mut().unwrap();
-        enemy.velocity = [-0.5, 0.];
-        enemy.vulnerable_in = Some(5.);
-        enemy.actionable_in = Some(18.);
-        let c = context();
-        let readiness = simple_readiness(rules.simple_starts(), c, &targets, || false);
-        assert!(readiness[index]);
-        let output = sample_optional_simple(&mut None, true, Some(&rules),
-            AssistSettings { fighter_kind: YOSHI, ..Default::default() }, c, targets, None, readiness);
-        assert_ne!(output.requested & MAPPER_A, 0, "{event}");
+        for (x, y, inside) in [(20.1, 0., false), (1., 8.1, false), (20., -8., true), (-20., 8., true)] {
+            let mut targets = targets(status, x, y);
+            let enemy = targets[0].as_mut().unwrap();
+            enemy.velocity = [-2., 0.];
+            enemy.vulnerable_in = Some(40.);
+            let c = context();
+            let readiness = simple_readiness(rules.simple_starts(), c, &targets, || false);
+            assert_eq!(readiness[index], inside);
+            let output = sample_optional_simple(&mut None, true, Some(&rules),
+                support::fixture_settings(), c, targets, None, readiness);
+            assert_eq!(output.requested & MAPPER_A != 0, inside, "{event} {x} {y}");
+        }
     }
 }
 fn context() -> GameplayContext {
@@ -73,89 +73,26 @@ fn targets(status: i32, x: f32, y: f32) -> [Option<Target>; 8] {
 }
 
 #[test]
-fn timing_resolver_named_moves_require_contact_inside_the_opening() {
-    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
-    for (action, name) in [("jab", "Jab 1"), ("forward_tilt", "Forward Tilt"), ("up_tilt", "Up Tilt"),
-        ("down_tilt", "Down Tilt"), ("forward_smash", "Forward Smash"),
-        ("up_smash", "Up Smash"), ("down_smash", "Down Smash")] {
-        let catalog = Catalog::parse(&format!(
-            "[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions={action}:1\n"
-        )).unwrap();
-        let rules = support::auto_react_rules(catalog.entries()[0].sequence);
-        let startup = fighter_data::named_move(LUCINA, name).unwrap().active.iter()
-            .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
-        for (deadline, allowed) in [(startup, false), (startup + 1., true)] {
-            let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
-            target[0].as_mut().unwrap().vulnerable_in = Some(0.);
-            target[0].as_mut().unwrap().actionable_in = Some(deadline);
-            let output = Engine::default().sample_simple_ready(true, &rules,
-                AssistSettings { fighter_kind: LUCINA, ..Default::default() },
-                context(), target, None, [true; 3]);
-            assert_eq!(output.requested & MAPPER_A != 0, allowed, "{action}: {deadline}");
-        }
-    }
-}
-
-#[test]
-fn timing_resolver_aerials_use_current_situation_and_facing() {
-    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
-    for (action, name, facing) in [("forward_air", "Forward Air", 1.),
-        ("back_air", "Back Air", -1.), ("up_air", "Up Air", 1.),
-        ("down_air", "Down Air", 1.), ("neutral_air", "Neutral Air", 1.)] {
-        let catalog = Catalog::parse(&format!(
-            "[lucina.auto_react.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions={action}:1\n"
-        )).unwrap();
-        let rules = support::auto_react_rules(catalog.entries()[0].sequence);
-        let startup = fighter_data::named_move(LUCINA, name).unwrap().active.iter()
-            .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
-        let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
-        target[0].as_mut().unwrap().vulnerable_in = Some(0.);
-        target[0].as_mut().unwrap().actionable_in = Some(startup + 1.);
-        let c = GameplayContext { can_air_attack: true, facing,
-            air_physics: kirby_assist_core::shared::observations::gameplay::AirPhysics::new(0.04, 1.5),
-            situation: kirby_assist_core::fighters::native_states::situation::AIR,
-            status: kirby_assist_core::fighters::native_states::status::FALL, ..context() };
-        let output = Engine::default().sample_simple_ready(true, &rules,
-            AssistSettings { fighter_kind: LUCINA, ..Default::default() },
-            c, target, None, [true; 3]);
-        assert_ne!(output.requested & MAPPER_A, 0, "{action}");
-    }
-}
-
-#[test]
-fn timing_resolver_cstick_checks_both_mappings_before_consuming_the_event() {
-    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
+fn custom_cstick_starts_immediately_without_a_move_lookup() {
     use kirby_assist_core::sequence_config::{Action, InputReference};
-    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=up_smash:1\n").unwrap();
-    let mut sequence = catalog.entries()[0].sequence;
+    let mut sequence = support::reaction_sequence("auto_roll:20:8", "up_smash:1");
     sequence.actions[0] = Action::Controller { buttons: 0, stick: [0.; 2],
         cstick: [0., 1.], frames: 1, reference: InputReference::Screen,
         cstick_reference: InputReference::Screen };
     let rules = support::auto_react_rules(sequence);
-    let first = |name| fighter_data::named_move(LUCINA, name).unwrap().active.iter()
-        .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
-    let earliest = first("Up Tilt").min(first("Up Smash"));
-    let latest = first("Up Tilt").max(first("Up Smash"));
-    let mut engine = Engine::default();
-    let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
-    target[0].as_mut().unwrap().vulnerable_in = Some(earliest + 1.);
-    target[0].as_mut().unwrap().actionable_in = Some(latest + 1.);
-    let settings = AssistSettings { fighter_kind: LUCINA, ..Default::default() };
-    assert_eq!(engine.sample_simple_ready(true, &rules, settings,
-        context(), target, None, [true; 3]).owned, 0);
-    target[0].as_mut().unwrap().vulnerable_in = Some(0.);
-    let out = engine.sample_simple_ready(true, &rules, settings,
-        GameplayContext { motion_frame: 1., ..context() }, target, None, [true; 3]);
+    let target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
+    let out = Engine::default().sample_simple_ready(true, &rules,
+        support::fixture_settings(), context(), target, None, [true; 3]);
     assert_ne!(out.owned, 0);
     assert_ne!(out.requested & kirby_assist_core::shared::native_input::MAPPER_RIGHT_STICK_UP, 0);
 }
 
 #[test]
-fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
-    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
+fn immediate_aerials_preserve_screen_facing_and_opponent_references() {
+    use kirby_assist_core::fighters::fighter_data;
     use kirby_assist_core::sequence_config::{Action, InputReference};
-    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nground_only=false\nreaction=auto_roll:20:8\nactions=forward_air:1\n").unwrap();
-    let first = |name| fighter_data::named_move(LUCINA, name).unwrap().active.iter()
+    let catalog = Catalog::parse_toml(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\nground_only=false\nreaction='auto_roll:20:8'\nactions='forward_air:1'\n")).unwrap();
+    let first = |name| fighter_data::named_move(FIXTURE_KIND, name).unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     for (reference, facing, x, name) in [
         (InputReference::Screen, -1., 10., "Back Air"),
@@ -167,7 +104,7 @@ fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
         sequence.actions[0] = Action::Controller { buttons: MAPPER_A, stick: [1., 0.],
             cstick: [0.; 2], frames: 1, reference, cstick_reference: InputReference::Screen };
         let rules = support::auto_react_rules(sequence);
-        for (deadline, expected) in [(first(name), false), (first(name) + 1., true)] {
+        for deadline in [first(name), first(name) + 1.] {
             let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, x, 0.);
             target[0].as_mut().unwrap().vulnerable_in = Some(0.);
             target[0].as_mut().unwrap().actionable_in = Some(deadline);
@@ -176,51 +113,49 @@ fn timing_resolver_respects_screen_facing_and_opponent_aerial_references() {
                 situation: kirby_assist_core::fighters::native_states::situation::AIR,
                 status: kirby_assist_core::fighters::native_states::status::FALL, ..context() };
             let out = Engine::default().sample_simple_ready(true, &rules,
-                AssistSettings { fighter_kind: LUCINA, ..Default::default() },
+                support::fixture_settings(),
                 c, target, None, [true; 3]);
-            assert_eq!(out.requested & MAPPER_A != 0, expected, "{reference:?}, {name}");
+            assert_ne!(out.requested & MAPPER_A, 0, "{reference:?}, {name}");
+            assert_eq!(out.stick, Some([if name == "Back Air" { -facing } else { facing }, 0.]));
         }
     }
 }
 
 #[test]
-fn timing_resolver_includes_recipe_setup_and_controller_latency() {
-    use kirby_assist_core::fighters::{fighter_data, fighter_kinds::LUCINA};
-    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=4\nreaction=auto_roll:20:8\nactions=wait:2,down_tilt:1\n").unwrap();
+fn authored_delay_is_preserved_even_when_recovery_ends_before_contact() {
+    use kirby_assist_core::fighters::fighter_data;
+    let catalog = Catalog::parse_toml(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=4\nreaction='auto_roll:20:8'\nactions='wait:2,down_tilt:1'\n")).unwrap();
     let rules = support::auto_react_rules(catalog.entries()[0].sequence);
-    let startup = fighter_data::named_move(LUCINA, "Down Tilt").unwrap().active.iter()
+    let startup = fighter_data::named_move(FIXTURE_KIND, "Down Tilt").unwrap().active.iter()
         .map(|span| f32::from(span.first)).min_by(f32::total_cmp).unwrap();
     let c = GameplayContext { input_delay: 2., sequence_input_delay: 1., ..context() };
     let contact = 4. - 1. + 2. + startup + 2.;
-    for (deadline, expected) in [(contact, false), (contact + 1., true)] {
+    for deadline in [contact, contact + 1.] {
         let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = Some(deadline);
         let mut engine = Engine::default();
         let out = engine.sample_simple_ready(true, &rules,
-            AssistSettings { fighter_kind: LUCINA, ..Default::default() },
+            support::fixture_settings(),
             c, target, None, [true; 3]);
-        assert_eq!(engine.committed(), expected);
+        assert!(engine.committed());
         assert_eq!(out.requested, 0);
     }
 }
 
 #[test]
 fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
-    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
     use kirby_assist_core::assistance::reaction_rules::Feedback;
-    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=down_tilt:1\n").unwrap();
-    let rules = support::auto_react_rules(catalog.entries()[0].sequence);
+    let rules = support::auto_react_rules(support::reaction_sequence("auto_roll:20:8", "down_tilt:1"));
     for (readiness, threat, deadline, reason) in [
         ([false; 3], false, Some(120.), Feedback::Readiness),
         ([true; 3], true, Some(120.), Feedback::IncomingThreat),
-        ([true; 3], false, None, Feedback::Opening),
     ] {
         let mut engine = Engine::default();
         let mut target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = deadline;
-        let settings = AssistSettings { fighter_kind: LUCINA, ..Default::default() };
+        let settings = support::fixture_settings();
         assert_eq!(engine.sample_simple_ready(true, &rules, settings,
             GameplayContext { shield_threat: threat, ..context() }, target, None, readiness).owned, 0);
         assert_eq!(engine.feedback, reason);
@@ -231,18 +166,17 @@ fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
 }
 
 #[test]
-fn timing_resolver_rejects_ambiguous_inputs_and_unknown_jump_setup() {
-    use kirby_assist_core::fighters::fighter_kinds::LUCINA;
+fn auto_react_plays_custom_inputs_without_catalog_startup() {
     use kirby_assist_core::sequence_config::Action;
-    let catalog = Catalog::parse("[lucina.auto_react.test]\nstart_delay=0\nreaction=auto_roll:20:8\nactions=forward_tilt:1\n").unwrap();
+    let tilt = support::reaction_sequence("auto_roll:20:8", "forward_tilt:1");
     for actions in [
         vec![Action::Input { buttons: MAPPER_A, stick: [0.4, 0.], frames: 1, relative: true }],
         vec![Action::Input { buttons: MAPPER_A, stick: [1., 1.], frames: 1, relative: true }],
         vec![Action::Input { buttons: MAPPER_A | MAPPER_B, stick: [0.; 2], frames: 1, relative: true }],
         vec![Action::Input { buttons: kirby_assist_core::shared::native_input::MAPPER_X,
-            stick: [0.; 2], frames: 1, relative: true }, catalog.entries()[0].sequence.actions[0]],
+            stick: [0.; 2], frames: 1, relative: true }, tilt.actions[0]],
     ] {
-        let mut sequence = catalog.entries()[0].sequence;
+        let mut sequence = tilt;
         sequence.len = actions.len() as u8;
         sequence.actions[..actions.len()].copy_from_slice(&actions);
         let rules = support::auto_react_rules(sequence);
@@ -250,10 +184,10 @@ fn timing_resolver_rejects_ambiguous_inputs_and_unknown_jump_setup() {
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = Some(120.);
         let mut engine = Engine::default();
-        assert_eq!(engine.sample_simple_ready(true, &rules,
-            AssistSettings { fighter_kind: LUCINA, ..Default::default() },
-            context(), target, None, [true; 3]).owned, 0);
-        assert_eq!(engine.feedback, kirby_assist_core::assistance::reaction_rules::Feedback::UnknownTiming);
+        let out = engine.sample_simple_ready(true, &rules,
+            support::fixture_settings(), context(), target, None, [true; 3]);
+        let Action::Input { buttons, .. } = actions[0] else { unreachable!() };
+        assert_eq!(out.requested, buttons);
     }
 }
 
@@ -297,10 +231,7 @@ fn custom_attacks_do_not_require_up_b_and_up_b_keeps_its_own_gate_for_every_figh
                 None,
                 readiness,
             );
-            let known = kirby_assist_core::fighters::fighter_data::named_move(kind, "Down Smash")
-                .is_some_and(|data| !data.active.is_empty());
-            assert_eq!(output.requested & MAPPER_A != 0, known,
-                "fighter {kind}, event {status:#x}");
+            assert_ne!(output.requested & MAPPER_A, 0, "fighter {kind}, event {status:#x}");
             assert_eq!(output.requested & MAPPER_B, 0);
         }
         let t = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
@@ -424,7 +355,7 @@ fn moving_grounded_roll_reaction_starts_without_waiting_for_idle() {
             &mut None,
             true,
             Some(&rules),
-            AssistSettings { fighter_kind: kirby_assist_core::fighters::fighter_kinds::YOSHI,
+            AssistSettings { fighter_kind: support::FIXTURE_KIND,
                 ..Default::default() },
             c,
             t,
@@ -462,13 +393,13 @@ fn grab_backup_and_grab_dodge_floor_requirements_are_independent_of_auto_react()
         }
     }
     let rules = rules(&[
-        ("auto_roll", "up_special:4,drift:opponent:1:69"),
+        ("auto_roll", crate::support::UP_B_WITH_DRIFT),
         ("auto_shield_grab", "input:r:0:0:4"),
     ]);
     assert_eq!(
         rules.automatic_ground_watch(0x3f),
         None,
-        "literal grab and spin drift need no floor probes"
+        "literal grab and authored drift need no floor probes"
     );
     assert!(rules.automatic_needs_up_special(1));
     assert!(!rules.automatic_needs_up_special(0x7e));
@@ -539,6 +470,32 @@ fn unconfigured_fighters_do_not_allocate_but_reuse_prepared_roll_storage() {
 }
 
 #[test]
+fn only_immediate_up_special_inputs_arm_native_confirmation() {
+    use kirby_assist_core::assistance::reaction_rules::{AutomaticEvent, starts_direct_up_b};
+    for (actions, delay, direct) in [
+        ("up_special:4", 0, true),
+        ("facing_input:b:0:1:1,drift:opponent:1:9", 0, true),
+        ("up_special:4", 3, false),
+        ("wait:1,up_special:4", 0, false),
+        ("input:b:1:1:4", 0, false),
+        ("input:b:0:0.6:1", 0, false),
+        ("up_smash:1", 0, false),
+    ] {
+        let mut sequence = support::auto_recipe("auto_grab_dodged", 20., 12., actions);
+        sequence.start_delay = delay;
+        let resolved = support::auto_react_rules(sequence);
+        let start = resolved.automatic_start(AutomaticEvent::GrabDodged).unwrap();
+        assert_eq!(starts_direct_up_b(&sequence), direct, "{actions}, delay {delay}");
+        assert_eq!(
+            start.ground_transition == Some(kirby_assist_core::fighters::native_states::transition_terms::CONT_SPECIAL_HI),
+            direct,
+        );
+        assert_eq!(resolved.automatic_needs_up_special(0x3f), direct);
+        assert!(resolved.automatic_start(AutomaticEvent::ShieldBackup).is_none());
+    }
+}
+
+#[test]
 fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() {
     use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, Context, OutOfShield};
     let ordinary = rules(&[("auto_shield_backup", "up_smash:4")]);
@@ -553,7 +510,8 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
         }
         let c = Context {
             can_grab: false,
-            can_jump: true,
+            can_jump: false,
+            can_up_smash: true,
             can_up_special: false,
             ..support::shield_context(kind, kirby_assist_core::fighters::native_states::GUARD, 0.)
         };
@@ -600,10 +558,7 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
             );
         }
         for blocked in [
-            Context {
-                can_jump: false,
-                ..c
-            },
+            Context { can_up_smash: false, can_jump: true, can_grab: true, can_up_special: true, ..c },
             Context { stopped: true, ..c },
             Context {
                 grounded: false,
@@ -633,8 +588,8 @@ fn ordinary_shield_backup_does_not_emit_up_b_or_require_its_native_transition() 
                 },
             );
             assert_eq!(
-                output.owned, 0,
-                "unready/captured fighters must not release shield or receive a punish input"
+                output.requested, if blocked.stopped { MAPPER_ZR } else { 0 },
+                "hitstop must keep guard without starting a punish"
             );
         }
     }
@@ -697,8 +652,8 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
     use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let profiles = FighterProfiles::default();
-    let catalog = Catalog::parse(&format!(
-        "[{}.roll.private]\nstart_delay=0\nactions=input:a:0:0:3\n", crate::support::FIXTURE_NAME
+    let catalog = Catalog::parse_toml(&format!(
+        "[{}.roll.private]\nstart_delay=0\nactions='input:a:0:0:3'\n", crate::support::FIXTURE_NAME
     )).unwrap();
     let entry = &catalog.entries()[0];
     let mut selected = profiles.settings_for_fighter(Some(entry.fighter_kind), AssistSettings::default());
@@ -721,16 +676,16 @@ fn profile_fallback_cannot_relabel_another_fighters_selected_tapes() {
 }
 
 #[test]
-fn grounded_jump_attack_uses_the_fighters_combined_startup_and_jump_permission() {
-    use kirby_assist_core::fighters::{fighter_kinds::YOSHI, native_states::ESCAPE_F};
+fn grounded_jump_attack_uses_native_permission_and_ignores_target_deadline() {
+    use kirby_assist_core::fighters::native_states::ESCAPE_F;
     let rules = rules(&[("auto_roll", "opponent_input:a+x:0:0:1")]);
-    for (can_jump, deadline, expected) in [(false, 15., false), (true, 6., false), (true, 7., true)] {
+    for (can_jump, deadline, expected) in [(false, 15., false), (true, 6., true), (true, 7., true)] {
         let mut target = targets(ESCAPE_F, 8., 0.);
         target[0].as_mut().unwrap().vulnerable_in = Some(0.);
         target[0].as_mut().unwrap().actionable_in = Some(deadline);
         let output = Engine::default().sample_simple_ready(true, &rules,
-            AssistSettings { fighter_kind: YOSHI, ..Default::default() },
-            GameplayContext { can_jump, ..context() }, target, None, [true; 3]);
+            support::fixture_settings(),
+            GameplayContext { can_jump, ..context() }, target, None, [can_jump; 3]);
         assert_eq!(output.requested & MAPPER_A != 0, expected);
     }
 }

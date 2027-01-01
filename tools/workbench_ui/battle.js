@@ -1099,8 +1099,16 @@ function renderControllers(row) {
       node('p', `${fighter.name} #${fighter.id} · ${combat(fighter) ? nativeInputLabel(input) : 'Lifecycle only'}`, parent);
     }
     if (row.match_class === 'spectating') node('p', 'Remote physical controller reports are not transmitted.', parent);
-  } else if (!row.input && !row.controllers?.length && row.scene?.buttons == null) {
-    node('p', 'No local controller observation in this sample.', parent);
+  }
+  if (!row.input && !row.controllers?.length && row.scene?.buttons == null && !row.synchronized_inputs?.length) {
+    node('p', 'Local controller channels were not recorded in this sample.', parent);
+  }
+  for (const poll of row.synchronized_inputs ?? []) {
+    const card = node('details', '', parent);
+    node('summary', `Controller ${poll.index} · Source tick ${poll.global_counter} · Update ${poll.update}`, card);
+    node('p', 'This report may arrive after the source frame.', card);
+    for (const channel of ['Physical', 'Assisted', 'Mapped'])
+      renderControllerChannel(card, channel, poll[channel.toLowerCase()]);
   }
 }
 function renderQueries(row) {

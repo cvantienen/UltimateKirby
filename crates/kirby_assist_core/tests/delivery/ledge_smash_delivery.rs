@@ -1,4 +1,5 @@
 //! Literal ledge attack packets and passive guard expiry under a static pose.
+use crate::support::guard_clock;
 use crate::support::FIXTURE_NAME;
 use crate::mapper_model;
 use mapper_model::{mapped_literal_buttons};
@@ -25,28 +26,20 @@ fn enemy(frame: f32) -> Opponent {
     }
 }
 fn tape(actions: &str) -> InputTimeline {
-    let c = Catalog::parse(&format!(
-        "[{FIXTURE_NAME}.neutral.test]\nstart_delay=0\nactions={actions}\n"
+    let c = Catalog::parse_toml(&format!(
+        "[{FIXTURE_NAME}.neutral.test]\nstart_delay=0\nactions='{actions}'\n"
     ))
     .unwrap();
     InputTimeline::new(c.entries()[0].sequence, enemy(0.))
 }
-fn gc(frame: f32) -> GuardClock {
-    GuardClock {
-        status: kirby_assist_core::fighters::native_states::GUARD,
-        motion: 1,
-        frame,
-        rate: 1.,
-        stopped: false,
-    }
-}
+
 fn source(frame: f32) -> Option<(u32, GuardClock)> {
     Some((
         2,
         GuardClock {
             status: kirby_assist_core::fighters::native_states::status::ATTACK,
             motion: 2,
-            ..gc(frame)
+            ..guard_clock(frame)
         },
     ))
 }
@@ -177,7 +170,7 @@ fn up_smash_uses_native_shield_cancel_while_side_smash_waits_for_legal_shield_dr
 #[test]
 fn static_guard_uses_enemy_frames_for_the_configured_four_frame_release_tail() {
     let mut g = GuardHold::default();
-    let own = gc(0.);
+    let own = guard_clock(0.);
     assert!(g.sample_with_progress(true, true, own, 4., source(0.)));
     for frame in 1..4 {
         assert!(g.sample_with_progress(true, false, own, 4., source(frame as f32)));
@@ -197,7 +190,7 @@ fn zero_rate_guard_preserves_tail_using_only_observed_enemy_progress() {
         let own = GuardClock {
             status,
             rate: 0.,
-            ..gc(0.)
+            ..guard_clock(0.)
         };
         let mut g = GuardHold::default();
         assert!(g.sample_with_progress(true, true, own, 4., source(0.)));
@@ -222,34 +215,34 @@ fn missing_or_passive_clock_cannot_latch_shield_after_the_threat_ends() {
             2,
             GuardClock {
                 status: kirby_assist_core::fighters::native_states::GUARD,
-                ..gc(0.)
+                ..guard_clock(0.)
             },
         )),
         Some((
             2,
             GuardClock {
                 status: kirby_assist_core::fighters::native_states::status::CLIFF_WAIT,
-                ..gc(0.)
+                ..guard_clock(0.)
             },
         )),
-        Some((2, GuardClock { rate: 0., ..gc(0.) })),
+        Some((2, GuardClock { rate: 0., ..guard_clock(0.) })),
     ] {
         let mut g = GuardHold::default();
-        assert!(g.sample_with_progress(true, true, gc(0.), 4., source));
-        assert!(!g.sample_with_progress(true, false, gc(0.), 4., source));
+        assert!(g.sample_with_progress(true, true, guard_clock(0.), 4., source));
+        assert!(!g.sample_with_progress(true, false, guard_clock(0.), 4., source));
     }
 }
 #[test]
 fn shieldstun_and_hitstop_keep_defense_but_do_not_spend_or_bridge_enemy_clock_gaps() {
     let mut g = GuardHold::default();
-    assert!(g.sample_with_progress(true, true, gc(0.), 4., source(0.)));
+    assert!(g.sample_with_progress(true, true, guard_clock(0.), 4., source(0.)));
     for _ in 0..50 {
         assert!(g.sample_with_progress(
             true,
             false,
             GuardClock {
                 stopped: true,
-                ..gc(0.)
+                ..guard_clock(0.)
             },
             4.,
             source(8.)
@@ -260,28 +253,28 @@ fn shieldstun_and_hitstop_keep_defense_but_do_not_spend_or_bridge_enemy_clock_ga
         false,
         GuardClock {
             status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
-            ..gc(0.)
+            ..guard_clock(0.)
         },
         4.,
         None
     ));
-    assert!(g.sample_with_progress(true, false, gc(0.), 4., source(12.)));
+    assert!(g.sample_with_progress(true, false, guard_clock(0.), 4., source(12.)));
     for frame in 13..15 {
-        assert!(g.sample_with_progress(true, false, gc(0.), 4., source(frame as f32)));
+        assert!(g.sample_with_progress(true, false, guard_clock(0.), 4., source(frame as f32)));
     }
-    assert!(!g.sample_with_progress(true, false, gc(0.), 4., source(15.)));
+    assert!(!g.sample_with_progress(true, false, guard_clock(0.), 4., source(15.)));
 }
 #[test]
 fn own_and_enemy_progress_are_never_added_together_and_explicit_takeover_clears_guard_now() {
     let mut g = GuardHold::default();
-    assert!(g.sample_with_progress(true, true, gc(0.), 4., source(0.)));
+    assert!(g.sample_with_progress(true, true, guard_clock(0.), 4., source(0.)));
     for frame in 1..4 {
-        assert!(g.sample_with_progress(true, false, gc(frame as f32), 4., source(frame as f32)));
+        assert!(g.sample_with_progress(true, false, guard_clock(frame as f32), 4., source(frame as f32)));
     }
-    assert!(!g.sample_with_progress(true, false, gc(4.), 4., source(4.)));
-    assert!(g.sample_with_progress(true, true, gc(5.), 4., source(5.)));
+    assert!(!g.sample_with_progress(true, false, guard_clock(4.), 4., source(4.)));
+    assert!(g.sample_with_progress(true, true, guard_clock(5.), 4., source(5.)));
     assert!(
-        !g.sample_with_progress(false, true, gc(5.), 4., source(5.)),
+        !g.sample_with_progress(false, true, guard_clock(5.), 4., source(5.)),
         "authored ledge tape owns this exact input"
     );
 }

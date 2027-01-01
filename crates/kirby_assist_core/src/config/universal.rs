@@ -3,7 +3,6 @@ use super::settings::AssistSettings;
 use crate::manual_controls::TurboSettings;
 
 const DEFAULT_TECH_COOLDOWN_FRAMES: u16 = 40;
-const DEFAULT_COLLISION_LOOKAHEAD_FRAMES: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug)]
 /// Copyable shared preferences for mash and the dedicated tech scheduler.
@@ -19,7 +18,7 @@ pub struct LiveSettings {
     /// Enables analog stick cycling only in supported native clatter states.
     /// False by Rust fallback; independent of the runtime master switch.
     pub auto_mash: bool,
-    /// Enables eligible collision-prediction tech scheduling, not forced techs.
+    /// Enables tech inputs on verified surface contact and passive transitions.
     pub auto_tech: bool,
     /// Permit temporary releases of the active tool's owned physical buttons.
     pub takeover: bool,
@@ -60,8 +59,6 @@ pub struct LiveConfig {
     /// Local physical controller number: 0 = Player 1. Its game mapper slot
     /// is discovered dynamically; battle participant position is irrelevant.
     pub player_index: u32,
-    /// Linear velocity horizon for collision rays; not a complete physics model.
-    pub lookahead: f32,
 }
 
 
@@ -71,7 +68,7 @@ impl Default for LiveConfig {
             decision_trace_enabled: true,
             sequence_input_delay_frames: 0,
             auto_turn_tilts_c_stick_tilt_mapping: true,
-            auto_sdi: true,
+            auto_sdi: crate::config::fighter::DAMAGE_DEFAULTS[1],
             auto_di: Default::default(),
             auto_spot_dodge: true,
             controls: LiveSettings::default(),
@@ -79,7 +76,6 @@ impl Default for LiveConfig {
             turbo: TurboSettings { walk_strength: 0.35 },
             assist: AssistSettings { enabled: true, ..Default::default() },
             player_index: 0,
-            lookahead: DEFAULT_COLLISION_LOOKAHEAD_FRAMES,
         }
     }
 }
@@ -110,8 +106,7 @@ impl<'a> Setting<'a> {
     fn di_mode(&self) -> Result<crate::assistance::survival::auto_di::Mode, String> {
         use crate::assistance::survival::auto_di::Mode;
         match self.text()? {
-            "adaptive" => Ok(Mode::Adaptive),
-            "survival" => Ok(Mode::Survival),
+            "adaptive" | "survival" => Ok(Mode::Survival),
             "escape" => Ok(Mode::Escape),
             _ => Err(self.invalid()),
         }
@@ -132,11 +127,14 @@ impl<'a> Setting<'a> {
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 macro_rules! universal_settings {
     ($($key:literal => $($field:ident).+ : $read:ident,)+) => {
-        pub const KEYS: &'static [&'static str] = &[$($key,)+];
+        pub const KEYS: &'static [&'static str] = &["tech_lookahead_frames", "auto_di_survival_speed", $($key,)+];
 
         pub(crate) fn apply(&mut self, key: &str, value: &toml::Value) -> Result<(), String> {
             let setting = Setting(value);
             match key {
+                // Desktop migration accepts valid old files without carrying a dead runtime setting.
+                "tech_lookahead_frames" if (1.0..=5.0).contains(&setting.number()?) => {}
+                "auto_di_survival_speed" if (0.1..=30.0).contains(&setting.number()?) => {}
                 $($key => self.$($field).+ = setting.$read()?,)+
                 _ => return Err(setting.invalid()),
             }
@@ -167,9 +165,7 @@ impl LiveConfig {
         "auto_mash" => controls.auto_mash: boolean,
         "auto_tech" => controls.auto_tech: boolean,
         "tech_cooldown_frames" => controls.tech_cooldown: integer,
-        "tech_lookahead_frames" => lookahead: number,
         "auto_di" => auto_di.enabled: boolean,
-        "auto_di_survival_speed" => auto_di.survival_speed: number,
         "auto_sdi" => auto_sdi: boolean,
         "auto_spot_dodge" => auto_spot_dodge: boolean,
 
@@ -196,11 +192,8 @@ impl LiveConfig {
         {
             return Err("turbo_walk_strength must be 0.05..0.6".into());
         }
-        if self.player_index > 7 || !(1.0..=5.0).contains(&self.lookahead) {
-            return Err("player_index must be 0..7; tech_lookahead_frames must be 1..5".into());
-        }
-        if !(0.1..=30.0).contains(&self.auto_di.survival_speed) {
-            return Err("auto_di_survival_speed must be finite and 0.1..30".into());
+        if self.player_index > 7 {
+            return Err("player_index must be 0..7".into());
         }
         Ok(())
     }

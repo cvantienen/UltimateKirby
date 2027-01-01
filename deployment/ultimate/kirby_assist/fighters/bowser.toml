@@ -276,10 +276,3 @@ start_delay = 0
 timeout = 240
 ground_only = true
 actions = "facing_input:b:0:1:4, drift:opponent:1:69"
-
-[bowser.settings]
-grab_dodge_default = true
-out_of_shield_default = true
-grab_dodge_lookahead = 8
-shield_forecast = 10
-shield_hold = 2

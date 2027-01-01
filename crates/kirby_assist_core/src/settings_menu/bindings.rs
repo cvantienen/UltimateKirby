@@ -27,6 +27,9 @@ fn is_single_jump_tape(s: &Sequence) -> bool {
 }
 
 impl MenuSelection {
+    pub fn counter_bound(&self) -> bool {
+        self.counter_sources != 0
+    }
     pub fn counter_held(&self) -> bool {
         !self.menu_navigation() && self.binding_physical & MAPPER_MENU == 0
             && self.binding_physical & self.counter_sources & !self.pad_quarantine != 0
@@ -36,7 +39,7 @@ impl MenuSelection {
     }
     /// The selected L mode runs only during a physical L hold in gameplay.
     pub fn auto_spacing_held(&self) -> bool {
-        !self.spacing_disabled && self.l_spacing_selected && self.physical_hold_active(MAPPER_L)
+        !self.menu_navigation() && !self.spacing_disabled && self.l_spacing_selected && self.physical_hold_active(MAPPER_L)
     }
     pub fn l_spacing_selected(&self) -> bool {
         self.l_spacing_selected
@@ -69,18 +72,20 @@ impl MenuSelection {
             && (self.binding_physical & sources & !(self.button_latch | self.pad_quarantine)) != 0
     }
     pub(super) fn release_recipe_hold_if_interrupted(&mut self) {
-        let physical = self.binding_physical;
-        let exclusive = self.exclusive_buttons();
-        let hold_ended = self.held_binding.is_some_and(|slot| {
-            physical & slot.button() == 0
-                || physical & MAPPER_PLUS != 0
-                || (!self.menu_navigation()
-                    && (physical & self.ledge_assist_sources != 0
-                        || (physical & exclusive).count_ones() != 1))
-        });
-        if hold_ended {
+        let Some(slot) = self.held_binding else { return };
+        if self.binding_physical & MAPPER_PLUS != 0
+            || self.menu_navigation() && self.binding_physical & slot.button() == 0
+        {
             self.changed();
+        } else if self.binding_physical & slot.button() == 0 {
+            // Stop at the end of this pass, without clearing the active timeline.
+            self.held_binding = None;
         }
+    }
+
+    pub fn button_repeat_released(&self) -> bool {
+        !self.menu_preview_active && self.held_binding.is_none()
+            && self.preview_slot.is_some_and(|slot| slot.is_button())
     }
 
     fn exclusive_buttons(&self) -> u32 {
@@ -202,9 +207,8 @@ impl MenuSelection {
                 Some(Builtin::TurboTeabag) => &mut self.turbo_sources,
                 Some(Builtin::LedgeTrump) => &mut self.trump_sources,
                 Some(Builtin::LModeSwap) => &mut self.l_swap_sources,
-                Some(Builtin::Counter) if button == MAPPER_Y
-                    && self.y_fighter_kind == crate::fighters::fighter_kinds::LUCINA => &mut self.counter_sources,
-                Some(Builtin::Counter | Builtin::CounterToggle) => continue,
+                Some(Builtin::Counter) if self.supported_binding(slot, Builtin::Counter) => &mut self.counter_sources,
+                Some(Builtin::Counter) => continue,
                 None => {
                     // Validate only when roles change. An unfinished recipe
                     // must not claim its physical button or suspend assists.
@@ -260,10 +264,10 @@ impl MenuSelection {
         // The source always comes from the captured PHYSICAL trace. Using an
         // already-routed logical button here can remap it a second time.
         for (dest, sources, blocked) in [
-            (MAPPER_L, self.ledge_assist_sources, reserved),
+            (MAPPER_L, self.ledge_assist_sources, reserved | self.pad_quarantine),
             (TURBO_TRIGGER, self.turbo_sources, reserved | latched),
         ] {
-            if dest == MAPPER_L && self.l_spacing_selected {
+            if dest == MAPPER_L && (self.l_spacing_selected || self.menu_navigation() || latched & MAPPER_L != 0) {
                 continue;
             }
             if self.binding_physical & sources & !blocked != 0 {

@@ -26,6 +26,9 @@ pub(super) unsafe fn read(p: Probe, output: &mut [u8]) -> Option<usize> {
         return None;
     }
     let id = p.object;
+    if matches!(p.field, NativeTick) && id == p.local {
+        return encode(&game::with_current(|s, _| s.context.tick)?, output);
+    }
     let fighter = id >> 28 == 0;
     if matches!(p.field, Active) {
         let found = active(id).is_some();
@@ -39,7 +42,7 @@ pub(super) unsafe fn read(p: Probe, output: &mut [u8]) -> Option<usize> {
     }
     let size = match p.field {
         Route(index) if id == p.local => {
-            reply!(observations::local_accessor(id, index) == Some(object))
+            reply!(observations::local_accessor(id, index) == Some(object) && game::mapper_scene_current())
         }
         Sources if id == p.local => {
             thread_local! {static KEYS:std::cell::RefCell<Vec<game_reader_api::objects::ProjectileKey>>=const{std::cell::RefCell::new(Vec::new())};}

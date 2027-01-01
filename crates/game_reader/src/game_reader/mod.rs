@@ -5,7 +5,7 @@ mod battle_capture;
 pub(crate) mod controller;
 pub(crate) mod controller_capture;
 mod frame_clock;
-pub(crate) mod hid;
+pub(crate) use game_reader_api::hid;
 pub(crate) mod screens;
 pub(crate) mod grabs;
 pub(crate) mod hurtboxes;
@@ -28,8 +28,7 @@ pub(crate) mod scene;
 mod volume_layout;
 
 #[cfg(test)]
-pub use reader::counts;
-pub use reader::latest;
+pub use reader::{counts, latest};
 
 #[cfg(not(test))]
 pub(crate) use frame_clock::init_counter;
@@ -40,7 +39,14 @@ pub(crate) fn verified_tick(tick: u32) -> bool {
 pub(crate) fn verified_layout() -> bool {
     frame_clock::counter().is_some()
 }
-pub(crate) use game_reader_api::input::controller_index;
+#[cfg(not(test))]
+pub(crate) use memory::readable;
+
+#[cfg(not(test))]
+pub(crate) unsafe fn controller_index(accessor: *const u8) -> Option<i32> {
+    if !verified_layout() { return None; }
+    game_reader_api::input::controller_index(accessor as usize, memory::snapshot_reader())
+}
 #[cfg(not(test))]
 pub(crate) use objects::remember_attack;
 
@@ -55,7 +61,7 @@ pub(crate) use queries::{
     search_active_part_count, target_vulnerability, transition_enabled,
 };
 pub(crate) use reader::{
-    complete, current_fighter, damage_percent, facing, fighter_kind, hitstop_remaining, is_damage_stop,
+    complete, mapper_scene_current, current_fighter, damage_percent, facing, fighter_kind, hitstop_remaining, is_damage_stop,
     is_link, is_stop, motion_end_frame, motion_frame, motion_kind, motion_rate, pos_x, pos_y, pos_z,
     previous_status, sample_mapper, scale, situation_kind, speed_x, speed_y, status_kind, team,
     with_current, work_float, work_int, Reader, SampleLease,

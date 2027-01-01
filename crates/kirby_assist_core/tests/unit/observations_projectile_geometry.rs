@@ -1,6 +1,46 @@
 mod tests {
     use super::*;
 
+    #[test]
+    fn measured_body_contact_depends_on_dimensions_and_relative_motion() {
+        let attack = hit([20., 8., 0.], [20., 8., 0.], [0.; 2]);
+        let contact = |vx, width, time| {
+            body_contact(attack, [0.; 3], [vx, 0.], [width, 16., 5.], time, [None; 2])
+        };
+        assert_eq!(contact(2., 5., 7.), Some(7.));
+        assert_eq!(contact(2., 5., 6.), None);
+        assert_eq!(contact(0., 5., 7.), None);
+        assert_eq!(contact(-2., 5., 7.), None);
+        assert_eq!(contact(0., 19., 0.), Some(0.));
+        for invalid in [0., -1., f32::NAN, f32::INFINITY] {
+            assert_eq!(contact(2., invalid, 7.), None);
+        }
+    }
+
+    #[test]
+    fn falling_contact_needs_valid_kinetics_time_and_depth() {
+        let attack = hit([0., 8., 0.], [0., 8., 0.], [0.; 2]);
+        let air = AirPhysics::new(1., 5.);
+        let contact = |vx, z, time, physics| {
+            body_contact(attack, [0., 20., z], [vx, 0.], [5., 16., 5.], time, [physics, None])
+        };
+        assert_eq!(contact(0., 0., 7., None), None);
+        assert!((4.6..4.8).contains(&contact(0., 0., 7., air).unwrap()));
+        assert_eq!(contact(0., 0., 4., air), None);
+        assert_eq!(contact(0., 20., 7., air), None);
+        assert_eq!(contact(3., 0., 7., air), None);
+        let invalid = AirPhysics { gravity: f32::NAN, terminal_speed: 2. };
+        assert_eq!(contact(0., 0., 7., Some(invalid)), None);
+    }
+
+    #[test]
+    fn fast_fall_crossing_between_polls_uses_the_observed_speed() {
+        let attack = Hitbox { radius: 0.1, ..hit([0.; 3], [0.; 3], [0.; 2]) };
+        let time = body_contact(attack, [0., 3., 0.], [0., -8.], [5., 0.1, 5.], 1.,
+            [AirPhysics::new(0.1, 2.), None]).unwrap();
+        assert!((time - 2.9 / 8.).abs() < 0.001);
+    }
+
     fn hit(start: [f32; 3], end: [f32; 3], velocity: [f32; 2]) -> Hitbox {
         Hitbox {
             start,

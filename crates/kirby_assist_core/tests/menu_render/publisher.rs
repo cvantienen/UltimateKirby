@@ -72,7 +72,7 @@ mod publisher {
     #[test]
     fn render_retains_complete_card_during_lock_contention_and_rejects_other_sessions() {
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         input(&mut m, p, 0, false);
         input(&mut m, p, MAPPER_MINUS, false);
@@ -115,7 +115,7 @@ mod publisher {
     fn actual_publisher_retires_local_draw_owner_until_worker_can_destroy_it() {
         let _test = TEST.lock().unwrap();
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         for replacements in [0, 3] {
             reset_publication();
             let mut m = MenuSelection::new(&p.menu_options);
@@ -170,7 +170,7 @@ mod publisher {
         let _test = TEST.lock().unwrap();
         reset_publication();
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         m.menu_hidden = false;
         assert!(publish(p, &m, false));
@@ -228,7 +228,7 @@ mod publisher {
         let _test = TEST.lock().unwrap();
         reset_publication();
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         let mut menu = MenuSelection::new(&p.menu_options);
         menu.menu_hidden = false;
         assert!(publish(p, &menu, false));
@@ -253,7 +253,7 @@ mod publisher {
         use kirby_assist_core::config::button_bindings::Builtin;
         use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         m.menu_hidden = true;
         m.choices[PresetSlot::DpadUp as usize] =
@@ -288,7 +288,7 @@ mod publisher {
     fn actual_publisher_builds_refreshes_and_retries_without_missing_scope_or_blocking() {
         let _test = TEST.lock().unwrap();
         let profiles = profiles();
-        let p = profiles.profile(15).unwrap();
+        let p = profiles.profile(FIXTURE_KIND).unwrap();
         let mut m = MenuSelection::new(&p.menu_options);
         input(&mut m, p, 0, false);
         input(&mut m, p, MAPPER_MINUS, false);

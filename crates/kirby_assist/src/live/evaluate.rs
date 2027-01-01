@@ -19,7 +19,7 @@ pub(super) fn refresh_selected_fighter(index: i32) -> Result<(), Rejection> {
     {
         return Err(Rejection::Interrupted);
     }
-    let (config, publication, needs, mut policy, sequence, tracked, preview) = {
+    let (config, publication, needs, policy, sequence, tracked, preview) = {
         let mut state = STATE.try_lock().map_err(|_| Rejection::StateBusy)?;
         let (config, publication, needs, policy) = resolve_observation_setup(
             &mut state, index, base.identity(), base.kind, base.status, **config,
@@ -48,15 +48,13 @@ pub(super) fn refresh_selected_fighter(index: i32) -> Result<(), Rejection> {
     let flags = derive_automatic_flags(&base, &policy);
     let observe_hit = kirby_followups::fair_hit_window(
         policy.automatic_suspended,
-        kirby_followups::is_kirby(base.kind),
+        base.kind,
         policy.analysis_settings.get(kirby_assist_core::config::fighter::FAIR_FOLLOWUP) == 1.,
         base.status,
         base.motion,
     );
     let request = api::Request {
-        generation: base.generation,
-        update: base.update,
-        local: base.local,
+        snapshot: base.identity(),
         index,
         config: api::CaptureOptions::from(&config),
         flags,
@@ -66,12 +64,12 @@ pub(super) fn refresh_selected_fighter(index: i32) -> Result<(), Rejection> {
         tracked,
         preview,
     };
+    let native_tick = if needs.observe_guard { game::facts::native_tick(base.local) } else { None };
     let result = game::snapshot(request);
     let Some((response, counter)) = result.filter(|_| game::complete()) else {
         game::invalidate();
         return Err(Rejection::CaptureFailed);
     };
-    policy.floor_history = response.floor_history;
     let snapshot = decisions::BattleSnapshot {
         config: &config,
         object_id: base.local,
@@ -85,6 +83,7 @@ pub(super) fn refresh_selected_fighter(index: i32) -> Result<(), Rejection> {
         guard_clock: response.guard_clock,
         provenance: decisions::SnapshotProvenance {
             id: base.identity(),
+            native_tick,
             baseline_captured: captured,
             completed: Instant::now(),
             input_tick: publication.tick,
@@ -94,7 +93,7 @@ pub(super) fn refresh_selected_fighter(index: i32) -> Result<(), Rejection> {
         counter: Some(&counter),
     };
     let mut state = STATE.try_lock().map_err(|_| Rejection::StateBusy)?;
-    match decisions::evaluate(&mut state, &snapshot, &publication, sequence, Instant::now()) {
+    match decisions::evaluate(&mut state, snapshot, &publication, sequence, Instant::now()) {
         Some(reason) => Err(reason),
         None => Ok(()),
     }

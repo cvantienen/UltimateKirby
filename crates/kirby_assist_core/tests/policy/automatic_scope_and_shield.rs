@@ -146,26 +146,26 @@ fn ledge_suspension_and_capture_links_disable_all_search_and_follow() {
         (kirby_assist_core::fighters::native_states::GUARD, 0),
         (kirby_assist_core::fighters::native_states::ESCAPE, 0),
         (
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             2,
         ),
     ] {
         assert!(!Scope::new(true, status, air, false, false, true, true).observe_targets());
         assert!(!Scope::new(false, status, air, false, true, true, true).observe_targets());
     }
-    let spin = Scope::new(
+    let unowned = Scope::new(
         false,
-        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         2,
         false,
         false,
         false,
         false,
     );
-    assert!(!spin.acquire && !spin.follow);
+    assert!(!unowned.acquire && !unowned.follow);
     let authored_sequence = Scope::new(
         false,
-        kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+        kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
         2,
         false,
         false,
@@ -219,7 +219,7 @@ fn failed_shielded_requests_leave_the_physically_held_shield_intact() {
         for _ in 0..8 {
             assert_eq!(handoff.sample(false, trace, MAPPER_ZR, 0, 0), 0);
         }
-        // Once a confirmed spin suppresses guard, keep the old air-dodge protection.
+        // Once a confirmed special suppresses guard, keep the old air-dodge protection.
         assert_eq!(
             handoff.sample(true, trace, MAPPER_ZR, u32::MAX, 0),
             MAPPER_ZR
@@ -232,31 +232,15 @@ fn failed_shielded_requests_leave_the_physically_held_shield_intact() {
     }
 }
 #[test]
-fn manual_grab_preempts_up_b_before_native_catch() {
-    use kirby_assist_core::shared::native_input::{ControlLayout, automatic_escape};
-    let layout = ControlLayout::Default;
-    let human_grab = MAPPER_R;
-    assert!(automatic_escape(
-        layout, human_grab, 0, true, true, MAPPER_B
-    ));
-    assert!(automatic_escape(
-        layout, human_grab, human_grab, false, true, 0
-    ));
-    assert!(
-        !automatic_escape(layout, 0, 0, true, true, MAPPER_R),
-        "synthetic grab is not human input"
-    );
-}
-#[test]
 fn unconfirmed_up_b_never_enters_even_zero_horizontal_drift_or_neutral_release() {
-    for actions in ["up_special:4,drift:opponent:1:69", "up_special:4"] {
+    for actions in [crate::support::UP_B_WITH_DRIFT, "up_special:4"] {
         let seq=Catalog::parse(&format!("[{FIXTURE_NAME}.auto_react.test]\nstart_delay=0\ntimeout=180\nreaction=auto_spot_dodge:35:12\nactions={actions}\n")).unwrap().entries()[0].sequence;
         let target = Opponent {
             position: [0., 0.],
             ..enemy(0., kirby_assist_core::fighters::native_states::ESCAPE)
         };
         let mut response = Response::new();
-        assert!(response.start_up_b(
+        assert!(response.start_sequence(
             seq,
             own(0., kirby_assist_core::fighters::native_states::GUARD),
             target
@@ -317,7 +301,7 @@ fn unconfirmed_up_b_releases_on_shield_damage_stop_or_attack_recovery() {
         (kirby_assist_core::fighters::native_states::GUARD, true),
     ] {
         let mut response = Response::new();
-        assert!(response.start_up_b(
+        assert!(response.start_sequence(
             recipe(),
             own(0., kirby_assist_core::fighters::native_states::GUARD),
             enemy(0., kirby_assist_core::fighters::native_states::ESCAPE)
@@ -372,7 +356,7 @@ fn captured_or_throwing_targets_cancel_punishes_but_grab_attempts_remain_defenda
     ] {
         assert!(!automatic_target_available(status));
         let mut response = Response::new();
-        assert!(response.start_up_b(
+        assert!(response.start_sequence(
             recipe(),
             own(0., 0),
             enemy(0., kirby_assist_core::fighters::native_states::ESCAPE)

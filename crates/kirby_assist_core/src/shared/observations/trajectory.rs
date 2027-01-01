@@ -2,6 +2,12 @@
 use super::gameplay::{AirPhysics, GameplayContext, Opponent};
 use crate::fighters::native_states::situation::{AIR, GROUND};
 
+/// Integrate the observed ground brake only until rest, preserving direction.
+pub fn braking_distance(speed: f32, brake: f32, time: f32) -> f32 {
+    let moving = time.min(speed.abs() / brake);
+    (speed - speed.signum() * 0.5 * brake * moving) * moving
+}
+
 /// Restrict the time window to overlap along one axis, with finite inputs.
 #[inline]
 pub(super) fn clip_axis(
@@ -80,6 +86,90 @@ impl Motion {
             None => self.velocity[1] * frames,
         })
     }
+    /// Preserve the measured bottom center, including horizontal lean away
+    /// from the defender's root, relative to the projected attacker's pose.
+    pub(crate) fn body_origin_at(
+        self, depth: f32, target: Self, body: super::projectile_geometry::BodyBounds, frames: f32,
+    ) -> Option<[f32; 3]> {
+        let [x, y] = self.offset_to(target, frames)?;
+        let origin = [
+            x + (body.origin[0] - target.position[0]),
+            y + (body.origin[1] - target.position[1]),
+            body.origin[2] - depth,
+        ];
+        origin.iter().all(|v| v.is_finite()).then_some(origin)
+    }
+
+    /// Sweep one copied, root-relative capsule only through the interval
+    /// represented by its sample. Preserve both air speeds at activation.
+    pub(crate) fn strike_contact(
+        self, depth: f32, enemy: Self, body: super::projectile_geometry::BodyBounds,
+        mut hit: super::projectile_geometry::Hitbox, start: f32, duration: f32,
+    ) -> Option<f32> {
+        let origin = self.body_origin_at(depth, enemy, body, start)?;
+        let velocity_at = |motion: Self| {
+            let [x, y] = motion.velocity;
+            let y = motion.air.map_or(y, |a| (y - a.gravity * start).max(y.min(-a.terminal_speed)));
+            [x, y]
+        };
+        hit.velocity = velocity_at(self);
+        let offset = super::projectile_geometry::body_contact(
+            hit, origin, velocity_at(enemy), body.dimensions, duration, [enemy.air, self.air],
+        )?;
+        // The first inactive instant belongs to the next sample.
+        (duration == 0. || offset < duration).then_some(start + offset)
+    }
+
+    /// Signed center offset, horizontal separation and vertical overlap
+    /// of two measured bodies at the same simulation time.
+    pub(crate) fn body_gap(
+        self, own: super::projectile_geometry::BodyBounds, depth: f32,
+        enemy: Self, body: super::projectile_geometry::BodyBounds, time: f32,
+    ) -> Option<[f32; 3]> {
+        if !depth.is_finite()
+            || !own.dimensions.into_iter().chain(body.dimensions).all(|n| n.is_finite() && n > 0.)
+            || !own.origin.into_iter().chain(body.origin).all(f32::is_finite)
+            || (own.origin[2] - body.origin[2]).abs() > own.dimensions[2] + body.dimensions[2]
+            || (depth - own.origin[2]).abs() > own.dimensions[2]
+        { return None; }
+        let [x, y] = self.offset_to(enemy, time)?;
+        let dx = x + (body.origin[0] - enemy.position[0]) - (own.origin[0] - self.position[0]);
+        let dy = y + (body.origin[1] - enemy.position[1]) - (own.origin[1] - self.position[1]);
+        let gap = dx.abs() - own.dimensions[0] - body.dimensions[0];
+        let overlap = (dy + body.dimensions[1]).min(own.dimensions[1]) - dy.max(0.);
+        Some([dx, gap, overlap])
+    }
+
+    /// Before a move has live geometry, project the measured bodies through
+    /// its active interval. A known grab reach starts at the root. Otherwise
+    /// allow one extra attacker half-width beyond touching on the aimed side.
+    pub(crate) fn startup_contact(
+        self,
+        (own, depth): (super::projectile_geometry::BodyBounds, f32),
+        (enemy, body): (Self, super::projectile_geometry::BodyBounds),
+        direction: f32,
+        reach: Option<f32>,
+        [start, stop]: [f32; 2],
+    ) -> Option<f32> {
+        // Reuse the measured dimension, depth and motion validation.
+        self.body_gap(own, depth, enemy, body, start)?;
+        let (anchor, limit) = match reach {
+            Some(range) if range.is_finite() && range > 0. => (self.position[0], range),
+            Some(_) => return None,
+            None => (own.origin[0], 2. * own.dimensions[0] + body.dimensions[0]),
+        };
+        let horizontal = match direction {
+            1. => [0., limit],
+            -1. => [-limit, 0.],
+            0. => [-limit, limit],
+            _ => return None,
+        };
+        let vertical = [(-body.dimensions[1]).next_up(), own.dimensions[1].next_down()];
+        let attacker = Self { position: [anchor, own.origin[1]], ..self };
+        let defender = Self { position: [body.origin[0], body.origin[1]], ..enemy };
+        attacker.entry(defender, [horizontal, vertical], start, stop)
+    }
+
     pub fn offset_to(self, enemy: Self, frames: f32) -> Option<[f32; 2]> {
         if !(0.0..=240.).contains(&frames) {
             return None;
@@ -242,7 +332,7 @@ mod tests {
         for situation in [AIR, crate::fighters::native_states::situation::CLIFF, -1] {
             let target = Opponent { situation, ..Default::default() };
             assert_eq!(Motion::contact_offset(&player, &target, 1.), None);
-            assert_eq!(crate::assistance::auto_spacing::proximity_entry(player, target, 1., [5., 5.]), None);
+            assert!(Motion::timed_target(&target).is_none());
         }
     }
 

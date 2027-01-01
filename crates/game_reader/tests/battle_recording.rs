@@ -3,6 +3,8 @@
 #[path = "../src/game_reader/recording.rs"]
 pub mod recording;
 #[allow(dead_code)]
+#[path = "../src/game_reader/scene.rs"]
+mod scene;
 #[path = "../src/game_reader/sampling.rs"]
 pub mod sampling;
 
@@ -428,13 +430,14 @@ fn deferred_encoding_uses_capture_time_and_reserves_trailing_metadata() {
     let details = Details { geometry: &geometry, ..Default::default() };
     let mut bytes = Vec::new();
     assert!(encode(&mut bytes, &frame, 1, true, &[], details).is_err());
+    let stamp = recording::FrameStamp { tick: 1, from_mapper: true, completed: now };
     let extra = [0xa5; 512];
-    recording::encode_at(&mut bytes, &frame, 1, true, &[], details, now, &extra).unwrap();
+    recording::encode_at(&mut bytes, &frame, stamp, &[], details, &extra).unwrap();
     assert_eq!(u64::from_le_bytes(bytes[48..56].try_into().unwrap()), bytes.len() as u64);
     assert_eq!(u32::from_le_bytes(bytes[256..260].try_into().unwrap()) as usize, bytes.len() - 256);
     assert!(bytes.ends_with(&extra) && bytes.len() <= 524_288);
     let previous = bytes.clone();
-    assert!(recording::encode_at(&mut bytes, &frame, 1, true, &[], details, now, &vec![0; 524_288]).is_err());
+    assert!(recording::encode_at(&mut bytes, &frame, stamp, &[], details, &vec![0; 524_288]).is_err());
     assert_eq!(bytes, previous);
 }
 

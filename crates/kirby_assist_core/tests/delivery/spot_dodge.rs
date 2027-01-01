@@ -1,4 +1,4 @@
-use crate::support::{FIXTURE_KIND, FIXTURE_NAME};
+use crate::support::FIXTURE_KIND;
 use kirby_assist_core::shared::observations::gameplay::ControllerOutput;
 use kirby_assist_core::manual_controls::{ManualOverlay, TurboOutput};
 use kirby_assist_core::shared::native_input::{ButtonTrace, MAPPER_A, MAPPER_B, MAPPER_ZR};
@@ -30,7 +30,6 @@ fn target() -> Target {
         forecast: GrabForecast::Contact(0.),
         first: 6,
         last: 7,
-        reach: 12.0,
     }
 }
 fn roster(t: Target) -> [Option<Target>; 8] {
@@ -81,8 +80,8 @@ fn spacing_yields_only_to_measured_grab_contact_and_resumes_after_dodge() {
     assert_eq!(attack.controller.stick, None, "preserve physical aerial drift");
     spacing.mapped(1);
     let mut dodge = SpotDodge::default();
-    let estimate = Target { forecast: GrabForecast::Estimate, ..target() };
-    let miss = dodge.sample(ownership.allows(Owner::GrabDodge), context(1.), roster(estimate));
+    let clear = Target { forecast: GrabForecast::NoContact, ..target() };
+    let miss = dodge.sample(ownership.allows(Owner::GrabDodge), context(1.), roster(clear));
     assert_eq!(miss, ControllerOutput::default());
     assert_eq!(dodge.target(), None);
     let out = dodge.sample(ownership.allows(Owner::GrabDodge), context(2.), roster(target()));
@@ -101,22 +100,14 @@ fn spacing_yields_only_to_measured_grab_contact_and_resumes_after_dodge() {
     ownership.release(Owner::GrabDodge);
     assert_eq!(ownership.select(true, &[intent(Owner::Spacing)]), Some(Owner::Spacing));
     let ground = GameplayContext {
-        situation: situation::GROUND, status: status::WAIT, can_tilt: true,
-        safe_ground: [true; 2], ..own
+        situation: situation::GROUND, status: status::WAIT,
+        can_forward_tilt: true, safe_ground: [true; 2], ..own
     };
     let resumed = spacing.sample(4, true, config, ground, enemy);
     assert!(!resumed.attack);
     assert_eq!(resumed.controller.stick, None, "release attack without moving");
     spacing.mapped(4);
     assert!(spacing.sample(5, true, config, ground, enemy).attack);
-}
-
-#[test]
-fn catalog_reach_cannot_create_or_veto_measured_contact() {
-    let distant = Target { position: [75., 0.], reach: 80., forecast: GrabForecast::Estimate, ..target() };
-    assert_eq!(contact(context(0.), distant), None);
-    let live = Target { reach: 0., forecast: GrabForecast::Contact(1.), ..distant };
-    assert_eq!(contact(context(0.), live), Some(1.));
 }
 
 #[test]
@@ -268,6 +259,60 @@ fn target_first_readiness_preserves_acquisition_hitstop_and_target_loss() {
 }
 
 #[test]
+fn ordinary_grab_startup_uses_each_native_window_in_both_directions() {
+    use kirby_assist_core::fighters::{fighter_data, native_states};
+    use kirby_assist_core::shared::observations::projectile_geometry::BodyBounds;
+    let body = BodyBounds { origin: [0.; 3], dimensions: [3., 8., 2.] };
+    let mut checked = 0;
+    for fighter in fighter_data::all() {
+        for status in [native_states::CATCH, native_states::CATCH_DASH, native_states::CATCH_TURN] {
+            let Some(data) = fighter_data::ordinary_grab(fighter.kind, status) else { continue };
+            if data.first < 3 { continue; }
+            for sign in [-1., 1.] {
+                for rate in [0.5, 1., 2.] {
+                    let x = -(data.reach.unwrap_or(9.) + 2.) * sign;
+                    let source = BodyBounds { origin: [x, 0., 0.], ..body };
+                    let grab = Target { status, first: data.first, last: data.last, position: [x, 0.],
+                        frame: f32::from(data.first) - 3., rate, facing: sign, velocity: [rate * sign, 0.],
+                        forecast: GrabForecast::NoContact, ..target() };
+                    let eta = |g: Target, speed| g.startup_contact(data.reach, (source, 0.), (body, [speed, 0.]));
+                    let time = eta(grab, 0.).expect("projected entry during the grab");
+                    assert!((time - 2. / rate).abs() < 0.00001, "{} {status} {time}", fighter.name);
+                    assert_eq!(eta(grab, rate * sign), None);
+                    assert_eq!(eta(Target { rate: 0., ..grab }, 0.), None);
+                    assert_eq!(eta(Target { facing: -sign, ..grab }, rate * sign), None);
+                    assert_eq!(eta(Target { frame: f32::from(data.first) - 1., ..grab }, 0.), None);
+                    assert_eq!(grab.startup_contact(data.reach, (source, 10.), (body, [0.; 2])), None);
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked > 200, "{checked}");
+}
+
+#[test]
+fn a_projected_grab_must_arrive_before_native_expiry_at_any_rate() {
+    use kirby_assist_core::fighters::{fighter_data, native_states};
+    for fighter in fighter_data::all() {
+        for status in [native_states::CATCH, native_states::CATCH_DASH, native_states::CATCH_TURN] {
+            let Some(grab) = fighter_data::ordinary_grab(fighter.kind, status) else { continue };
+            for rate in [0.5, 1., 2.] {
+                let t = Target {
+                    status, first: grab.first, last: grab.last, rate,
+                    frame: f32::from(grab.last) - 0.5, ..target()
+                };
+                let observed = |eta| contact(context(0.), Target { forecast: GrabForecast::Contact(eta), ..t });
+                assert_eq!(observed(0.25 / rate), Some(0.25 / rate));
+                assert_eq!(observed(0.5 / rate), None, "{} {status} {rate}", fighter.name);
+                assert_eq!(observed(0.75 / rate), None);
+                assert_eq!(contact(context(0.), Target { frame: f32::from(grab.last), ..t }), Some(0.));
+            }
+        }
+    }
+}
+
+#[test]
 fn standing_dash_and_pivot_grabs_trigger_at_the_forecast_boundary() {
     for (status, first) in [
         (kirby_assist_core::fighters::native_states::CATCH, 6),
@@ -279,7 +324,7 @@ fn standing_dash_and_pivot_grabs_trigger_at_the_forecast_boundary() {
             status,
             first,
             last: first + 1,
-            frame: f32::from(first),
+            frame: f32::from(first) - 1.,
             rate: 0.25,
             forecast: GrabForecast::Contact(6.25),
             ..target()
@@ -304,7 +349,6 @@ fn standing_dash_and_pivot_grabs_trigger_at_the_forecast_boundary() {
 #[test]
 fn missing_expired_unknown_and_malformed_grabs_do_not_trigger() {
     for t in [
-        Target { forecast: GrabForecast::Estimate, ..target() },
         Target { forecast: GrabForecast::NoContact, ..target() },
         Target { frame: 8., forecast: GrabForecast::Contact(0.1), ..target() },
         Target {
@@ -734,13 +778,12 @@ fn pending_shield_dodge_holds_through_hitstop_but_releases_on_air() {
 }
 
 #[test]
-fn legacy_shape_arguments_cannot_create_or_suppress_measured_contact() {
-    use kirby_assist_core::assistance::spot_dodge::contact_with_shape;
+fn measured_grab_distance_resolves_contact_at_the_body_edge() {
     let own = context(0.);
     let miss = measured(own, [2.8, 8.8, 0.], [0.; 2]);
     let hit = measured(own, [2.5, 8.5, 0.], [0.; 2]);
-    assert_eq!(contact_with_shape(own, miss, 6., 20., 20.), None);
-    assert_eq!(contact_with_shape(own, hit, 6., 0., 0.), Some(0.));
+    assert_eq!(contact(own, miss), None);
+    assert_eq!(contact(own, hit), Some(0.));
 }
 
 #[test]
@@ -754,140 +797,36 @@ fn fast_grab_crossing_between_half_frame_samples_is_detected() {
 }
 
 #[test]
-fn temporary_uncancelable_state_does_not_consume_an_unaccepted_dodge() {
-    let mut tool = SpotDodge::default();
-    assert_eq!(
-        tool.sample(true, context(0.0), roster(target())).requested,
-        MAPPER_ZR
-    );
-    assert_eq!(
-        tool.sample(
-            true,
-            Context {
-                status: kirby_assist_core::fighters::native_states::GUARD_DAMAGE,
-                can_spot_dodge: false,
-                ..context(1.0)
-            },
-            roster(Target {
-                frame: 3.0,
-                ..target()
-            })
-        )
-        .owned,
-        0
-    );
-    assert_eq!(
-        tool.sample(
-            true,
-            context(2.0),
-            roster(Target {
-                frame: 4.0,
-                ..target()
-            })
-        )
-        .requested,
-        MAPPER_ZR
-    );
+fn an_unaccepted_dodge_retries_after_temporary_lockout_or_lost_contact() {
+    use kirby_assist_core::fighters::native_states::GUARD_DAMAGE;
+    let locked = Context { status: GUARD_DAMAGE, can_spot_dodge: false, ..context(1.) };
+    for (own, forecast) in [(locked, GrabForecast::Contact(0.)), (context(1.), GrabForecast::NoContact)] {
+        let mut dodge = SpotDodge::default();
+        assert_eq!(dodge.sample(true, context(0.), roster(target())).requested, MAPPER_ZR);
+        let interrupted = Target { frame: 3., forecast, ..target() };
+        assert_eq!(dodge.sample(true, own, roster(interrupted)).owned, 0);
+        let resumed = Target { frame: 4., ..target() };
+        assert_eq!(dodge.sample(true, context(2.), roster(resumed)).requested, MAPPER_ZR);
+    }
 }
 
 #[test]
-fn predicted_range_change_does_not_consume_an_unaccepted_dodge() {
-    let mut tool = SpotDodge::default();
-    assert_eq!(
-        tool.sample(true, context(0.0), roster(target())).requested,
-        MAPPER_ZR
-    );
-    assert_eq!(
-        tool.sample(
-            true,
-            context(1.0),
-            roster(Target {
-                frame: 3.0,
-                forecast: GrabForecast::NoContact,
-                ..target()
-            })
-        )
-        .owned,
-        0
-    );
-    assert_eq!(
-        tool.sample(
-            true,
-            context(2.0),
-            roster(Target {
-                frame: 4.0,
-                ..target()
-            })
-        )
-        .requested,
-        MAPPER_ZR
-    );
-}
-
-#[test]
-fn dk_grabs_use_dk_windows_and_keep_guard_held_for_the_defenders_retry() {
-    use kirby_assist_core::fighters::fighter_data;
-    for (status, first, last) in [
-        (kirby_assist_core::fighters::native_states::CATCH, 8, 10),
-        (kirby_assist_core::fighters::native_states::CATCH_DASH, 11, 13),
-        (kirby_assist_core::fighters::native_states::CATCH_TURN, 12, 14),
-    ] {
-        let facts = fighter_data::ordinary_grab(1, status).unwrap();
-        assert_eq!((facts.first, facts.last), (first, last));
-        for own_status in [
-            0,
-            kirby_assist_core::fighters::native_states::GUARD_ON,
-            kirby_assist_core::fighters::native_states::GUARD,
-        ] {
+fn fractional_grab_clocks_keep_down_guard_held_until_escape_from_idle_or_shield() {
+    use kirby_assist_core::fighters::native_states::{CATCH, CATCH_DASH, CATCH_TURN, GUARD, GUARD_ON, status::WAIT};
+    for status in [CATCH, CATCH_DASH, CATCH_TURN] {
+        for own_status in [WAIT, GUARD_ON, GUARD] {
             let mut dodge = SpotDodge::default();
-            let mut c = Context {
-                status: own_status,
-                ..context(0.0)
-            };
-            if own_status != 0 {
-                c.rate = 0.0;
+            let mut own = Context { status: own_status, rate: if own_status == WAIT { 1. } else { 0. }, ..context(0.) };
+            let mut grab = Target { status, rate: 0.5, ..target() };
+            for _ in 0..5 {
+                let out = dodge.sample(true, own, roster(grab));
+                assert_eq!(out.requested, MAPPER_ZR, "{status} {own_status}");
+                assert_eq!(out.stick, Some([0., -1.]));
+                own.frame += own.rate;
+                grab.frame += grab.rate;
             }
-            let t = Target {
-                status,
-                frame: f32::from(first),
-                rate: 0.5,
-                first,
-                last,
-                reach: facts.reach.unwrap_or_default(),
-                position: [19.0, 0.0],
-                ..target()
-            };
-            for age in 0..=4 {
-                let out = dodge.sample_with_lookahead(
-                    true,
-                    c,
-                    roster(Target {
-                        frame: t.frame + age as f32 * t.rate,
-                        ..t
-                    }),
-                    7.0,
-                );
-                assert_eq!(out.requested, MAPPER_ZR, "status={own_status:x} age={age}");
-                assert_eq!(out.stick, Some([0.0, -1.0]));
-                // Standstill can use its own clock; held shield uses DK's clock.
-                if own_status == 0 {
-                    c.frame += 1.0;
-                }
-            }
-            assert_eq!(
-                dodge
-                    .sample(
-                        true,
-                        Context {
-                            status: ESCAPE,
-                            rate: 1.0,
-                            ..c
-                        },
-                        roster(t)
-                    )
-                    .owned,
-                0
-            );
+            let escape = Context { status: ESCAPE, rate: 1., ..own };
+            assert_eq!(dodge.sample(true, escape, roster(grab)).owned, 0);
         }
     }
 }
@@ -897,7 +836,7 @@ fn final_active_grab_frame_remains_live_at_fractional_motion_times() {
     let t = Target {
         first: 6,
         last: 7,
-        frame: 7.5,
+        frame: 6.5,
         ..target()
     };
     assert_eq!(contact(context(0.0), t), Some(0.0));
@@ -1007,16 +946,11 @@ fn delivered_dodge_keeps_neutral_receipt_after_threat_or_readiness_disappears() 
         assert_eq!(tool.target(), None);
         assert!(tool.punish_pending());
         assert_eq!(tool.follow_target(), Some(t.id));
-        let sequence = kirby_assist_core::sequence_config::Catalog::parse(
-            &format!("[{FIXTURE_NAME}.auto_react.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=input:a:0:0:2\n"),
-        )
-        .unwrap()
-        .entries()[0]
-            .sequence;
+        let sequence = crate::support::reaction_sequence("auto_grab_dodged:25:10", "input:a:0:0:2");
         let followup = tool.punish_automatic(
             true,
             Some(&sequence),
-            kirby_assist_core::config::settings::AssistSettings::default(),
+            crate::support::fixture_settings(),
             kirby_assist_core::shared::observations::gameplay::GameplayContext {
                 gameplay: true,
                 can_act: true,
@@ -1108,7 +1042,6 @@ fn delivered_dodge_wait_has_a_mapper_budget_even_with_frozen_poses_and_never_rep
 #[test]
 fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_punish() {
     use kirby_assist_core::shared::observations::gameplay::{GameplayContext, Opponent};
-    use kirby_assist_core::sequence_config::Catalog;
     use kirby_assist_core::config::settings::AssistSettings;
     let mut tool = SpotDodge::default();
     let t = Target {
@@ -1123,12 +1056,7 @@ fn rejected_guard_packets_are_bounded_without_falsely_confirming_a_dodge_or_a_pu
         tool.attempted_dodge(tick, t.id);
     }
     assert_eq!(tool.sample(true, context(0.), roster(t)).owned, 0);
-    let s = Catalog::parse(
-        &format!("[{FIXTURE_NAME}.auto_react.after]\nstart_delay=0\nreaction=auto_grab_dodged:25:10\nactions=up_special:4\n"),
-    )
-    .unwrap()
-    .entries()[0]
-        .sequence;
+    let s = crate::support::reaction_sequence("auto_grab_dodged:25:10", "up_special:4");
     let p = tool.punish_automatic(
         true,
         Some(&s),
@@ -1273,15 +1201,14 @@ fn replay_recent_dodge_retains_full_warning_for_new_grab() {
 }
 
 #[test]
-fn measured_grabs_override_estimates_and_expire_at_the_active_window_end() {
+fn measured_grabs_expire_at_the_active_window_end() {
     use kirby_assist_core::assistance::spot_dodge::GrabForecast::*;
     let mut grab = Target { frame: 6., forecast: NoContact, ..target() };
     assert_eq!(contact(context(1.), grab), None);
     grab.position = [200., 0.];
-    grab.reach = 0.;
-    grab.forecast = Contact(1.5);
-    assert_eq!(contact(context(1.), grab), Some(1.5));
-    for time in [2., -1., f32::NAN] {
+    grab.forecast = Contact(0.5);
+    assert_eq!(contact(context(1.), grab), Some(0.5));
+    for time in [1., 1.5, 2., -1., f32::NAN] {
         grab.forecast = Contact(time);
         assert_eq!(contact(context(1.), grab), None);
     }
@@ -1297,7 +1224,7 @@ fn stationary_live_grab_overlap_needs_no_forward_projection() {
         let mut dodge = SpotDodge::default();
         assert_eq!(dodge.sample(true, own, roster(grab)).requested, MAPPER_ZR);
         assert_eq!(contact(own, Target { forecast: GrabForecast::Contact(1.), ..grab }), None);
-        assert_eq!(contact(own, Target { forecast: GrabForecast::Estimate, ..grab }), None);
+        assert_eq!(contact(own, Target { forecast: GrabForecast::NoContact, ..grab }), None);
     }
 }
 
@@ -1307,24 +1234,22 @@ fn observed_grab_overlap_overrides_catalog_expiry_only_for_current_contact() {
     let mut grab = Target { frame: 8., forecast: Contact(0.), ..target() };
     let mut dodge = SpotDodge::default();
     assert_eq!(dodge.sample(true, context(1.), roster(grab)).requested, MAPPER_ZR);
-    for forecast in [Contact(0.1), Estimate, NoContact] {
+    for forecast in [Contact(0.1), NoContact] {
         grab.forecast = forecast;
         assert_eq!(contact(context(1.), grab), None);
     }
 }
 
 #[test]
-fn unavailable_startup_geometry_never_masks_a_live_grab() {
-    use kirby_assist_core::assistance::spot_dodge::{startup_geometry, GrabTargets};
-    let mut targets = GrabTargets::default();
-    targets[0] = Some(Target { forecast: GrabForecast::Estimate, ..target() });
-    targets[1] = Some(Target { id: 3, ..target() });
-    let mut player = context(0.);
-    startup_geometry(&mut targets, &mut player.position, || panic!(), || panic!());
-    assert_eq!(targets[0].unwrap().forecast, GrabForecast::NoContact);
-    let mut dodge = SpotDodge::default();
-    assert_eq!(dodge.sample_with_lookahead(true, player, targets, 4.).requested, MAPPER_ZR);
-    assert_eq!(dodge.target(), Some(3));
+fn overlapping_dash_grab_wins_over_root_separation() {
+    use kirby_assist_core::fighters::native_states::status::CATCH_DASH;
+    for sign in [-1., 1.] {
+        let grab = Target { status: CATCH_DASH, position: [21.6 * sign, 0.],
+            velocity: [0.76 * sign, 0.], frame: 8., first: 9, last: 10, ..target() };
+        let mut dodge = SpotDodge::default();
+        assert_eq!(dodge.sample(true, context(1.), roster(grab)).requested, MAPPER_ZR);
+        assert_eq!(dodge.target(), Some(grab.id));
+    }
 }
 
 use crate::delay;

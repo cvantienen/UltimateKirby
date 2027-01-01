@@ -1,4 +1,3 @@
-use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_tuning::{TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP, Tuning};
 use kirby_assist_core::fighters::native_states::{situation, status};
 use kirby_assist_core::manual_controls::ManualContext;
@@ -168,21 +167,9 @@ fn forward_c_stick_correction_keeps_requested_tilt_height() {
 #[test]
 fn defaults_and_settings_round_trip_for_each_fighter() {
     for kind in 0..kirby_assist_core::fighters::fighter_kinds::PLAYABLE_KIND_COUNT {
-        let defaults = Tuning::default().tilt_turn(kind);
-        assert_eq!(
-            defaults.down,
-            matches!(
-                kind,
-                kirby_assist_core::fighters::fighter_kinds::KIRBY
-                    | kirby_assist_core::fighters::fighter_kinds::LUCINA
-            )
-        );
-        assert!(!defaults.up && !defaults.forward);
-        let values = Tuning::values(AssistSettings {
-            fighter_kind: kind,
-            ..Default::default()
-        });
-        assert_eq!(values[TILT_TURN_DOWN] == 1.0, defaults.down);
+        let defaults = Tuning::default().tilt_turn();
+        assert_eq!(defaults, TiltSettings::default());
+        assert_eq!(Tuning::default().get(TILT_TURN_DOWN), 0.);
         for i in [TILT_TURN_DOWN, TILT_TURN_FORWARD, TILT_TURN_UP] {
             assert!(!Tuning::visible(kind, i));
             assert!(Tuning::editor_visible(kind, i));
@@ -194,7 +181,7 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
         for down in [true, false] {
             let source = format!("[{}.settings]\ntilt_turn_down = {down}\ntilt_turn_forward = true\ntilt_turn_up = true\n", profile.name);
             let tuning = Catalog::parse_fighter_toml(&source, profile.name).unwrap().tuning[&kind];
-            assert_eq!(tuning.tilt_turn(kind), TiltSettings { down, forward: true, up: true }, "{}", profile.name);
+            assert_eq!(tuning.tilt_turn(), TiltSettings { down, forward: true, up: true }, "{}", profile.name);
             let saved = kirby_assist_core::sequence_config::toml_format::persist::update_tuning(&source, kind, tuning).unwrap();
             assert_eq!(Catalog::parse_fighter_toml(&saved, profile.name).unwrap().tuning[&kind], tuning);
         }
@@ -204,10 +191,10 @@ fn defaults_and_settings_round_trip_for_each_fighter() {
 
 #[test]
 fn fighter_tilt_settings_are_independent_of_ledge_recipes() {
-    let catalog = Catalog::parse(
+    let catalog = Catalog::parse_toml(
         "[kirby.settings]\ntilt_turn_down=true\ntilt_turn_forward=true\ntilt_turn_up=true\n\
-         [kirby.neutral.down_tilt]\nstart_delay=1\nactions=walk_to_opponent:0.8:1:10, facing_input:a:0:0:50\n\
-         [kirby.neutral.nair]\nstart_delay=0\nactions=short_hop_neutral_air:4\ndefault=true\n",
+         [kirby.neutral.down_tilt]\nstart_delay=1\nactions='walk_to_opponent:0.8:1:10, facing_input:a:0:0:50'\n\
+         [kirby.neutral.nair]\nstart_delay=0\nactions='short_hop_neutral_air:4'\ndefault=true\n",
     )
     .unwrap();
     let kind = kirby_assist_core::fighters::fighter_kinds::KIRBY;
@@ -216,14 +203,14 @@ fn fighter_tilt_settings_are_independent_of_ledge_recipes() {
         forward: true,
         up: true,
     };
-    assert_eq!(catalog.tuning[&kind].tilt_turn(kind), expected);
+    assert_eq!(catalog.tuning[&kind].tilt_turn(), expected);
     let recipe = catalog
         .entries()
         .iter()
         .find(|entry| entry.choice == "down_tilt")
         .unwrap();
     assert!(!recipe.sequence.actions().is_empty());
-    assert_eq!(catalog.tuning[&kind].tilt_turn(kind), expected);
+    assert_eq!(catalog.tuning[&kind].tilt_turn(), expected);
     let neutral = catalog
         .entries()
         .iter()
@@ -525,34 +512,31 @@ fn consumed_attacks_and_disabled_turns_cannot_replay() {
 
 #[test]
 fn tap_waits_for_facing_even_after_the_physical_attack_was_released() {
-    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
-    for kind in [KIRBY, LUCINA] {
-        let settings = Tuning::default().tilt_turn(kind);
-        for side in [-1., 1.] {
-            for c in [true, false] {
-                let mut turn = TiltTurn::new();
-                let away = ManualContext { facing: -side, status: status::SQUAT_WAIT, ..context() };
-                let attack = ButtonTrace { held: MAPPER_A, pressed: MAPPER_A, ..Default::default() };
-                let (buttons, left, right) = if c {
-                    (ButtonTrace::default(), [0.; 2], [0., -1.])
-                } else {
-                    (attack, [0., -0.6], [0.; 2])
-                };
-                let first = turn.sample(0, settings, true, buttons, left, right, Some(side), away).unwrap();
-                assert_eq!(first.stick, Some([side * 0.62, 0.]));
-                assert_eq!(first.requested, 0);
-                assert_ne!(first.owned & MAPPER_A, 0);
-                let mut poll = |tick, pose| turn.sample(tick, settings, true, Default::default(),
-                    [0.; 2], [0.; 2], Some(side), pose);
-                for tick in 1..7 {
-                    assert_eq!(poll(tick, away), Some(first));
-                }
-                let ready = ManualContext { facing: side, status: status::TURN, ..away };
-                let press = poll(7, ready).unwrap();
-                assert_eq!(press.requested, MAPPER_A);
-                assert_eq!(press.stick, Some([0., -0.6]));
-                assert_eq!(poll(8, ready), None);
+    let settings = TiltSettings { down: true, ..Default::default() };
+    for side in [-1., 1.] {
+        for c in [true, false] {
+            let mut turn = TiltTurn::new();
+            let away = ManualContext { facing: -side, status: status::SQUAT_WAIT, ..context() };
+            let attack = ButtonTrace { held: MAPPER_A, pressed: MAPPER_A, ..Default::default() };
+            let (buttons, left, right) = if c {
+                (ButtonTrace::default(), [0.; 2], [0., -1.])
+            } else {
+                (attack, [0., -0.6], [0.; 2])
+            };
+            let first = turn.sample(0, settings, true, buttons, left, right, Some(side), away).unwrap();
+            assert_eq!(first.stick, Some([side * 0.62, 0.]));
+            assert_eq!(first.requested, 0);
+            assert_ne!(first.owned & MAPPER_A, 0);
+            let mut poll = |tick, pose| turn.sample(tick, settings, true, Default::default(),
+                [0.; 2], [0.; 2], Some(side), pose);
+            for tick in 1..7 {
+                assert_eq!(poll(tick, away), Some(first));
             }
+            let ready = ManualContext { facing: side, status: status::TURN, ..away };
+            let press = poll(7, ready).unwrap();
+            assert_eq!(press.requested, MAPPER_A);
+            assert_eq!(press.stick, Some([0., -0.6]));
+            assert_eq!(poll(8, ready), None);
         }
     }
 }
@@ -584,17 +568,17 @@ fn held_tilt_only_attacks_once_and_stale_or_interrupted_turns_never_fire() {
 }
 
 #[test]
-fn lucina_and_kirby_down_tilt_aim_before_startup_in_both_directions() {
-    use kirby_assist_core::fighters::fighter_kinds::{KIRBY, LUCINA};
+fn enabled_down_tilt_aims_before_startup_in_both_directions_across_the_roster() {
+    use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
     use kirby_assist_core::live_input::LiveConfig;
     let config = LiveConfig {
         auto_turn_tilts_c_stick_tilt_mapping: true,
         ..Default::default()
     };
-    for kind in [KIRBY, LUCINA] {
-        let mut tuning = Tuning::default();
-        tuning.set("tilt_turn_down", "true").unwrap();
-        let settings = tuning.tilt_turn(kind);
+    for profile in FighterProfiles::default().all_profiles() {
+        let source = format!("[{}.settings]\ntilt_turn_down=true\n", profile.name);
+        let catalog = Catalog::parse_fighter_toml(&source, profile.name).unwrap();
+        let settings = catalog.tuning[&profile.fighter_kind].tilt_turn();
         for side in [-1., 1.] {
             let ctx = ManualContext { facing: -side, ..context() };
             let packet = Posture::aim_tilt(settings, config.auto_turn_tilts_c_stick_tilt_mapping,

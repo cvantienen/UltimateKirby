@@ -11,7 +11,7 @@ mod frame;
 use observations as targets;
 #[path = "../../../kirby_assist/src/reader_client/grab_forecast.rs"]
 mod grab_forecast;
-#[path = "../../src/shared/opponent_clock.rs"]
+#[path = "opponent_clock.rs"]
 mod opponent_clock;
 #[path = "native_observation.rs"]
 mod game_reader;
@@ -27,6 +27,8 @@ mod native_abi;
 mod observations;
 #[path = "../../../../crates/game_reader/src/game_reader/recording.rs"]
 mod recording;
+#[path = "../../../../crates/game_reader/src/game_reader/scene.rs"]
+mod scene;
 #[path = "../../../../crates/game_reader/src/game_reader/sampling.rs"]
 mod sampling;
 use game_reader as game;
@@ -129,6 +131,7 @@ struct Actor {
     position: [f32; 3],
     scale: f32,
     velocity: [f32; 2],
+    gravity: f32,
     stopped: bool,
     remaining_stop: u64,
     hit_status: u64,
@@ -179,6 +182,7 @@ impl Actor {
             position: [0.; 3],
             scale: 1.,
             velocity: [0.; 2],
+            gravity: 0.08,
             stopped: false,
             remaining_stop: 0,
             hit_status: 0,

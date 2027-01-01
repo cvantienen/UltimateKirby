@@ -2,8 +2,9 @@ use kirby_assist_core::config::settings::AssistSettings;
 use kirby_assist_core::fighters::fighter_profiles::FighterProfiles;
 use kirby_assist_core::sequence_config::{Action, Catalog, SequenceLibrary};
 use kirby_assist_core::settings_menu::MenuSelection;
-use kirby_assist_core::fighters::fighter_data::{self, RecoveryObservation};
+use kirby_assist_core::fighters::fighter_data::{self, active_remaining};
 use kirby_assist_core::shared::timing::motion_hash;
+use kirby_assist_core::fighters::native_states::status;
 #[test]
 fn roster_has_exact_kinds_stats_and_gap_preserving_move_facts() {
     let all = fighter_data::all();
@@ -106,64 +107,54 @@ fn ordinary_grab_lookup_uses_each_fighters_own_data_including_dlc() {
     assert!(fighter_data::ordinary_grab(0x77, kirby_assist_core::fighters::native_states::CATCH).is_none());
 }
 #[test]
-fn recovery_rejects_contact_active_hits_cancel_and_changed_animations() {
-    let m = fighter_data::fighter(6)
+fn early_measured_activity_cannot_borrow_time_beyond_the_first_swing() {
+    use kirby_assist_core::fighters::fighter_kinds::GANONDORF;
+    let motion = motion_hash("attack_lw3");
+    for frame in [8., 9., 10., 11., 12.] {
+        assert_eq!(active_remaining(GANONDORF, status::ATTACK_LW3, motion, frame, 1.), Some(12. - frame));
+    }
+}
+
+#[test]
+fn active_window_lifetime_is_rate_scaled_and_never_extends_past_deactivation() {
+    let kind = kirby_assist_core::fighters::fighter_kinds::MARIO;
+    let motion = motion_hash("attack_air_n");
+    let data = fighter_data::fighter(kind)
         .unwrap()
-        .move_for_motion(motion_hash("attack_lw4"))
+        .move_for_motion(motion)
         .unwrap();
-    let o = RecoveryObservation {
-        motion: motion_hash("attack_lw4"),
-        status: kirby_assist_core::fighters::native_states::status::ATTACK_LW4,
-        grounded: true,
-        frame: 20.0,
-        rate: 1.0,
-        end: 50.0,
-        cancel: 0.0,
-        can_cancel: false,
-        active_attack: false,
-        registered_contact: false,
-        vulnerable: true,
-    };
-    assert_eq!(m.recovery(o), Some(30.0));
-    assert_eq!(
-        m.recovery(RecoveryObservation { rate: 0.5, ..o }),
-        Some(60.0)
-    );
-    assert_eq!(
-        m.recovery(RecoveryObservation { cancel: 40.0, ..o }),
-        Some(20.0)
-    );
-    for bad in [
-        RecoveryObservation { frame: 19.0, ..o },
-        RecoveryObservation {
-            registered_contact: true,
-            ..o
-        },
-        RecoveryObservation {
-            active_attack: true,
-            ..o
-        },
-        RecoveryObservation {
-            can_cancel: true,
-            ..o
-        },
-        RecoveryObservation {
-            grounded: false,
-            ..o
-        },
-        RecoveryObservation {
-            vulnerable: false,
-            ..o
-        },
-        RecoveryObservation { end: 100.0, ..o },
-        RecoveryObservation { cancel: 19.0, ..o },
-        RecoveryObservation { rate: 0.0, ..o },
-        RecoveryObservation {
-            status: kirby_assist_core::fighters::native_states::status::ATTACK_LW4_START,
-            ..o
-        },
-    ] {
-        assert_eq!(m.recovery(bad), None);
+    let window = data.active.last().unwrap();
+    let end = f32::from(window.last);
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end - 1., 2.), Some(0.5));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end - 1., 1.), Some(1.0));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end - 0.5, 1.), Some(0.5));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end, 1.), Some(0.));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end + 0.5, 1.), Some(0.));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end + 1., 1.), Some(0.));
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, end, 0.), None);
+    assert_eq!(active_remaining(kind, status::ATTACK_AIR, motion, f32::NAN, 1.), None);
+}
+
+#[test]
+fn each_catalog_swing_ends_before_the_first_inactive_native_frame() {
+    for fighter in fighter_data::all() {
+        for data in fighter.moves.iter().filter(|m| m.has_damage_data()) {
+            for &motion in &data.motions {
+                if fighter.move_for_motion(motion).is_none() {
+                    assert_eq!(active_remaining(fighter.kind, status::ATTACK, motion, 0., 1.), None);
+                    continue;
+                }
+                for span in &data.active {
+                    let end = f32::from(span.last);
+                    let in_next = data.active.iter().any(|s| s.native_frames().contains(&end));
+                    if !in_next {
+                        assert_eq!(active_remaining(fighter.kind, status::ATTACK, motion, end, 1.), Some(0.),
+                            "{} {}", fighter.name, data.name);
+                        assert_eq!(active_remaining(fighter.kind, status::ATTACK, motion, end - 0.5, 2.), Some(0.25));
+                    }
+                }
+            }
+        }
     }
 }
 

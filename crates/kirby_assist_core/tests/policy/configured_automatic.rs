@@ -1,7 +1,6 @@
 //! Configuration parity and safety for file-authored automatic responses.
 use crate::support;
 use support::FIXTURE_KIND;
-use kirby_assist_core::fighters::fighter_kinds::BOWSER;
 use support::fighter_settings as settings;
 
 use kirby_assist_core::fighters::fighter_profiles::presets::PresetSlot;
@@ -221,7 +220,7 @@ fn edited_grab_inputs_cannot_fall_through_to_a_throw_producing_follow_up() {
 fn configurable_grab_and_backup_heights_keep_front_shield_and_vulnerability_gates() {
     let g = recipe("auto_shield_grab", 35., 2., "input:r:0:0:4");
     let s = recipe("auto_shield_grab", 10., 4., "input:r:0:0:4");
-    let b = recipe("auto_shield_backup", 20., 3., "up_special:4,drift:opponent:1:69");
+    let b = recipe("auto_shield_backup", 20., 3., crate::support::UP_B_WITH_DRIFT);
     for (shield, status, x, y, expected) in [
         (false, 0x1c, 10., 2., 0),
         (false, 0x1c, 10., 2.01, 0),
@@ -288,7 +287,6 @@ fn dodged() -> SpotDodge {
         forecast: kirby_assist_core::assistance::spot_dodge::GrabForecast::Contact(4.),
         first: 6,
         last: 7,
-        reach: 12.,
     });
     assert_eq!(d.sample(true, c, ts).requested, MAPPER_ZR);
     d.mapped_dodge(0, 2);
@@ -410,32 +408,32 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
         ..Default::default()
     };
     let mut o = OutOfShield::new();
-    let c = own(BOWSER, kirby_assist_core::fighters::native_states::GUARD, 0.);
+    let c = own(FIXTURE_KIND, kirby_assist_core::fighters::native_states::GUARD, 0.);
     assert_eq!(
-        sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., 0.)), Some(12.), settings(BOWSER))
+        sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., 0.)), Some(12.), settings(FIXTURE_KIND))
         .requested,
         MAPPER_B | MAPPER_ZR
     );
     o.mapped_up_special(0, 2);
     for frame in 1..6 {
         let c = Context {
-            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             frame: frame as f32,
             ..c
         };
         let x = if frame % 2 == 0 { 10. } else { -10. };
-        let out = sample_shield(&mut o, cfg, c, targets(0, x, 0.), Some(opponent(0, x, 0., frame as f32)), Some(12.), settings(BOWSER));
+        let out = sample_shield(&mut o, cfg, c, targets(0, x, 0.), Some(opponent(0, x, 0., frame as f32)), Some(12.), settings(FIXTURE_KIND));
         assert_eq!(out.requested, 0, "native startup releases B immediately");
         assert_eq!(out.stick, Some([x.signum() * 0.5, 0.]), "frame {frame}");
     }
     let mut owned = u32::MAX;
     for frame in 6..=12 {
         let c = Context {
-            status: kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
+            status: kirby_assist_core::fighters::native_states::status::SPECIAL_HI,
             frame: frame as f32,
             ..c
         };
-        let out = sample_shield(&mut o, cfg, c, targets(0, 10., 0.), Some(opponent(0, 10., 0., frame as f32)), Some(12.), settings(BOWSER));
+        let out = sample_shield(&mut o, cfg, c, targets(0, 10., 0.), Some(opponent(0, 10., 0., frame as f32)), Some(12.), settings(FIXTURE_KIND));
         if frame == 6 {
             assert_eq!(
                 out.stick,
@@ -452,49 +450,39 @@ fn editing_backup_drift_keeps_native_startup_handoff_and_uses_the_new_duration_a
 }
 
 #[test]
-fn editing_only_backup_timeout_still_bounds_the_authored_sequence_path() {
-    let mut b = recipe("auto_shield_backup", 20., 24., "up_special:4,drift:opponent:1:69");
-    b.timeout = 30;
-    let cfg = AutomaticConfig {
-        backup: Some(&b),
-        ..Default::default()
-    };
-    let mut o = OutOfShield::new();
-    for frame in 0..30 {
-        let c = own(
-            BOWSER,
+fn shield_backup_timeout_releases_control_before_the_authored_drift_ends() {
+    use kirby_assist_core::fighters::native_states::status;
+    for timeout in [8, 30] {
+        let actions = format!("up_special:4,drift:opponent:1:{}", timeout + 10);
+        let mut backup = recipe("auto_shield_backup", 20., 24., &actions);
+        backup.timeout = timeout;
+        let cfg = AutomaticConfig {
+            backup: Some(&backup),
+            ..Default::default()
+        };
+        let mut shield = OutOfShield::new();
+        // The timeout is inclusive. The next sample releases the stick, then ownership ends.
+        for frame in 0..=timeout + 2 {
+            let state = if frame == 0 { status::GUARD } else { status::SPECIAL_HI };
+            let c = own(FIXTURE_KIND, state, frame as f32);
+            let out = sample_shield(
+                &mut shield, cfg, c, targets(0, -10., 0.),
+                Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(FIXTURE_KIND),
+            );
+            assert_eq!(out.owned != 0, frame <= timeout + 1, "frame {frame}, timeout {timeout}");
+            if frame == timeout + 1 {
+                assert_eq!(out.stick, Some([0.; 2]));
+            }
             if frame == 0 {
-                kirby_assist_core::fighters::native_states::GUARD
-            } else {
-                kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G
-            },
-            frame as f32,
-        );
-        let out = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(BOWSER));
-        assert_ne!(out.owned, 0);
-        if frame == 0 {
-            o.mapped_up_special(0, 2);
+                shield.mapped_up_special(0, 2);
+            }
         }
     }
-    let mut owned = u32::MAX;
-    for frame in 30..=35 {
-        let c = own(
-            BOWSER,
-            kirby_assist_core::fighters::native_states::fighter_status::KOOPA_SPECIAL_HI_G,
-            frame as f32,
-        );
-        owned = sample_shield(&mut o, cfg, c, targets(0, -10., 0.), Some(opponent(0, -10., 0., frame as f32)), Some(12.), settings(BOWSER))
-            .owned;
-        if owned == 0 {
-            break;
-        }
-    }
-    assert_eq!(owned, 0);
 }
 
 #[test]
 fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_churn() {
-    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner, exclusive_output};
+    use kirby_assist_core::assistance::controller::action_owner::{ActionOwnership, Intent, Owner, winning_output};
     let s = recipe("auto_grab_dodged", 20., 12., "input:a:0:0:2");
     let mut d = dodged();
     let mut owners = ActionOwnership::new();
@@ -527,15 +515,15 @@ fn confirmed_dodge_followup_keeps_ownership_through_recovery_and_ignores_manual_
         let winner = owners.select(
             true,
             &[
-                Intent::sequence_receipt(Owner::OptionRead, out.owned, d.punish_pending()),
+                Intent::committed(Owner::OptionRead, out.owned != 0 || d.punish_pending()),
                 Intent::input_sequence(Owner::Ledge, 1),
             ],
         );
         assert_eq!(winner, Some(Owner::OptionRead));
-        let packet = exclusive_output(winner, true, out);
+        let packet = winning_output(winner, false, out);
         assert_eq!(packet.stick, Some([0.; 2]));
         assert_eq!(packet.requested, 0);
-        assert_eq!(owners.policy_inputs().epoch(), 0);
+        assert!(!owners.policy_shield_held());
     }
     let out = d.punish_automatic(
         true,
@@ -640,31 +628,41 @@ fn missing_guard_clocks_release_when_native_shieldstun_ends() {
 #[test]
 fn shield_release_direct_up_b_uses_catalog_contact_and_never_retimes_delayed_recipe() {
     use kirby_assist_core::fighters::native_states::status;
-    let kind = kirby_assist_core::fighters::fighter_kinds::BOWSER;
-    let startup = kirby_assist_core::fighters::fighter_data::fighter(kind).unwrap()
-        .numeric_stat("outofshield.1").unwrap();
-    for (delay, deadline, ready, expected) in [
-        (0, startup + 1., true, MAPPER_B),
-        (0, startup, true, 0),
-        (0, startup + 1., false, 0),
-        (1, startup + 1., true, 0),
-    ] {
-        let mut sequence = recipe("auto_shield_backup", 20., 24., "up_special:4");
-        sequence.start_delay = delay;
-        let config = AutomaticConfig { shield_grab: None, backup: Some(&sequence) };
-        let mut tool = OutOfShield::new();
-        let mut c = own(kind, status::GUARD_DAMAGE, 0.);
-        c.can_grab = false;
-        sample_shield(&mut tool, config, c, [None; 8], None, None, settings(kind));
-        c.status = status::GUARD;
-        c.frame = 1.;
-        c.can_up_special = ready;
-        let mut enemy = opponent(status::ATTACK, -8., 0., 1.);
-        enemy.actionable_in = Some(deadline);
-        enemy.vulnerable_in = Some(0.);
-        let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), None, settings(kind));
-        assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), if expected == 0 { 0 } else { expected | MAPPER_ZR }, "delay {delay}, deadline {deadline}, ready {ready}");
+    let mut checked = 0;
+    for profile in FighterProfiles::default().all_profiles() {
+        let kind = profile.fighter_kind;
+        let Some(data) = profile.fighter_data() else { continue };
+        let Some(startup) = data.move_for_motion(kirby_assist_core::shared::timing::motion_hash("special_hi"))
+            .and_then(|m| m.active.iter().map(|span| f32::from(span.first)).min_by(f32::total_cmp))
+            .or_else(|| match data.stat("outofshield.fastestmoves") {
+                Some("Up B" | "UpB") => data.numeric_stat("outofshield.1"),
+                _ => None,
+            }) else { continue };
+        checked += 1;
+        for (delay, deadline, ready, expected) in [
+            (0, startup + 1., true, MAPPER_B),
+            (0, startup, true, 0),
+            (0, startup + 1., false, 0),
+            (1, startup + 1., true, 0),
+        ] {
+            let mut sequence = recipe("auto_shield_backup", 20., 24., "up_special:4");
+            sequence.start_delay = delay;
+            let config = AutomaticConfig { shield_grab: None, backup: Some(&sequence) };
+            let mut tool = OutOfShield::new();
+            let mut c = own(kind, status::GUARD_DAMAGE, 0.);
+            c.can_grab = false;
+            sample_shield(&mut tool, config, c, [None; 8], None, None, settings(kind));
+            c.status = status::GUARD;
+            c.frame = 1.;
+            c.can_up_special = ready;
+            let mut enemy = opponent(status::ATTACK, -8., 0., 1.);
+            enemy.actionable_in = Some(deadline);
+            enemy.vulnerable_in = Some(0.);
+            let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), None, settings(kind));
+            assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), if expected == 0 { 0 } else { expected | MAPPER_ZR }, "fighter {kind}, delay {delay}, deadline {deadline}, ready {ready}");
+        }
     }
+    assert!(checked > 1, "expected multiple independent startup references");
 }
 
 #[test]
@@ -681,6 +679,26 @@ fn grab_dodge_followup_checks_relative_motion_at_attack_startup() {
         enemy.velocity[0] = target_speed;
         let output = dodged().punish_automatic(true, Some(&sequence), settings(FIXTURE_KIND), context, Some(enemy));
         assert_eq!(output.requested & MAPPER_A != 0, expected);
+    }
+}
+
+#[test]
+fn grab_dodge_followup_respects_protection_and_the_exclusive_recovery_deadline() {
+    let startup = kirby_assist_core::fighters::fighter_data::named_move(FIXTURE_KIND, "Down Tilt")
+        .unwrap().active[0].first as f32;
+    let mut context = lc(own(FIXTURE_KIND, 0, 0.));
+    context.input_delay = 1.5;
+    let eta = startup + context.input_delay;
+    for (action, vulnerable, deadline, expected) in [
+        ("down_tilt:1", eta, eta + 0.1, true),
+        ("down_tilt:1", eta + 0.1, eta + 1., false),
+        ("down_tilt:1", 0., eta, false),
+        ("input:b:1:0:2", 0., 100., false),
+    ] {
+        let sequence = recipe("auto_grab_dodged", 7., 2., action);
+        let target = Opponent { vulnerable_in: Some(vulnerable), actionable_in: Some(deadline), ..follow(0., 5.) };
+        let output = dodged().punish_automatic(true, Some(&sequence), settings(FIXTURE_KIND), context, Some(target));
+        assert_eq!(output.requested != 0, expected, "{action} {vulnerable} {deadline}");
     }
 }
 

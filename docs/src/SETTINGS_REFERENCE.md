@@ -8,13 +8,13 @@
 | Optional `templates.toml` | Only `[template.id]` recipe starters |
 | `fighters/<profile>.toml` | `[profile.settings]` for overrides and `[profile.slot.id]` for recipes |
 
-**Appearance → L + L3** or **TCP → Actions → Save settings** saves shared preferences in `sd:/ultimate/kirby_assist/config.toml`. Other TOML values are retained; formatting and comments may change. The previous file is backed up as `config.toml.menu.bak`. A missing file uses defaults. A read or parse error leaves assistance off; correct the file before retrying. The reader starts on and [TCP telemetry](TELEMETRY.md) starts off. Save fighter overrides and recipes separately in the selected [fighter file](FIGHTERS.md#roster). Restart Smash after external changes.
+**Menu settings → L + L3** or **Menu settings → Save settings** saves shared preferences in `sd:/ultimate/kirby_assist/config.toml`. Other TOML values are retained; formatting and comments may change. The previous file is backed up as `config.toml.menu.bak`. A missing file uses defaults. A read or parse error leaves assistance off; correct the file before retrying. The reader starts on and [TCP telemetry](TELEMETRY.md) starts off. Save fighter overrides and recipes separately in the selected [fighter file](FIGHTERS.md#roster). Restart Smash after external changes.
 
 ## Fighter overrides
 
 **Migration:** Remove `down_tilt_trip_smash` and `kirby_fair1_smash` from shared settings. They are rejected, not aliased. Put their values in `fighters/kirby.toml` under `[kirby.settings]` as `trip_followup` and `fair_followup`, respectively. Both default to true. The session’s Combo follow-ups switch gates both without overwriting either preference.
 
-Use `[profile.settings]` in the matching fighter file. Edit visible values in **Fighter settings**, or use the **Assistance** switches for startup booleans. **Restore selected setting** clears a saved override after you choose **Save fighter settings**. See [fighter reference downloads](FIGHTERS.md#downloads) for supplied values.
+Use `[profile.settings]` in the matching fighter file. Edit visible values in **Fighter settings**, or use the **Assistance** switches for startup booleans. **Reset value** clears a saved override after you choose **Save fighter**. See [fighter reference downloads](FIGHTERS.md#downloads) for supplied values.
 
 Idle crouch is opt-in for every fighter and starts off. Crouch proximity requires measured volumes. Auto Tilt has one menu switch; any fighter can set the three turn directions in TOML. Only Kirby can use `trip_followup` and `fair_followup`.
 
@@ -36,16 +36,16 @@ Idle crouch is opt-in for every fighter and starts off. Crouch proximity require
 | `grab_dodge_lookahead` | Grab dodge forecast frames | 6 | 1–8 frames |
 | `shield_forecast` | Shield and spacing scan before adding [effective input delay](ASSISTS.md#spacing-and-attack-timing) | 5 | 0–10 frames; 0 checks current overlap only |
 | `shield_hold` | Shield: release-tail frames | 0 | 0–20 frames |
-| `auto_di_default` | Auto DI (experimental) | false | true / false |
-| `auto_sdi_default` | Auto SDI (experimental) | false | true / false |
+| `auto_di_default` | Auto DI (experimental) | true | true / false |
+| `auto_sdi_default` | Auto SDI (experimental) | true | true / false |
 
 ### Tilt and Kirby follow-ups
 
 | Key | Purpose | Fallback | Values |
 | --- | --- | --- | --- |
-| `tilt_turn_down` | Auto Tilt direction (down). Configure in TOML | true for Kirby and Lucina; false otherwise | true / false |
+| `tilt_turn_down` | Auto Tilt direction (down). Configure in TOML | false (enabled in the supplied Kirby and Lucina files) | true / false |
 | `tilt_turn_forward` | Auto Tilt direction (forward). Configure in TOML | false | true / false |
-| `tilt_turn_up` | Auto Tilt direction (up). Configure in TOML | false | true / false |
+| `tilt_turn_up` | Auto Tilt direction (up). Configure in TOML | false (enabled in the supplied Lucina file) | true / false |
 | `trip_followup` | Kirby: confirmed trip follow-up | true | true / false |
 | `fair_followup` | Kirby: first-hit forward air follow-up | true | true / false |
 
@@ -94,6 +94,6 @@ Remove `tech_debug`, `ledge_throw_outward`, `auto_defense_lead_frames` and obsol
 | Ledge toggle, universally enabled Auto Defense, Fastest Punish, Auto-Parry | Remove retired settings and use the relevant [current assist](ASSISTS.md) |
 | `builtin = "auto_spacing"` or `"auto_spacing_toggle"` | Use `l_mode_swap` and hold L |
 | Numeric priority or long-form reaction records, `auto_grab`, and vulnerable-ledge punish | Use the [supported events and ranges](ASSISTS.md#reaction-rules) |
-| Old logging switches and capture strides | Remove these keys. Use **TCP** for session controls |
+| Old logging switches and capture strides | Remove these keys. Use **Connections** for session controls |
 
 Check the complete file before syncing. The [host validator](SEQUENCE_SYNTAX_CHEATSHEET.md#validate-a-file) uses the runtime parser.

@@ -11,12 +11,41 @@ impl MenuSelection {
         editor.has(key).then_some((editor, key))
     }
 
-    pub(super) fn editor_command_active(&self) -> bool {
+    pub(in crate::settings_menu) fn editor_command_active(&self) -> bool {
         self.editor.as_deref().is_some_and(editor::RecipeEditor::command_active)
     }
 
-    // Keep the displayed commands and the controller cursor in the same order.
+    pub(in crate::settings_menu) fn action_group(action: &str) -> Option<&'static str> {
+        Some(match action {
+            "Previous step" | "Next step" | "Steps" | "Sequence settings" => "Navigate",
+            "Insert before" | "Insert after" | "Duplicate step" | "Move up" | "Move down"
+            | "Delete step" => "Edit steps",
+            "Copy step" | "Paste step before" | "Paste step after" | "Mark range" | "Copy range"
+            | "Copy sequence" | "Paste sequence" | "Use sequence or template" | "Insert template" => "Clipboard",
+            "Undo last edit" | "Redo" | "Revert steps" => "History",
+            "Rename rule" | "Delete rule" => "Rule",
+            name if SEQUENCE_ACTIONS.contains(&name) => "Sequence",
+            _ => return None,
+        })
+    }
+
+    // Derive the rail and submenus from the same availability checks.
     pub fn menu_actions(&self) -> Vec<&'static str> {
+        let mut actions = self.available_actions();
+        if self.recipe_editing && !self.managing() && !self.editor_command_active()
+            && self.editable_steps().is_some()
+        {
+            let mut shown = Vec::new();
+            for action in actions {
+                let label = Self::action_group(action).unwrap_or(action);
+                if !shown.contains(&label) { shown.push(label); }
+            }
+            actions = shown;
+        }
+        actions
+    }
+
+    pub(in crate::settings_menu) fn available_actions(&self) -> Vec<&'static str> {
         if self.recipe_editing && !self.managing() && !self.editor_command_active() {
             let Some((editor, key)) = self.editable_steps() else {
                 return vec!["Confirm focused item", "Save sequence", "New sequence", "Back"];
@@ -59,17 +88,25 @@ impl MenuSelection {
                 vec!["Back", "Confirm focused item"]
             } else { vec!["Confirm focused item", "Back"] };
         }
-        if self.diagnostics_page() || self.appearance_page() {
+        if self.diagnostics_page() {
+            return actions;
+        }
+        if self.appearance_page() {
+            // Restore and undo keep their direct R3 action.
+            if !self.appearance_action_selected() {
+                if self.connected_players & !(1u8 << self.active_player) != 0 {
+                    actions.push("Controller");
+                }
+                actions.push("Save settings");
+            }
             return actions;
         }
         if self.tcp_page() {
-            if self.connected_players != 0 { actions.push("Controller"); }
             actions.push("Toggle Live Editor");
             if !self.reader_unavailable {
                 actions.push("Toggle Assist sampling");
                 actions.push("Toggle TCP telemetry");
             }
-            actions.push("Save settings");
             return actions;
         }
         let can_edit_fighter = self.editing_allowed();
@@ -112,25 +149,29 @@ impl MenuSelection {
 
     pub(in crate::settings_menu) fn action_label(&self, action: &'static str) -> &'static str {
         match action {
-            "Controller" => "Switch controller...",
-            "Modified settings" => "Modified settings...",
-            "Sequence details" => "Sequence details...",
-            "Change fighter" => "Change fighter...",
-            "Assignments" => "Assignments...",
+            "Controller" => "Switch pad",
+            "Modified settings" => "Changes",
+            "Sequence details" => "Details",
+            "Change fighter" => "Choose fighter",
             "Open rule list" => match self.row {
-                MenuRow::GrabDodge => "Go to grab dodge rules",
-                MenuRow::OutOfShield => {
-                    "Go to shield rules"
-                }
-                _ => "Go to reaction rules",
+                MenuRow::GrabDodge => "Dodge rules",
+                MenuRow::OutOfShield => "Shield rules",
+                _ => "Reaction rules",
             },
-            "Edit sequence" => "Open Sequence Editor",
-            "Save sequence" if self.editable_steps().is_none() => "Save as startup default",
-            "Set as default" => "Set startup default",
-            "New sequence" => "Create sequence",
+            "Save sequence" if self.editable_steps().is_none() => "Set default",
+            "Set as default" => "Set default",
+            "Save all fighter edits" => "Save all edits",
+            "Save fighter settings" => "Save fighter",
+            "Restore selected setting" => "Reset value",
+            "Restore section" => "Reset group",
+            "Restore saved settings" => "Revert changes",
+            "Duplicate sequence" => "Duplicate",
+            "Sequence settings" => "Timing & rules",
+            "Use sequence or template" => "Load steps",
+            "Undo last edit" => "Undo",
             "Test / stop sequence" if self.testing_sequence() => "Stop test",
             "Test / stop sequence" if self.preview_slot.is_some() => "Stop sequence",
-            "Test / stop sequence" => "Test sequence",
+            "Test / stop sequence" => "Test",
             "Confirm selected item / erase character" if self.rename_presentation().is_some() => {
                 "Erase character"
             }
@@ -142,9 +183,9 @@ impl MenuSelection {
             "Confirm selected item / erase character" => "Confirm selection",
             "Steps" if self.editor.as_ref().is_some_and(|e| e.step_list_focused()) => "Edit step fields",
             "Steps" => "Browse steps",
-            "Save name" => "Apply name to draft",
-            "Confirm focused item" if self.mode_rule_list => "Open highlighted rule",
-            "Confirm focused item" if self.editable_steps().is_none() => "Switch to custom sequence",
+            "Save name" => "Apply name",
+            "Confirm focused item" if self.mode_rule_list => "Open rule",
+            "Confirm focused item" if self.editable_steps().is_none() => "Customize",
             "Confirm focused item" if self.editor_tool_title().is_none() => "Open picker",
             "Confirm focused item" => self.editor.as_ref().map_or("Apply selection", |e| e.confirm_label()),
             "Alphabet / term picker"
@@ -153,11 +194,9 @@ impl MenuSelection {
                 "Use move names"
             }
             "Alphabet / term picker" => "Use alphabet",
-            "Back" if self.managing() => "Back without changes",
-            "Back" if self.mode_rule_list => "Back",
-            "Back" if self.editor_command_active() => "Back to sequence",
+            "Back" if self.managing() => "Cancel",
+            "Back" if self.mode_rule_list || self.editor_command_active() => "Back",
             "Back" if self.assist_rule_page() => "Back to rules",
-            "Back" => "Back to options",
             other => other,
         }
     }
@@ -166,53 +205,74 @@ impl MenuSelection {
         if self.reader_disabled != disabled || self.reader_unavailable == available {
             self.reader_disabled = disabled;
             self.reader_unavailable = !available;
-            self.close_toolbar();
+            self.reset_control_focus();
             self.content_changed();
         }
     }
 
     pub fn sync_menu_controllers(&mut self, active: u8, connected: u8) {
+        if active >= u8::BITS as u8 { return; }
         if (active, connected) != (self.active_player, self.connected_players) {
             self.active_player = active;
             self.connected_players = connected;
             // A hotplug can change both the command indices and the player list.
-            self.close_toolbar();
+            self.reset_control_focus();
             self.content_changed();
         }
     }
 
-    pub(in crate::settings_menu) fn close_toolbar(&mut self) {
+    pub(in crate::settings_menu) fn reset_control_focus(&mut self) {
         self.select_pending = false;
         self.dropdown = None;
         self.menu_action_cursor = None;
         self.hold.reset();
     }
 
-    pub(super) fn toolbar_input(&mut self, presets: &MenuPresets, sample: &Sample) -> Option<u32> {
+    pub(super) fn page_controls_input(&mut self, presets: &MenuPresets, sample: &Sample) -> Option<u32> {
         let shoulders = sample.buttons & (MAPPER_ZL | MAPPER_ZR);
         // A click interrupted by navigation cannot confirm the new selection.
         if shoulders != 0 || sample.buttons & MAPPER_DPAD_BUTTONS != 0 {
             self.select_pending = false;
         }
         if shoulders != 0 {
-            if shoulders.count_ones() == 1 && sample.pressed & shoulders != 0 {
-                self.open_category(Self::adjacent_page(self.current_page(), shoulders == MAPPER_ZR));
+            if sample.pressed & shoulders != 0 && sample.pad == 0 {
+                if shoulders == (MAPPER_ZL | MAPPER_ZR) {
+                    self.hold.reset();
+                    self.open_dropdown("Pages", presets);
+                    self.content_changed();
+                } else if self.dropdown_title() == Some("Fighter") {
+                    let count = self.action_count();
+                    let cursor = self.menu_action_cursor.unwrap_or(0);
+                    let jump = 8.min(count - 1);
+                    self.menu_action_cursor = Some(if shoulders == MAPPER_ZR {
+                        (cursor + jump).min(count - 1)
+                    } else {
+                        cursor.saturating_sub(jump)
+                    });
+                    self.content_changed();
+                } else {
+                    self.open_category(Self::adjacent_page(self.current_page(), shoulders == MAPPER_ZR));
+                }
             }
             return Some(sample.consume(MAPPER_L | MAPPER_ZL | MAPPER_ZR));
         }
-        if (self.assistance_switch_visible() || self.appearance_page()) && self.binding_physical & MENU_L3 != 0 {
+        let fighter_picker = self.dropdown_title() == Some("Fighter");
+        if (fighter_picker || self.assistance_switch_visible() || self.appearance_page())
+            && self.binding_physical & MENU_L3 != 0 {
             self.select_pending = false;
             self.pad_quarantine |= MENU_L3;
-            if self.menu_action_cursor.is_none() && self.binding_pressed & MENU_L3 != 0
+            if (fighter_picker || self.menu_action_cursor.is_none()) && self.binding_pressed & MENU_L3 != 0
                 && sample.buttons == MAPPER_L && sample.quarantined & MENU_L3 == 0
                 && self.binding_physical & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_Y | MAPPER_R) == 0
             {
-                if self.assistance_switch_visible() {
+                if fighter_picker {
+                    self.toggle_favorite_fighter(presets);
+                } else if self.assistance_switch_visible() {
                     self.end_playback(None);
                     self.assistance_off = !self.assistance_off;
                     self.cancel_actions();
                     self.changed();
-                    self.appearance_status = Some("Unsaved mode - save on Appearance".into());
+                    self.appearance_status = Some("Unsaved mode - save in Menu settings".into());
                 } else {
                     self.save_settings_requested = true;
                 }
@@ -230,11 +290,14 @@ impl MenuSelection {
             let horizontal = matches!(sample.pad, DPAD_LEFT | DPAD_RIGHT);
             let move_cursor = sample.direction_due(&mut self.hold, horizontal) && horizontal;
             if select {
-                if self.choose_dropdown(cursor) {
+                let action = if let Some(name) = self.dropdown_command(cursor) {
+                    Some(name)
+                } else if self.choose_dropdown(cursor) {
                     return Some(sample.consume(MAPPER_L));
-                }
-                let action = self.menu_actions().get(cursor).copied();
-                self.close_toolbar();
+                } else {
+                    self.menu_actions().get(cursor).copied()
+                };
+                self.reset_control_focus();
                 if let Some(name) = action {
                     self.activate_menu_action(presets, sample, name);
                 }
@@ -242,17 +305,26 @@ impl MenuSelection {
                 self.menu_action_cursor = Some(cycle(cursor, self.action_count(), sample.pad == DPAD_RIGHT));
             } else if sample.pad_pressed() && sample.pad == DPAD_DOWN {
                 self.navigation_blocked |= DPAD_DOWN;
-                self.close_toolbar();
+                self.reset_control_focus();
             } else {
                 return Some(sample.consume(MAPPER_L));
             }
         } else if select {
             if self.tuning_page && self.tuning_row >= crate::config::fighter::COUNT {
                 self.toggle_tuning_section();
-            } else if self.appearance_page() && self.appearance_row >= 12 {
-                self.apply_appearance_action();
-            } else if self.action_count() != 0 {
-                self.menu_action_cursor = Some(0);
+            } else if self.appearance_action_selected() {
+                if self.appearance_row == Self::RESTORE_APPEARANCE {
+                    self.open_dropdown("Restore appearance defaults", presets);
+                } else {
+                    self.apply_appearance_action();
+                }
+            } else {
+                let controls = self.menu_actions();
+                match controls.as_slice() {
+                    [] => {}
+                    [only] => self.activate_menu_action(presets, sample, only),
+                    _ => self.menu_action_cursor = Some(0),
+                }
             }
             self.hold.reset();
         } else {
@@ -306,7 +378,7 @@ impl MenuSelection {
     pub(super) fn activate_menu_action(&mut self, presets: &MenuPresets, sample: &Sample, action: &str) {
         self.popup_scroll = 0;
         self.navigation_blocked |= sample.buttons & MAPPER_DPAD_BUTTONS;
-        if action == "Save settings" && self.tcp_page() {
+        if action == "Save settings" && self.appearance_page() && !self.menu_hidden {
             self.save_settings_requested = true;
             return;
         }
@@ -324,13 +396,6 @@ impl MenuSelection {
             }
         }
         if self.open_dropdown(action, presets) { return; }
-        if action == "Restore saved settings" && self.tuning_page {
-            self.tuning = self.saved_tuning;
-            self.tuning_row = self.tuning_visible_index(self.tuning_row);
-            self.recipes_edited("Saved settings restored");
-            self.changed();
-            return;
-        }
         if matches!(action, "Steps" | "Sequence settings")
             && self.recipe_editing && !self.managing()
             && !self.editor_command_active()
@@ -388,11 +453,6 @@ impl MenuSelection {
                 self.tuning_save_requested = true;
                 self.changed();
             }
-            "Restore selected setting" if self.tuning_page && self.tuning_visible(self.tuning_row) => {
-                self.tuning.0[self.tuning_row] = None;
-                self.recipes_edited("Default restored");
-                self.changed();
-            }
             "Open rule list" => self.open_mode_list(self.row),
             "Confirm selected item / erase character" | "Insert character" | "Save name" | "Alphabet / term picker" => {
                 self.manage_page_input(presets, &command);
@@ -437,15 +497,10 @@ impl MenuSelection {
                         self.clipboard_fighter = Some(self.y_fighter_kind);
                         self.save_status = Some("Sequence copied".into());
                     }
-                } else if matches!(name, "Paste sequence" | "Revert steps") {
-                    let (sequence, status) = if name == "Paste sequence" {
-                        (self.clipboard.as_deref().copied(), "Pasted sequence")
-                    } else {
-                        (self.source(presets, slot, key.1).map(|s| s.sequence()), "Restored saved steps")
-                    };
-                    if let (Some(editor), Some(sequence)) = (self.editor.as_mut(), sequence) {
+                } else if name == "Paste sequence" {
+                    if let Some(sequence) = self.clipboard.as_deref().copied() {
                         if editor.apply_generic_template(key, sequence) {
-                            self.recipes_edited(status);
+                            self.recipes_edited("Pasted sequence");
                             self.changed();
                         }
                     }

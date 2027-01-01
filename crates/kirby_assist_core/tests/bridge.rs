@@ -47,6 +47,7 @@ fn capture_options_preserve_slot_presence_without_transferring_recipes() {
         observe_spacing: true,
         observe_guard: false,
         observe_counter: true,
+        learn_counter: true,
     };
     let options = kirby_assist_core::bridge::api::CaptureOptions::from(&config);
     let (out, wants, snapshot) = round_trip(&(options, needs, policy));
@@ -54,7 +55,7 @@ fn capture_options_preserve_slot_presence_without_transferring_recipes() {
     config.assist.sequence_overrides[1] = None;
     let changed = kirby_assist_core::bridge::api::CaptureOptions::from(&config);
     assert!(changed.ledge.slots[0] && !changed.ledge.slots[1]);
-    assert!(wants.observe_spacing);
+    assert!(wants.observe_spacing && wants.observe_counter && wants.learn_counter);
     assert_eq!(snapshot.analysis_settings, policy.analysis_settings);
 }
 
@@ -189,4 +190,18 @@ fn rejects_bad_versions_lengths_and_discriminants() {
     let mut oversized = [0; MAX_BYTES + 16];
     assert!(encode(&&[0u8; MAX_BYTES][..], &mut oversized).is_none());
     assert!(decode::<bool>(&oversized).is_none());
+}
+
+#[test]
+fn reader_order_survives_wrap_and_cannot_be_reset_by_a_fighter_swap() {
+    use kirby_assist_core::bridge::api::SnapshotId;
+    let last = SnapshotId { generation: u64::MAX, update: u64::MAX, local: 1 };
+    assert!(!last.newer_than(last));
+    assert!(!SnapshotId { local: 2, ..last }.newer_than(last));
+    assert!(!SnapshotId { local: 2, update: last.update - 1, ..last }.newer_than(last));
+    assert!(SnapshotId { local: 2, update: 0, ..last }.newer_than(last));
+    let next = SnapshotId { generation: 0, update: 0, local: 1 };
+    assert!(next.newer_than(last));
+    assert!(!last.newer_than(next));
+    assert!(!SnapshotId { update: 1 << 63, ..next }.newer_than(next));
 }

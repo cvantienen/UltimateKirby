@@ -1,12 +1,24 @@
 //! Prepare on report copies. Only this consumer applies the temporary controller overlay.
+// Only generated axes are constrained. An unchanged physical packet passes through.
+pub(crate) fn overlay_changed(before: &Controller, after: &Controller) -> Option<bool> {
+    let axes = |r: &Controller| [r.left_stick_x, r.left_stick_y, r.right_stick_x,
+        r.right_stick_y, r.left_trigger, r.right_trigger];
+    let mut changed = before.current_buttons != after.current_buttons
+        || before.previous_buttons != after.previous_buttons || before.just_down != after.just_down
+        || before.just_release != after.just_release;
+    for (i, (old, new)) in axes(before).into_iter().zip(axes(after)).enumerate() {
+        if old.to_bits() == new.to_bits() { continue; }
+        let min = if i < 4 { -1.0 } else { 0.0 };
+        if !(min..=1.0).contains(&new) { return None; }
+        changed = true;
+    }
+    Some(changed)
+}
+
 #[cfg(not(test))]
 pub(crate) fn submit_input(index: i32, before: &Controller, after: &Controller, flags: u64) -> bool {
     use api::input::{AssistedInput, AssistedState, REPORT_ASSISTED};
-    let axes = |r: &Controller| [r.left_stick_x, r.left_stick_y, r.right_stick_x,
-        r.right_stick_y, r.left_trigger, r.right_trigger].map(f32::to_bits);
-    let changed = before.current_buttons != after.current_buttons
-        || before.previous_buttons != after.previous_buttons || before.just_down != after.just_down
-        || before.just_release != after.just_release || axes(before) != axes(after);
+    let Some(changed) = overlay_changed(before, after) else { return false };
     let _: Option<()> = crate::reader_client::call(REPORT_ASSISTED, &AssistedInput {
         index, flags: Some(flags | (u64::from(changed) << 2)),
         state: Some(AssistedState {
@@ -21,87 +33,41 @@ pub(crate) fn submit_input(index: i32, before: &Controller, after: &Controller, 
 /// `pad` is the validated native controller for this synchronous v7 mapper call only.
 #[cfg(not(test))]
 pub(crate) unsafe fn apply_input(pad: *mut c_void, r: &Controller) {
-    let words = pad.cast::<u32>();
-    for (offset, value) in [
-        (0x08, r.current_buttons), (0x0c, r.previous_buttons),
-        (0x10, r.left_stick_x.to_bits()), (0x14, r.left_stick_y.to_bits()),
-        (0x18, r.left_trigger.to_bits()), (0x20, r.right_stick_x.to_bits()),
-        (0x24, r.right_stick_y.to_bits()), (0x28, r.right_trigger.to_bits()),
-        (0x88, r.just_down), (0x8c, r.just_release),
-    ] {
-        words.add(offset / 4).write(value);
-    }
+    let pad = pad.cast::<api::controller_layout::Controller>();
+    (*pad).current_buttons = r.current_buttons;
+    (*pad).previous_buttons = r.previous_buttons;
+    (*pad).just_down = r.just_down;
+    (*pad).just_release = r.just_release;
+    (*pad).left_stick_x = r.left_stick_x;
+    (*pad).left_stick_y = r.left_stick_y;
+    (*pad).right_stick_x = r.right_stick_x;
+    (*pad).right_stick_y = r.right_stick_y;
+    (*pad).left_trigger = r.left_trigger;
+    (*pad).right_trigger = r.right_trigger;
 }
 pub(crate) use api::{MappedInputs, Report as Controller};
 use kirby_assist_core::{
     bridge::api,
     shared::native_input::{selected_controller_mapper, MAPPER_SLOT_COUNT},
 };
-use std::{
-    ffi::c_void,
-    sync::atomic::{AtomicBool, Ordering},
-};
-/// Prevents nested native callbacks from entering shared policy state.
-pub(crate) struct CallbackGuard<'a>(&'a AtomicBool);
+use std::ffi::c_void;
+pub(crate) type CallbackGuard<'a> = api::controller_layout::CallbackGuard<'a>;
 
-impl<'a> CallbackGuard<'a> {
-    pub(crate) fn acquire(busy: &'a AtomicBool) -> Option<Self> {
-        busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| Self(busy))
-    }
-}
-
-impl Drop for CallbackGuard<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
-#[cfg(test)]
-pub(crate) unsafe fn controller_from_wrapper(wrapper: *mut c_void) -> *mut Controller {
-    wrapper
-        .cast::<u8>()
-        .add(16)
-        .cast::<*mut Controller>()
-        .read()
-}
-/// Checks the local controller against the configured player-to-mapper route.
+/// The reader already unwrapped the native controller and copied its physical report.
 /// # Safety
-/// `wrapper` must point to a readable native wrapper for the pinned game ABI.
+/// A non-null, aligned report must be valid for this synchronous mapper callback.
 pub(crate) unsafe fn selected_controller(
-    wrapper: *mut c_void,
+    report: *mut c_void,
     index: i32,
     player_index: u32,
 ) -> Option<*mut Controller> {
-    let controller = local_controller(wrapper, index)?;
-    (selected_controller_mapper(player_index, (*controller).npad, index) == Some(index))
-        .then_some(controller)
-}
-
-/// Validates a local NPad packet without assigning a fighter or configured player.
-/// # Safety
-/// The callback must supply a readable wrapper for the pinned mapper ABI.
-pub(crate) unsafe fn local_controller(wrapper: *mut c_void, index: i32) -> Option<*mut Controller> {
-    if wrapper.is_null()
-        || !wrapper.cast::<Controller>().is_aligned()
-        || !(0..MAPPER_SLOT_COUNT).contains(&index)
-    {
+    let report = report.cast::<Controller>();
+    if report.is_null() || !report.is_aligned() || !(0..MAPPER_SLOT_COUNT).contains(&index) {
         return None;
     }
-    #[cfg(test)]
-    let controller = controller_from_wrapper(wrapper);
-    #[cfg(not(test))]
-    let controller = wrapper.cast::<Controller>();
-    if controller.is_null() || !controller.is_aligned() {
-        return None;
-    }
-    let npad = (*controller).npad;
-    ((0..8).contains(&npad) || npad == kirby_assist_core::shared::native_input::HANDHELD_NPAD_ID)
-        .then_some(controller)
+    selected_controller_mapper(player_index, (*report).npad, index).map(|_| report)
 }
 
-/// Copies the four physical button words before changing any of them.
 /// Reads the held, previous, pressed, and released native button masks.
 /// # Safety
 /// `controller` must point to a valid controller with the pinned layout.
@@ -132,7 +98,6 @@ const WRITABLE_REPORT_BUTTONS: u32 = {
     GAMEPLAY_BUTTONS | MAPPER_MENU | MAPPER_LEFT_STICK_DIRECTIONS
 };
 
-/// Stores the state of a controller for later restoration, including button traces, stick positions, and trigger values.
 /// Owns a snapshot of all input fields temporarily overwritten by mapping.
 pub(crate) struct ControllerRestore {
     /// Native controller pointer whose temporary overlay must be reverted.
