@@ -62,7 +62,8 @@ pub(super) fn response_distance(
     } else {
         super::automatic_shield_target_status(opponent.status)
     };
-    if !available || !super::can_be_vulnerable(opponent) || !response_timing(context, opponent, frames) {
+    if !available || !super::can_be_vulnerable(opponent) || opponent.attack_active == Some(true)
+        || !timing_feasible(opponent, Some(frames)) {
         return None;
     }
     if !grab {
@@ -82,20 +83,6 @@ fn valid_motion_frame(opponent: Opponent) -> bool {
 pub(super) fn timing_feasible(opponent: Opponent, startup: Option<f32>) -> bool {
     valid_motion_frame(opponent)
         && startup.is_some_and(|frames| crate::assistance::opening::known_opening(opponent, frames))
-}
-
-fn response_timing(context: GameplayContext, opponent: Opponent, frames: f32) -> bool {
-    // A proximity response needs present vulnerability. Only a confirmed
-    // opening may anticipate the end of invulnerability.
-    let vulnerable_now = opponent.vulnerable && opponent.vulnerable_in == Some(0.);
-    if !context.shield_hit && !(context.shield_proximity && vulnerable_now) {
-        return timing_feasible(opponent, Some(frames));
-    }
-    // A shield response is an attempt even if the attacker can act first.
-    // Require a known hittable target at contact, not a guaranteed punish.
-    (0.0..=120.0).contains(&frames) && valid_motion_frame(opponent)
-        && opponent.actionable_in.is_none_or(|frames| frames.is_finite() && frames >= 0.)
-        && opponent.vulnerable_in.is_some_and(|first| (0.0..=frames).contains(&first))
 }
 
 pub(super) fn projected_within_range(

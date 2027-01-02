@@ -1,6 +1,6 @@
 //! File configuration over the existing grab/backup admission and delivery paths.
 use super::*;
-use crate::assistance::reaction_rules::{first_ground_transition, starts_direct_up_b};
+use crate::assistance::reaction_rules::{first_ground_transition, immediate_up_b, starts_direct_up_b};
 use crate::config::settings::AssistSettings;
 use crate::sequence_config::Sequence;
 use crate::shared::native_input::{MAPPER_B, MAPPER_ZR, SEQUENCE_GRAB_BUTTONS};
@@ -81,6 +81,23 @@ struct ShieldSample<'a> {
     config: AutomaticConfig<'a>,
 }
 impl ShieldSample<'_> {
+    // No verified end of the final swing yet. A gap between hits does not
+    // make a nearby opponent safe to grab, even when another target is ready.
+    fn unresolved_attack(&self) -> bool {
+        use crate::fighters::native_states::status;
+        let limits = self.limits;
+        let nearby = |enemy: Opponent| {
+            (enemy.attack_active == Some(true) || enemy.actionable_in.is_none()
+                && matches!(enemy.status, status::ATTACK..=status::ATTACK_AIR
+                    | status::SPECIAL_N | status::SPECIAL_S | status::SPECIAL_HI | status::SPECIAL_LW))
+                && target_within_range(self.shield.position, enemy.position,
+                    limits.close.max(limits.backup), limits.shield_height.max(limits.backup_height))
+        };
+        self.follow.is_some_and(nearby) || self.targets.iter().flatten()
+            .filter(|t| self.follow.is_none_or(|live| live.id != t.id))
+            .any(|t| nearby(copied_target(t)))
+    }
+
     fn grab_reach(&self) -> simple::Reach {
         let Some(sequence) = self.config.shield_grab else {
             return self.limits.reach(self.shielded, self.startup);
@@ -173,9 +190,16 @@ impl OutOfShield {
             config,
         };
         self.revalidate_grab_wait(&facts);
-        // Delivered Up-B owns an input-free receipt, not a new shield tail.
-        // Process native confirmation or cancellation even after shield ends.
+        // A proposal is not delivery. A fresh swing can interrupt a grab or
+        // Up-B until it maps. Keep existing receipts and confirmed follow-ups.
         if self.configured_response && (self.configured_contact.is_none() || self.response.up_b_delivery_started()) {
+            if self.waiting_for_configured_grab()
+                || self.response.automatic_up_b() && !self.response.up_b_delivery_started()
+            {
+                if let Some(output) = self.sample_guard_lock(&facts) {
+                    return output;
+                }
+            }
             return self.continue_response(&facts);
         }
         if self.shield_up_b.receipt_pending() {
@@ -192,7 +216,9 @@ impl OutOfShield {
         let threatened = facts.shield.threatened || facts.context.shield_threat
             || facts.shield.stopped || facts.context.stopped
             || facts.context.shield_stun_frames.is_some_and(|frames| frames > 0)
-            || guard_status == crate::fighters::native_states::GUARD_DAMAGE;
+            || guard_status == crate::fighters::native_states::GUARD_DAMAGE
+            || facts.shielded && (facts.config.shield_grab.is_some() || facts.config.backup.is_some())
+                && facts.unresolved_attack();
         let eligible = facts.allowed
             && facts.shielded
             && facts.context.gameplay
@@ -378,7 +404,9 @@ impl OutOfShield {
         }
         let shield = facts.shield;
         use crate::fighters::native_states::transition_terms::*;
-        let ready = match first_ground_transition(sequence) {
+        let start = crate::shared::timing::scheduled_start(sequence.start_delay, facts.context.sequence_input_delay);
+        let transition = start.filter(|&wait| wait == 0).and_then(|_| first_ground_transition(sequence));
+        let ready = match transition {
             Some(CONT_SPECIAL_HI) => shield.can_up_special,
             Some(CONT_ATTACK_HI4_START) => shield.can_up_smash,
             Some(CONT_JUMP_SQUAT_BUTTON) => shield.can_jump,
@@ -421,7 +449,7 @@ impl OutOfShield {
         // Backup admission checked its own transition. A custom grab override
         // that starts with Up-B also needs native special permission.
         let mut context = facts.context;
-        context.can_act = backup || !starts_direct_up_b(&sequence) || facts.shield.can_up_special;
+        context.can_act = backup || !immediate_up_b(&sequence, context.sequence_input_delay) || facts.shield.can_up_special;
         if !self.response.start_sequence(sequence, context, enemy) {
             return self.cancel_output();
         }

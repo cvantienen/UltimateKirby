@@ -912,6 +912,55 @@ fn compatible_watches_cannot_replay_losing_packets_on_a_duplicate_poll() {
 }
 
 #[test]
+fn busy_missed_sample_revokes_input_but_keeps_one_current_receipt_until_cleanup() {
+    let _serial = SERIAL.lock().unwrap();
+    READY_GO.store(true, Ordering::Relaxed);
+    for disconnect in [false, true] {
+        let ticket = seed();
+        let mut pad = controller::Controller { npad: 0, connected: 1, ..Default::default() };
+        let mut state = STATE.lock().unwrap();
+        state.delivery.raw_tick = PUBLICATION.raw_tick;
+        state.delivery.evaluated_snapshot = Some(kirby_assist_core::bridge::api::SnapshotId {
+            local: 7, generation: 1, update: 9,
+        });
+        let missed = unsafe {
+            runtime::suspend_unsampled_controller(std::ptr::addr_of_mut!(pad).cast(), 0, 0,
+                |_| panic!("state already locked"))
+        };
+        assert!(missed && !runtime::feature_activity_allowed());
+        if disconnect {
+            pad.connected = 0;
+            unsafe {
+                runtime::suspend_unsampled_controller(std::ptr::addr_of_mut!(pad).cast(), 0, 0,
+                    |_| panic!("disconnected"))
+            };
+        }
+        drop(state);
+        let pending = Mutex::new(Some(PUBLICATION));
+        drop(State::drain_delivery(&pending, &STATE, |state, packet| {
+            assert_eq!(runtime::mapper_feedback_allowed(state, 0), !disconnect);
+            assert!(!runtime::mapper_output_current(state, 1, ticket, Some(packet)));
+            let stale = MapperPublication { raw_tick: 11, ..packet };
+            assert!(!runtime::mapper_output_current(state, 0, ticket, Some(stale)));
+            if runtime::mapper_output_current(state, 0, ticket, Some(packet)) {
+                state.combat.grab_handoff.mapped(12, Some(Owner::AutoReact), true, true, true);
+            }
+        }).unwrap());
+        let mut state = STATE.lock().unwrap();
+        runtime::finish_deferred_miss(&mut state, 0);
+        assert_eq!(state.delivery.missed_at.is_some(), !disconnect);
+        assert_eq!(state.combat.grab_handoff.pending(), !disconnect);
+        assert!(!runtime::mapper_output_current(&state, 0, ticket, Some(PUBLICATION)));
+        assert!(!runtime::feature_activity_allowed());
+        drop(state);
+        if disconnect {
+            assert_eq!(runtime::mapper_candidate(0), None);
+            assert_clean(ticket);
+        }
+    }
+}
+
+#[test]
 fn missing_sample_revokes_only_the_configured_controller() {
     let _serial = SERIAL.lock().unwrap();
     let ticket = seed();

@@ -213,6 +213,10 @@ unsafe fn opponent_predictions(
     }
 }
 
+fn ordinary_attack_or_grab(status: i32) -> bool {
+    matches!(status, status::ATTACK..=status::ATTACK_AIR | status::CATCH | status::CATCH_DASH | status::CATCH_TURN)
+}
+
 pub(in super::super) unsafe fn spacing_opponent_ranked(
     reads: &FrameReads,
     own: game::Handle,
@@ -239,29 +243,10 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
         let vulnerable = information.vulnerability == Some(true);
         let stopped = reads.is_stop(enemy);
         let mut predictions = information.predictions;
-        // A gap before the first or between successive hits is not recovery.
-        // Withhold the spacing opening until the final known active frame ends.
-        if matches!(status, status::ATTACK..=status::ATTACK_AIR | status::CATCH | status::CATCH_DASH | status::CATCH_TURN) {
-            let kind = reads.fighter_kind(enemy);
+        let active = game::fighter_attack_active(enemy);
+        if ordinary_attack_or_grab(status) {
             predictions.actionable_in = predictions.motion.and_then(|motion| {
-                let remaining = predictions.actionable_in?;
-                if remaining <= 0. || motion.rate <= 0. { return None; }
-                let (last, total) = if status >= status::CATCH {
-                    let grab = fighter_data::ordinary_grab(kind, status)?;
-                    (u16::from(grab.last), None)
-                } else {
-                    let data = fighter_data::spacing_attack(kind, status, motion.kind)?;
-                    // A jab can chain and an aerial can land before its animation ends.
-                    if !data.whiff_eligible { return None; }
-                    (data.last_active()?, data.total)
-                };
-                // The inclusive one-based last frame is the exclusive native end.
-                if motion.frame < f32::from(last) { return None; }
-                // The animation can outlast the move. Use the earlier deadline.
-                let deadline = total.map_or(remaining, |end| {
-                    remaining.min((f32::from(end) - motion.frame) / motion.rate)
-                });
-                (deadline > 0.).then_some(deadline)
+                fighter_data::punish_recovery(reads.fighter_kind(enemy), status, motion, predictions.actionable_in?)
             });
         }
         let target = Opponent {
@@ -270,7 +255,7 @@ pub(in super::super) unsafe fn spacing_opponent_ranked(
             situation,
             vulnerable,
             previous_status: reads.previous_status(enemy, game::LATEST_PREVIOUS_STATUS_HISTORY_INDEX),
-            attack_active: game::fighter_attack_active(enemy),
+            attack_active: active,
             position,
             velocity: reads.movement_velocity(enemy, stopped),
             ..Default::default()
@@ -454,7 +439,21 @@ pub(in super::super) unsafe fn rule_targets(
         let tracked = follow == Some(id);
         let information = opponent_information(reads, enemy, status, situation);
         let vulnerability = information.vulnerability;
-        let predictions = information.predictions;
+        let mut predictions = information.predictions;
+        if watch_punish {
+            // A vulnerable attacker can still be winding up or between hits.
+            // Copy the verified recovery into both the roster and locked follow.
+            if ordinary_attack_or_grab(status) {
+                predictions.actionable_in = predictions.motion.and_then(|motion| {
+                    if game::fighter_attack_active(enemy) != Some(false) { return None; }
+                    fighter_data::punish_recovery(reads.fighter_kind(enemy), status, motion, predictions.actionable_in?)
+                });
+            } else if matches!(status, status::SPECIAL_N | status::SPECIAL_S | status::SPECIAL_HI | status::SPECIAL_LW)
+                || game::fighter_attack_active(enemy) != Some(false)
+            {
+                predictions.actionable_in = None;
+            }
+        }
         let eligible_grab = watch_punish && predictions.vulnerable_in.is_some();
         let velocity = reads.movement_velocity(enemy, stopped);
         if tracked {

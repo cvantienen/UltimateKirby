@@ -6,6 +6,25 @@ use kirby_assist_core::fighters::fighter_data::{self, active_remaining};
 use kirby_assist_core::shared::timing::motion_hash;
 use kirby_assist_core::fighters::native_states::status;
 #[test]
+fn punish_clock_starts_after_the_last_swing_and_ends_at_the_earlier_deadline() {
+    use kirby_assist_core::fighters::fighter_kinds::MARIO;
+    use kirby_assist_core::shared::observations::gameplay::MotionTiming;
+    let recovery = |frame, rate, remaining| fighter_data::punish_recovery(
+        MARIO, status::ATTACK_LW4,
+        MotionTiming { kind: motion_hash("attack_lw4"), frame, rate, remaining: Some(remaining) },
+        remaining,
+    );
+    for frame in [0., 4., 7., 12., 13.99] {
+        assert_eq!(recovery(frame, 1., 40.), None);
+    }
+    assert_eq!(recovery(14., 1., 40.), Some(29.));
+    assert_eq!(recovery(14., 0.5, 20.), Some(20.));
+    assert_eq!(recovery(14., 2., 40.), Some(14.5));
+    assert_eq!(recovery(14., 0., 40.), None);
+    assert_eq!(recovery(43., 1., 10.), None);
+}
+
+#[test]
 fn roster_has_exact_kinds_stats_and_gap_preserving_move_facts() {
     let all = fighter_data::all();
     assert_eq!(all.len(), 90);

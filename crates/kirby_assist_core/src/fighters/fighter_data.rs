@@ -159,6 +159,30 @@ pub fn spacing_attack(kind: i32, status: i32, motion: u64) -> Option<&'static Mo
     }
 }
 
+/// Time left to punish after the last active frame, limited by both the
+/// native cancel clock and the catalog. Startup and multi-hit gaps are unsafe.
+pub fn punish_recovery(
+    kind: i32, status: i32, motion: crate::shared::observations::gameplay::MotionTiming, remaining: f32,
+) -> Option<f32> {
+    if !crate::shared::timing::clock_known(motion.kind, motion.frame, motion.rate)
+        || !remaining.is_finite() || remaining <= 0.
+    { return None; }
+    let (last, total) = if matches!(status, CATCH | CATCH_DASH | CATCH_TURN) {
+        (u16::from(ordinary_grab(kind, status)?.last), None)
+    } else {
+        let data = spacing_attack(kind, status, motion.kind)?;
+        // Chained jabs and landing aerials can end before their animation.
+        if !data.whiff_eligible { return None; }
+        (data.last_active()?, data.total)
+    };
+    // The inclusive one-based last frame is the exclusive native end.
+    if motion.frame < f32::from(last) { return None; }
+    let deadline = total.map_or(remaining, |end| {
+        remaining.min((f32::from(end) - motion.frame) / motion.rate)
+    });
+    (deadline > 0.).then_some(deadline)
+}
+
 /// Remaining lifetime of an already measured attack. A catalog gap permits
 /// current overlap only. An unlisted motion has no catalog bound.
 pub fn active_remaining(kind: i32, status: i32, motion: u64, frame: f32, rate: f32) -> Option<f32> {

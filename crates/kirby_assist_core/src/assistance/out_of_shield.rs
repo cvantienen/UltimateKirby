@@ -64,8 +64,8 @@ impl Runtime {
         self.admitted_hit || allowed && (self.policy.target().is_some() || self.policy.configured_committed())
     }
 
-    /// A shield hit is an event. A live, actionable guard is also an opportunity
-    /// to grab an opponent walking into reach, even if they never attacked.
+    /// A block or a ready guard permits an opening check. Neither waives
+    /// the target's vulnerability, recovery deadline or contact test.
     pub fn admit_response(
         &mut self,
         allowed: bool,
@@ -135,6 +135,11 @@ impl Runtime {
 
     pub fn evaluate(&mut self, sample: impl FnOnce(&mut OutOfShield) -> ControllerOutput) {
         self.output = sample(&mut self.policy);
+        // A later swing can be identified during target validation. Preserve
+        // post-block grab startup until the first actual opening.
+        if self.admitted_hit && self.passive_guard() {
+            self.hit_pending = true;
+        }
     }
 
     pub fn clear_output(&mut self) {

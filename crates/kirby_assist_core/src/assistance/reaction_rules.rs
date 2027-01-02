@@ -7,7 +7,7 @@ use crate::shared::observations::gameplay::ObservedOpponent as Target;
 use crate::shared::observations::gameplay::{ControllerOutput, GameplayContext, Opponent};
 mod automatic_watch;
 pub use automatic_watch::starts_direct_up_b;
-pub(super) use automatic_watch::first_ground_transition;
+pub(super) use automatic_watch::{first_ground_transition, immediate_up_b};
 
 mod scope {
     //! Cheap admission/observation gates. No scans, native writes or recovery waits.
@@ -332,6 +332,7 @@ pub struct Candidate {
 struct EventRecipe {
     rule: usize,
     start: SimpleStart,
+    start_delay: u16,
     ground: bool,
     airborne: bool,
 }
@@ -341,7 +342,6 @@ pub struct Resolved {
     pub rules: Vec<Option<Candidate>>,
     pub len: usize,
     events: [Option<EventRecipe>; MAX_RULES],
-    automatic_up_special: u8,
 }
 impl Resolved {
     /// Returns a configured automatic sequence without exposing its array
@@ -350,7 +350,7 @@ impl Resolved {
         self.simple_sequence(event.index())
     }
     pub fn automatic_start(&self, event: AutomaticEvent) -> Option<SimpleStart> {
-        self.events[event.index()].map(|recipe| recipe.start)
+        self.automatic_start_at(event, 0)
     }
     pub fn simple_sequence(&self, index: usize) -> Option<&Sequence> {
         let recipe = self.events.get(index)?.as_ref()?;
@@ -375,15 +375,13 @@ impl Resolved {
         let ground_transition = first_ground_transition(sequence);
         self.events[index] = Some(EventRecipe {
             rule: self.rules.len(),
+            start_delay: sequence.start_delay,
             start: SimpleStart {
                 distance: reaction.max, height: reaction.height, ground_transition,
             },
             ground: sequence.actions().iter().any(Action::moves_on_ground),
             airborne: automatic_watch::airborne_sequence(sequence),
         });
-        if ground_transition == Some(crate::fighters::native_states::transition_terms::CONT_SPECIAL_HI) {
-            self.automatic_up_special |= 1 << index;
-        }
         self.rules.push(Some(candidate));
         self.len = self.rules.len();
         Ok(())

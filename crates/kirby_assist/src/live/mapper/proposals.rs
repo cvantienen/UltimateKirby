@@ -351,6 +351,17 @@ pub(super) fn arbitrate_owner(
     };
     let mut proposal = owner_proposal(state, winner, samples.posture.output);
     let mut selected = proposal.grounded_output(handoff_situation);
+    // A mapped cancel can still be queued online. An exclusive neutral
+    // receipt would release the player's shield before native startup.
+    if winner == Some(Owner::OutOfShield) && selected == ControllerOutput::NONE
+        && handoff_situation == kirby_assist_core::fighters::native_states::situation::GROUND
+        && kirby_assist_core::assistance::out_of_shield::shielding(handoff_status)
+        && (state.survival.oos.policy().grab_delivery_pending()
+            || state.survival.oos.policy().up_b_receipt_pending())
+    {
+        selected.requested = MAPPER_ZR;
+        proposal.metadata = Default::default();
+    }
     // Discard the undelivered proposal so even one-frame actions start in full.
     if release_before_press(state, winner, selected.requested) {
         if let Some(owner) = winner {
@@ -739,6 +750,14 @@ mod tests {
         assert_eq!(first.receipts.grab_target, Some(8));
         state.survival.oos.acknowledge_grab(1, 8);
         state.survival.oos.clear_output();
+        let mut guarded = samples();
+        for status in [status::GUARD, status::GUARD_DAMAGE, status::GUARD] {
+            guarded.manual_context.as_mut().unwrap().status = status;
+            let queued = arbitrate_owner(&mut state, &gate(), &guarded);
+            assert_eq!(queued.winner, Some(Owner::OutOfShield));
+            assert_eq!(queued.selected.requested, MAPPER_ZR);
+            assert_eq!(queued.selected.stick, Some([0.; 2]));
+        }
         state.combat.kirby.trip_output =
             ControllerOutput { requested: MAPPER_B, owned: MAPPER_B, ..Default::default() };
         let wait = arbitrate_owner(&mut state, &gate(), &samples());

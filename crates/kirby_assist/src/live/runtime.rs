@@ -5,8 +5,9 @@ use super::*;
 
 // A contended mapper must revoke permission immediately and finish cleanup
 // before accepting another route. A disconnect takes precedence over a respawn.
-const LOST_FIGHTER: u8 = 1;
-const DISCONNECTED: u8 = 2;
+const MISSED_SAMPLE: u8 = 1;
+const LOST_FIGHTER: u8 = 2;
+const DISCONNECTED: u8 = 3;
 static PENDING_RESET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Check if feature activity is allowed based on the runtime and local participant status.
@@ -76,8 +77,36 @@ pub(super) fn mapper_output_current(
     ticket: SessionTicket,
     publication: Option<MapperPublication>,
 ) -> bool {
-    publication.is_some_and(|published| feature_activity_allowed() && published.is_current(state, index, ticket))
+    publication.is_some_and(|published| published.is_current(state, index, ticket))
+        && mapper_feedback_allowed(state, index)
 }
+
+/// A deferred miss may acknowledge its predecessor, never authorize new input.
+pub(super) fn mapper_feedback_allowed(state: &State, index: i32) -> bool {
+    RUNTIME_ENABLED.load(Ordering::Acquire) && match PENDING_RESET.load(Ordering::Acquire) {
+        0 => LOCAL_PARTICIPANT.load(Ordering::Acquire),
+        MISSED_SAMPLE => can_bridge_miss(state, index),
+        _ => false,
+    }
+}
+
+fn can_bridge_miss(state: &State, index: i32) -> bool {
+    state.delivery.missed_at.is_none() && state.delivery.evaluated_snapshot.is_some()
+        && state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP).is_some()
+}
+
+/// Called after the previous receipt drains and before republishing the route.
+/// A second miss or disconnect supersedes this one-poll interruption.
+pub(super) fn finish_deferred_miss(state: &mut State, index: i32) {
+    if PENDING_RESET.load(Ordering::Acquire) == MISSED_SAMPLE
+        && can_bridge_miss(state, index)
+        && PENDING_RESET.compare_exchange(MISSED_SAMPLE, 0, Ordering::AcqRel, Ordering::Acquire).is_ok()
+    {
+        state.miss_snapshot();
+        state.session_route.human_routes[index as usize] = None;
+    }
+}
+
 /// A missing sample can also mean that another controller is being mapped.
 /// # Safety
 /// The wrapper must belong to this live mapper callback.
@@ -91,11 +120,15 @@ pub(super) unsafe fn suspend_unsampled_controller(
         suspend_participation();
         return false;
     }
-    if let Ok(mut state) = STATE.try_lock() {
-        if PENDING_RESET.load(Ordering::Acquire) == 0 && feature_activity_allowed()
-            && state.delivery.missed_at.is_none() && state.delivery.evaluated_snapshot.is_some()
-            && state.session_route.current_human(index, Instant::now(), SESSION_OBSERVATION_GAP).is_some()
-        {
+    if feature_activity_allowed() && PENDING_RESET.load(Ordering::Acquire) == 0 {
+        let Ok(mut state) = STATE.try_lock() else {
+            // Revoke input immediately. Preserve the receipt until the next
+            // selected poll can validate its original publication under STATE.
+            LOCAL_PARTICIPANT.store(false, Ordering::Release);
+            PENDING_RESET.fetch_max(MISSED_SAMPLE, Ordering::AcqRel);
+            return true;
+        };
+        if can_bridge_miss(&state, index) {
             // The preceding report still belongs to this route. Settle it under
             // the same lock before revoking participation and invalidating proposals.
             settle(&mut state);

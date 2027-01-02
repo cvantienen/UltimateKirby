@@ -131,7 +131,8 @@ impl CounterSample {
         // The first observed hitbox can fall between chart frames. Prefer its
         // measured geometry only for the swing that contains that sample.
         if learned.iter().any(|s| {
-            s.key == self.key && (window[0]..=window[1]).contains(&((s.frame - self.frame) / self.rate))
+            s.matches_move(self)
+                && (window[0]..=window[1]).contains(&((s.frame - self.frame) / self.rate))
         }) {
             return None;
         }
@@ -140,6 +141,7 @@ impl CounterSample {
             if spheres.peek().is_some() {
                 return spheres.filter_map(|(frame, center, radius)| {
                     let time = (f32::from(frame) - 1. - self.frame) / self.rate;
+                    if !(window[0]..=window[1]).contains(&time) { return None; }
                     let hit = Hitbox { start: center, end: center, radius, velocity: [0.; 2] };
                     self.root.strike_contact(self.depth, defender, body, hit, time, 1. / self.rate)
                 }).min_by(f32::total_cmp);
@@ -181,8 +183,12 @@ struct LearnedStart {
 }
 
 impl LearnedStart {
+    fn matches_move(&self, attack: &CounterSample) -> bool {
+        self.key == attack.key && self.rate == attack.rate
+    }
+
     fn matches_start(&self, attack: &CounterSample) -> bool {
-        self.key == attack.key && self.rate == attack.rate && (self.frame - attack.frame).abs() < 0.001
+        self.matches_move(attack) && (self.frame - attack.frame).abs() < 0.001
     }
 }
 
@@ -224,10 +230,14 @@ impl CounterHistory {
         if data.active.len() < 2 || !data.has_damage_data() { return None; }
         let continuing = previous.is_some_and(|(old, last)| old == key && attack.frame >= last);
         if !continuing && !incoming.contact_within(0., horizon) { return None; }
-        let next = data.active.iter().map(|span| span.native_frames().start)
-            .filter(|start| *start > attack.frame).min_by(f32::total_cmp)?;
+        let next = data.active.iter().map(|span| span.native_frames())
+            .filter(|span| span.start > attack.frame).min_by(|a, b| a.start.total_cmp(&b.start))?;
         self.guarded = Some((key, attack.frame));
-        (shielding && continuing && next - attack.frame <= horizon * attack.rate).then_some(source)
+        // observe() already projected a learned swing, including shieldability.
+        // Only bridge by timing alone while the next swing is still unknown.
+        (shielding && continuing && next.start - attack.frame <= horizon * attack.rate
+            && !self.starts.iter().any(|s| s.matches_move(attack) && next.contains(&s.frame)))
+            .then_some(source)
     }
 
     // Store first-active-frame capsules relative to the attacker, not the stage.
@@ -283,12 +293,12 @@ impl CounterHistory {
                 }
             }
             for start in &self.starts {
-                if start.key != key || start.rate != attack.rate { continue; }
+                if !start.matches_move(attack) { continue; }
                 let time = (start.frame - attack.frame) / start.rate;
                 if !(time > 0. && time <= 120.) { continue; }
                 // A fast approach may enter the copied volume between two polls.
                 // Never carry the first shape into a different animation frame.
-                let duration = (1. / start.rate).min(1.).min(120. - time);
+                let duration = ((1. - start.frame.fract()) / start.rate).min(120. - time);
                 for &(hit, shieldable) in &start.hits {
                     if !counter && !shieldable { continue; }
                     if let Some(eta) = attack.root.strike_contact(
@@ -376,6 +386,7 @@ pub struct GuardHold {
     /// Remaining native-frame shield tail after a threat ends.
     remaining: f32,
     last_tick: Option<u32>,
+    last_deadline_update: Option<std::time::Instant>,
     stalled_updates: u8,
     ready: bool,
 }
@@ -458,6 +469,7 @@ impl GuardHold {
             previous_enemy: None,
             remaining: 0.,
             last_tick: None,
+            last_deadline_update: None,
             stalled_updates: 0,
             ready: false,
         }
@@ -465,9 +477,20 @@ impl GuardHold {
 
     /// Only the stalled-pose deadline uses the global counter. Keep evaluating
     /// readiness, manual handback, hitstop and real motion on every report.
-    pub fn begin_tick(&mut self, tick: Option<u32>) {
-        if tick.is_none() || tick != self.last_tick {
+    pub fn begin_tick(&mut self, tick: Option<u32>, captured: std::time::Instant, stopped: bool) {
+        // During clock warm-up cap the frozen-pose watchdog at 60 Hz. This
+        // cannot advance a sequence or supply an animation frame.
+        let advance = match tick {
+            Some(_) => tick != self.last_tick,
+            None => self.last_deadline_update.is_some_and(|last| {
+                captured.saturating_duration_since(last) >= std::time::Duration::from_nanos(16_666_667)
+            }),
+        };
+        if advance && !stopped {
             self.begin_update();
+        }
+        if advance || stopped || self.last_deadline_update.is_none() {
+            self.last_deadline_update = Some(captured);
         }
         self.last_tick = tick;
     }
@@ -543,7 +566,7 @@ impl GuardHold {
         // A gap between multihit hitboxes must not release an existing shield
         // during native shieldstun. Never generate an attack on shield release.
         let threat = threat || c.status == crate::fighters::native_states::GUARD_DAMAGE;
-        if threat || c.stopped {
+        if threat {
             self.stalled_updates = 0;
         }
         let stationary_guard = source_aware
@@ -633,7 +656,7 @@ impl GuardHold {
         {
             if let Some(delta) = enemy_elapsed {
                 elapsed = delta;
-            } else if !threat && self.stalled_updates == 0 && self.last_tick.is_none() {
+            } else if !threat && self.stalled_updates == 0 && self.last_deadline_update.is_none() {
                 // A caller without an update clock cannot bound a frozen hold.
                 // Live snapshots use the stalled-update deadline below when
                 // the last projectile disappears or its fighter clock is lost.

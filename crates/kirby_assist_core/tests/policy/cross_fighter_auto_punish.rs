@@ -144,6 +144,84 @@ fn authored_delay_is_preserved_even_when_recovery_ends_before_contact() {
 }
 
 #[test]
+fn online_reaction_compensates_only_the_initial_wait_across_repeated_polls() {
+    let mut sequence = support::reaction_sequence("auto_roll:20:8", "jab:2,wait:1,jab:2");
+    sequence.start_delay = 8;
+    let rules = support::auto_react_rules(sequence);
+    let settings = support::fixture_settings();
+    let target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
+    for delay in [0_u8, 2, 6, 8, 12] {
+        let mut engine = Engine::default();
+        let start = 8_u8.saturating_sub(delay);
+        for frame in 0..=start + 5 {
+            let input = GameplayContext {
+                motion_frame: f32::from(frame),
+                input_delay: f32::from(delay),
+                // Later observations cannot reschedule an already admitted response.
+                sequence_input_delay: if frame == 0 { f32::from(delay) } else { 0. },
+                ..context()
+            };
+            let press = (start..start + 2).contains(&frame) || (start + 3..start + 5).contains(&frame);
+            for _ in 0..8 {
+                let out = engine.sample_simple_ready(true, &rules, settings, input, target, None, [true; 3]);
+                assert_eq!(out.requested, if press { MAPPER_A } else { 0 }, "delay {delay}, frame {frame}");
+            }
+        }
+    }
+}
+
+#[test]
+fn online_up_special_arms_confirmation_only_when_the_saved_wait_is_consumed() {
+    use kirby_assist_core::assistance::defense_response::Response;
+    let mut sequence = support::reaction_sequence("auto_roll:20:8", "up_special:4");
+    sequence.start_delay = 3;
+    let rules = support::auto_react_rules(sequence);
+    let target = targets(kirby_assist_core::fighters::native_states::ESCAPE_F, 10., 0.);
+    for delay in [2., 3., 6., 0.] {
+        let ctx = GameplayContext { can_act: true, sequence_input_delay: delay, input_delay: delay, ..context() };
+        let starts = rules.simple_starts_at(delay as u8);
+        assert_eq!(rules.needs_up_special_at(1, delay as u8), delay >= 3.);
+        assert!(!rules.needs_up_special_at(2, delay as u8));
+        assert_eq!(simple_readiness(starts, context(), &target, || false)[0], delay < 3.);
+        let mut engine = Engine::default();
+        let ready = simple_readiness(starts, ctx, &target, || false);
+        let out = engine.sample_simple_ready(true, &rules, support::fixture_settings(), ctx, target, None, ready);
+        assert_eq!(out.requested, if delay >= 3. { MAPPER_B } else { 0 });
+        assert_eq!(engine.direct_up_b(), delay >= 3.);
+        let mut response = Response::default();
+        assert!(response.start_sequence(sequence, ctx, support::timed_opponent(0., [10., 0.])));
+        assert_eq!(response.automatic_up_b(), delay >= 3.);
+    }
+}
+
+#[test]
+fn compensated_shield_backup_still_requires_the_specific_cancel() {
+    use kirby_assist_core::assistance::out_of_shield::{AutomaticConfig, OutOfShield};
+    use kirby_assist_core::assistance::reaction_rules::AutomaticEvent::ShieldBackup;
+    use kirby_assist_core::fighters::native_states::{GUARD, transition_terms::CONT_ATTACK_HI4_START};
+    let mut sequence = support::auto_recipe("auto_shield_backup", 20., 12., "up_smash:4");
+    sequence.start_delay = 3;
+    let rules = support::auto_react_rules(sequence);
+    assert_eq!(rules.automatic_start_at(ShieldBackup, 2).unwrap().ground_transition, None);
+    assert_eq!(rules.automatic_start_at(ShieldBackup, 3).unwrap().ground_transition, Some(CONT_ATTACK_HI4_START));
+    let ctx = GameplayContext { status: GUARD, input_delay: 3., sequence_input_delay: 3., ..context() };
+    let mut target = targets(0, -5., 0.);
+    target[0].as_mut().unwrap().vulnerable_in = Some(0.);
+    target[0].as_mut().unwrap().actionable_in = Some(120.);
+    for allowed in [false, true] {
+        let mut shield = support::shield_context(FIXTURE_KIND, GUARD, 0.);
+        shield.can_up_smash = allowed;
+        shield.can_jump = !allowed;
+        shield.can_grab = false;
+        let out = OutOfShield::new().sample_automatic_configured(
+            true, shield, ctx, target, None, true, 10., None, support::fixture_settings(),
+            AutomaticConfig { backup: Some(&sequence), ..Default::default() },
+        );
+        assert_eq!(out.requested, if allowed { MAPPER_A | MAPPER_ZR } else { 0 });
+    }
+}
+
+#[test]
 fn reaction_feedback_explains_rejected_contact_without_consuming_the_event() {
     use kirby_assist_core::assistance::reaction_rules::Feedback;
     let rules = support::auto_react_rules(support::reaction_sequence("auto_roll:20:8", "down_tilt:1"));

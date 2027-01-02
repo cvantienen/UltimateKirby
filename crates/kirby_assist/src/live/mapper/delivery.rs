@@ -257,6 +257,7 @@ fn apply_receipt(state: &mut State, receipt: DeliveryReceipt) {
     if receipt.publication.is_some_and(|published| {
         published.raw_tick == receipt.feedback.tick
             && published.matches_route(state, receipt.index, receipt.ticket)
+            && runtime::mapper_feedback_allowed(state, receipt.index)
     }) {
         if let Some(generation) = receipt.feedback.reaction_generation {
             if let Some(engine) = state.combat.reactions.policy_mut() {

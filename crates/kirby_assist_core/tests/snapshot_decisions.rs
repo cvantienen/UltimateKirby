@@ -1117,7 +1117,7 @@ fn fresh_polls_on_one_tick_keep_guard_but_honor_manual_shield_and_hitstop() {
     }
     for tick in 41..=49 {
         for _ in 0..8 {
-            assert_eq!(poll(tick, false, tick <= 46, 0).requested, MAPPER_ZR);
+            assert_eq!(poll(tick, false, (42..=47).contains(&tick), 0).requested, MAPPER_ZR);
         }
     }
     assert_eq!(poll(50, false, false, 0), ControllerOutput::NONE);
@@ -1136,7 +1136,31 @@ fn fresh_polls_on_one_tick_keep_guard_but_honor_manual_shield_and_hitstop() {
 }
 
 #[test]
-fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
+fn guard_clock_warmup_bounds_frozen_holds_without_counting_mapper_polls() {
+    use kirby_assist_core::assistance::autopilot_guard::{GuardClock, GuardHold};
+    use kirby_assist_core::fighters::native_states::status::GUARD;
+    let mut hold = GuardHold::default();
+    let start = Instant::now();
+    let mut sample = |ms, threat, stopped| {
+        hold.begin_tick(None, start + Duration::from_millis(ms), stopped);
+        let pose = GuardClock { status: GUARD, motion: 1, frame: 2., rate: 0., stopped };
+        hold.sample_with_progress(true, threat, pose, 4., None)
+    };
+    assert!(sample(0, true, false));
+    for ms in 0..=16 {
+        assert!(sample(ms, false, false));
+    }
+    for ms in [17, 34, 51, 68] {
+        assert!(sample(ms, false, true));
+    }
+    for ms in [69, 85, 102, 119] {
+        assert!(sample(ms, false, false));
+    }
+    assert!(!sample(136, false, false));
+}
+
+#[test]
+fn frozen_guard_tail_expires_on_new_ticks_and_yields_to_physical_actions() {
     use kirby_assist_core::fighters::native_states::{situation::GROUND, status};
     use kirby_assist_core::assistance::autopilot_guard::GuardClock;
     use kirby_assist_core::shared::native_input::{MAPPER_A, MAPPER_B, MAPPER_X, MAPPER_R, MAPPER_ZR};
@@ -1158,6 +1182,7 @@ fn frozen_guard_tail_expires_on_new_snapshots_and_yields_to_physical_actions() {
         step.guard_clock = Some((8, GuardClock { status: status::WAIT, motion: 2,
             frame: 1., rate: 1., stopped: false }));
         for update in 0..=24 {
+            step.provenance.native_tick = Some(update);
             step.facts.ledge.guard_threat = update == 0 || update == 24;
             state.delivery.action_owner.observe_manual(button, stick);
             publication.tick += 1;
@@ -1304,6 +1329,7 @@ mod mapper_replay {
     // Replay assumes an enabled runtime but uses the live route and snapshot checks.
     mod runtime {
         use super::*;
+        pub(super) fn mapper_feedback_allowed(_: &State, _: i32) -> bool { true }
         pub(super) fn mapper_output_current(
             state: &State, index: i32, ticket: SessionTicket, publication: Option<MapperPublication>,
         ) -> bool {
@@ -1469,6 +1495,12 @@ mod mapper_replay {
         decisions::sample_counter(&mut state, &step);
         assert!(state.survival.counter_press, "first credible contact, before the old nine-frame gate");
         state.survival.counter_delivered = true;
+        let mut frozen = step;
+        frozen.own.native.stopped = true;
+        frozen.facts.ledge.guard_assessment = IncomingAssessment::Clear;
+        decisions::sample_counter(&mut state, &frozen);
+        assert!(!state.survival.counter_press);
+        assert!(state.survival.counter_delivered, "a frozen scan cannot rearm Down+B");
         for elapsed in [0., 0., 1., 2.] {
             step.own.native.motion_frame = 4. + elapsed;
             decisions::sample_counter(&mut state, &step);
@@ -1771,6 +1803,13 @@ mod mapper_replay {
         let slot = delivery::flush_delivery().unwrap();
         let mut state = STATE.lock().unwrap();
         state.delivery.last_mapped_guard = false;
+        let mut tech = TechInput::default();
+        tech.sample(true, true, 28, kirby_assist_core::assistance::survival::tech_input::TechContext {
+            object: 7, status: kirby_assist_core::fighters::native_states::status::DAMAGE_FLY,
+            motion: 1, frame: 0., rate: 1., stopped: false, remaining_stop: 0,
+            contact_in: None, input_delay: 0., previous_guard: false, prepare_guard: false,
+        });
+        state.survival.tech_input = Some(tech);
         mapped.buttons = MAPPED_GUARD;
         let prep = MapperPreparation { restore: Some(restore(&mut pad)),
             publication: Some(PUBLICATION), snapshot: Some(BASELINE), ..Default::default() };
@@ -1780,6 +1819,7 @@ mod mapper_replay {
         delivery::settle_before_miss(&mut state);
         state.miss_snapshot();
         assert!(state.delivery.last_mapped_guard);
+        assert!(state.survival.tech_input.as_ref().unwrap().cooldown_remaining() > 0.);
         state.delivery.last_mapped_guard = false;
         delivery::settle_before_miss(&mut state);
         assert!(!state.delivery.last_mapped_guard);
@@ -1922,7 +1962,7 @@ mod mapper_replay {
         for (target, expected_stick, attack, busy, safety) in [
             (None, [0.3, 0.], false, false, false),
             (Some(foe), [0.; 2], true, false, false),
-            (Some(Opponent { position: [-30., 0.], ..foe }), [-0.3, 0.], false, false, false),
+            (Some(Opponent { position: [-30., 0.], ..foe }), [0.; 2], false, false, false),
             (Some(Opponent { status: status::ATTACK_S3, actionable_in: None, ..foe }), [-0.3, 0.], false, false, false),
             (Some(Opponent { status: status::ATTACK_S3, actionable_in: Some(18.), ..foe }), [0.; 2], true, false, false),
             (Some(Opponent { position: [8., 0.], ..foe }), [0.; 2], true, false, false),
@@ -1994,8 +2034,8 @@ mod mapper_replay {
                     assert_eq!([pad.left_stick_x, pad.left_stick_y], expected_stick);
                     assert_eq!([pad.right_stick_x, pad.right_stick_y],
                         if !attack { [0.; 2] }
-                        else if target.unwrap().status == status::ATTACK_S3 { [0., -1.] }
-                        else { [1., 0.] });
+                        else if target.unwrap().position[0] == 8. { [0., 1.] }
+                        else { [0., -1.] });
                     assert_eq!(pad.current_buttons & (MAPPER_A | MAPPER_B | MAPPER_X | MAPPER_ZR
                         | MAPPER_LEFT_STICK_RIGHT | MAPPER_LEFT_STICK_UP | MAPPER_RIGHT_STICK_DOWN),
                         if attack { MAPPER_A } else { 0 });
@@ -2635,6 +2675,45 @@ fn learned_capsule_tracks_both_speeds_only_within_the_sampled_frame() {
 }
 
 #[test]
+fn a_different_playback_rate_does_not_veto_a_fresh_jab_estimate() {
+    use kirby_assist_core::assistance::autopilot_guard::{CounterHistory, Hitbox};
+    let mut history = CounterHistory::new();
+    let mut active = jab_startup();
+    active.attacks[0].frame = 1.;
+    active.attacks[0].hits.push((Hitbox { start: [50., 1., 0.], end: [50., 1., 0.],
+        radius: 1., velocity: [0.; 2] }, true));
+    history.observe(&active, false);
+    let mut startup = jab_startup();
+    for counter in [false, true] {
+        startup.attacks[0].rate = 1.;
+        assert_eq!(history.observe(&startup, counter), None);
+        startup.attacks[0].rate = 0.5;
+        assert_eq!(history.observe(&startup, counter), Some((3, 2.)));
+    }
+}
+
+#[test]
+fn slow_learned_swing_covers_the_rest_of_its_animation_frame_only() {
+    use kirby_assist_core::assistance::autopilot_guard::CounterHistory;
+    let mut history = CounterHistory::new();
+    history.observe(&swing_sample(4.5, 0.5, false), false);
+    let mut active = swing_sample(5., 0.5, true);
+    let (hit, shieldable) = &mut active.attacks[0].hits[0];
+    *shieldable = true;
+    hit.start[0] = 9.;
+    hit.end = hit.start;
+    history.observe(&active, false);
+    let mut startup = swing_sample(4., 0.5, false);
+    startup.attacks[0].root.velocity[0] = -2.;
+    for counter in [false, true] {
+        assert_eq!(history.observe(&startup, counter), Some((3, 3.5)));
+        startup.attacks[0].root.position[0] += 1.;
+        assert_eq!(history.observe(&startup, counter), None);
+        startup.attacks[0].root.position[0] -= 1.;
+    }
+}
+
+#[test]
 fn learned_unblockable_and_measured_miss_override_first_seen_estimate() {
     use kirby_assist_core::assistance::autopilot_guard::{CounterHistory, Hitbox};
     for (x, counter) in [(0., Some((3, 1.))), (50., None)] {
@@ -2651,6 +2730,35 @@ fn learned_unblockable_and_measured_miss_override_first_seen_estimate() {
         history.observe(&active, false);
         assert_eq!(history.observe(&startup, false), None);
         assert_eq!(history.observe(&startup, true), counter);
+    }
+}
+
+#[test]
+fn an_existing_shield_respects_the_learned_return_swing() {
+    use kirby_assist_core::assistance::autopilot_guard::{CounterHistory, IncomingAssessment};
+    use kirby_assist_core::fighters::{fighter_kinds::MARIO, native_states::status};
+    let swing = |frame, active| {
+        let mut sample = swing_sample(frame, 1., active);
+        let key = &mut sample.attacks[0].key;
+        key.kind = MARIO;
+        key.status = status::ATTACK_LW4;
+        key.motion = kirby_assist_core::shared::timing::motion_hash("attack_lw4");
+        sample
+    };
+    let incoming = IncomingAssessment::ObservedGeometry { source: Some(3), time: Some(0.), hit: true };
+    for (x, shieldable, expected) in [(0., true, Some(3)), (50., true, None), (0., false, None)] {
+        let mut history = CounterHistory::new();
+        let mut second = swing(13., true);
+        let (hit, blockable) = &mut second.attacks[0].hits[0];
+        hit.start[0] = x;
+        hit.end = hit.start;
+        *blockable = shieldable;
+        history.observe(&second, false);
+        history.guard_followup(Some(&swing(4., true)), incoming, true, false, 5.);
+        let gap = swing(10., false);
+        let predicted = history.observe(&gap, false).map(|(source, _)| source);
+        let bridge = history.guard_followup(Some(&gap), IncomingAssessment::Clear, true, false, 5.);
+        assert_eq!(predicted.or(bridge), expected, "x={x}, shieldable={shieldable}");
     }
 }
 

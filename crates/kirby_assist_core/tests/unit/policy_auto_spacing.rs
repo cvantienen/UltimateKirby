@@ -429,7 +429,7 @@ fn pressure_during_ground_movement_can_steer_away_and_release_attack() {
 fn spacing_repeats_verified_attacks_on_fresh_native_frames() {
     let c = GameplayContext { walk_stick: Some(0.3), safe_ground: [true; 2], ..context() };
     let near = Opponent { position: [17., 0.], velocity: [0.; 2], ..enemy() };
-    assert_eq!(adjust_spacing(config(), c, near), None);
+    assert_eq!(adjust_spacing(c, near), None);
     let mut spacing = with_coverage();
     let tip = Opponent { position: [18., 0.], ..near };
     for tick in 2..10 {
@@ -521,15 +521,15 @@ fn stationary_spacing_counts_only_progress_from_the_same_opponent() {
 fn measured_disjoint_retreat_requires_floor_support() {
     let target = Opponent { position: [60., 0.], attack_active: Some(true), ..enemy() };
     let mut own = GameplayContext { walk_stick: Some(0.4), safe_ground: [false; 2], ..context() };
-    assert_eq!(adjust_spacing(config(), own, target), None);
+    assert_eq!(adjust_spacing(own, target), None);
     own.shield_threat = true;
-    assert_eq!(adjust_spacing(config(), own, target), None);
+    assert_eq!(adjust_spacing(own, target), None);
     own.safe_ground = [true; 2];
-    assert_eq!(adjust_spacing(config(), own, target), Some([-0.4, 0.]));
+    assert_eq!(adjust_spacing(own, target), Some([-0.4, 0.]));
 }
 
 #[test]
-fn held_spacing_walks_until_pressure_or_a_vulnerable_target_takes_over() {
+fn held_spacing_allows_steering_away_but_never_chases_a_target() {
     let mut runtime = with_coverage();
     let c = GameplayContext { walk_stick: Some(0.7), safe_ground: [true; 2], ..context() };
     let mut poll = |tick, context, target, x| {
@@ -540,7 +540,7 @@ fn held_spacing_walks_until_pressure_or_a_vulnerable_target_takes_over() {
     let far = Opponent { position: [80., 0.], ..enemy() };
     for x in [-1_f32, 1.] {
         assert_eq!(poll(1, c, None, x).controller.stick, Some([x * 0.7, 0.]));
-        assert_eq!(poll(2, c, Some(far), x).controller.stick, Some([x * 0.7, 0.]));
+        assert_eq!(poll(2, c, Some(far), x).controller.stick, Some([x.min(0.) * 0.7, 0.]));
     }
     let corner = GameplayContext { safe_ground: [false, true], ..c };
     assert_eq!(poll(3, corner, None, -1.).controller.stick, Some([0.; 2]));
@@ -652,7 +652,7 @@ fn first_use_spacing_checks_both_bodies_and_native_windows_across_the_roster() {
         let config = Config { fighter_kind: fighter.kind, ..config() };
         let mut spacing = Spacing::new();
         spacing.evaluate(1, config, measured_pair(far), Some(far));
-        assert_eq!(spacing.output().controller.stick, Some([0.65, 0.]));
+        assert_eq!(spacing.output().controller.stick, Some([0.; 2]));
         spacing.evaluate(2, config, GameplayContext { safe_ground: [true, false], ..measured_pair(far) }, Some(far));
         assert_eq!(spacing.output().controller.stick, Some([0.; 2]));
         spacing.evaluate(3, config, measured_pair(close), Some(close));
@@ -702,6 +702,23 @@ fn measured_miss_vetoes_a_close_range_estimate() {
 }
 
 #[test]
+fn delayed_spacing_does_not_attack_a_target_that_has_already_left_reach() {
+    let cfg = Config { poke: 1, ..config() };
+    for (speed, expected) in [(0., true), (4., false)] {
+        let target = Opponent { position: [6., 0.], velocity: [speed, 0.],
+            actionable_in: None, attack_active: None, vulnerable_in: None, ..enemy() };
+        let own = GameplayContext { input_delay: 5., ..measured_pair(target) };
+        for spacing in [Spacing::new(), with_coverage()] {
+            assert_eq!(attack_contact(&spacing, cfg, own, target, [1., 0.]).is_some(), expected);
+        }
+    }
+    let kirby = Config { fighter_kind: fighter_kinds::KIRBY, poke: 2, ..Default::default() };
+    let foe = Opponent { velocity: [0.; 2], ..enemy() };
+    let own = GameplayContext { input_delay: 2., velocity: [-2., 0.], ..measured_pair(foe) };
+    assert!(attack_contact(&Spacing::new(), kirby, own, foe, [0., -1.]).is_none());
+}
+
+#[test]
 fn walking_spacing_pokes_on_current_or_projected_entry_even_without_enemy_recovery() {
     let config = Config { poke: 1, ..config() };
     for (x, dx, expected) in [(6., 4., true), (16., -1., true), (32., 1., false)] {
@@ -716,7 +733,7 @@ fn walking_spacing_pokes_on_current_or_projected_entry_even_without_enemy_recove
 }
 
 #[test]
-fn spacing_turns_back_after_retreat_and_steps_into_a_real_whiff_window() {
+fn spacing_retreats_then_attacks_without_a_forward_walk_even_when_facing_away() {
     for side in [-1., 1.] {
         let mut spacing = Spacing::new();
         let mut sample = |tick, state, x, recovery, facing| {
@@ -726,11 +743,13 @@ fn spacing_turns_back_after_retreat_and_steps_into_a_real_whiff_window() {
             spacing.evaluate(tick, config(), c, Some(foe));
             spacing.output()
         };
-        assert_eq!(sample(1, status::WAIT, 25., Some(0.), -side).controller.stick, Some([side * 0.65, 0.]));
+        assert_eq!(sample(1, status::WAIT, 25., Some(0.), -side).controller.stick, Some([0.; 2]));
         assert_eq!(sample(2, status::ATTACK_S3, 8., None, side).controller.stick, Some([-side * 0.65, 0.]));
         assert_eq!(sample(3, status::ATTACK_S3, 15., None, -side).controller.stick, Some([0.; 2]));
-        assert_eq!(sample(4, status::ATTACK_S3, 13., Some(24.), -side).controller.stick, Some([side * 0.65, 0.]));
-        assert!(sample(5, status::ATTACK_S3, 8., Some(16.), side).attack);
+        assert_eq!(sample(4, status::ATTACK_S3, 13., Some(24.), -side).controller.stick, Some([0.; 2]));
+        let poke = sample(5, status::ATTACK_S3, 8., Some(16.), -side);
+        assert!(poke.attack);
+        assert_eq!(poke.right_stick, [side, 0.]);
         spacing.acknowledge(5, MAPPED_ATTACK);
         let foe = Opponent { status: status::ATTACK_S3, position: [side * 8., 0.],
             velocity: [0.; 2], actionable_in: Some(15.), ..enemy() };
@@ -791,21 +810,37 @@ fn kirby_intercepts_an_approach_and_does_not_swing_at_an_expired_opening() {
 }
 
 #[test]
-fn spacing_scales_the_final_step_and_does_not_count_full_walk_speed_through_a_tilt() {
+fn spacing_waits_outside_reach_and_does_not_count_full_walk_speed_through_a_tilt() {
     let cfg = Config { poke: 1, ..config() };
-    for (x, expected) in [(25., 0.65), (11., 0.4875), (9.2, 0.4)] {
+    for x in [25., 11., 9.2] {
         let foe = Opponent { position: [x, 0.], velocity: [0.; 2], ..enemy() };
         let c = GameplayContext { walk_stick_min: Some(0.4), ..measured_pair(foe) };
         let out = Spacing::new().sample(1, true, cfg, c, Some(foe));
         assert!(!out.attack);
-        assert!((out.controller.stick.unwrap()[0] - expected).abs() < 0.0001);
+        assert_eq!(out.controller.stick, None);
     }
     let foe = Opponent { position: [15., 0.], velocity: [0.; 2], ..enemy() };
     let c = GameplayContext { status: status::WALK, velocity: [1., 0.], ground_brake: Some(0.25),
         ..measured_pair(foe) };
     let out = Spacing::new().sample(1, true, cfg, c, Some(foe));
     assert!(!out.attack);
-    assert_eq!(out.controller.stick, Some([0.65, 0.]));
+    assert_eq!(out.controller.stick, None);
+}
+
+#[test]
+fn spacing_takes_the_fastest_hit_and_punishes_the_end_of_a_dodge_or_shield_drop() {
+    let cfg = Config { fighter_kind: fighter_kinds::KIRBY, ..config() };
+    let foe = Opponent { position: [8., 0.], velocity: [0.; 2], ..enemy() };
+    let own = GameplayContext { input_delay: 2., ..measured_pair(foe) };
+    let sample = |target| Spacing::new().sample(1, true, cfg, own, Some(target));
+    assert_eq!(sample(foe).right_stick, [0., -1.]);
+    for status in [status::ESCAPE, status::ESCAPE_F, status::ESCAPE_B, status::GUARD_OFF] {
+        let target = Opponent { status, vulnerable_in: Some(6.), actionable_in: Some(6.5), ..foe };
+        assert_eq!(sample(target).right_stick, [0., -1.], "status {status}");
+        assert!(!sample(Opponent { actionable_in: Some(6.), ..target }).attack);
+        assert!(!sample(Opponent { actionable_in: None, ..target }).attack);
+        assert!(!sample(Opponent { vulnerable_in: Some(7.), ..target }).attack);
+    }
 }
 
 #[test]

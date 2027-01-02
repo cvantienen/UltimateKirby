@@ -605,7 +605,9 @@ fn shield_release_allows_known_immediate_punish_but_not_unknown_or_late_contact(
         enemy.actionable_in = deadline;
         enemy.vulnerable_in = Some(0.);
         let out = sample_shield(&mut tool, config, c, [None; 8], Some(enemy), startup, settings(kind));
-        assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), if expected == 0 { 0 } else { expected | MAPPER_ZR }, "startup {startup:?}, deadline {deadline:?}, ready {ready}");
+        let guard = if deadline.is_none() || expected != 0 { MAPPER_ZR } else { 0 };
+        assert_eq!(out.requested & (MAPPER_ZR | MAPPER_R | MAPPER_B), expected | guard,
+            "startup {startup:?}, deadline {deadline:?}, ready {ready}");
     }
 }
 

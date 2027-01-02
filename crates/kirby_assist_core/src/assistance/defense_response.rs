@@ -4,7 +4,7 @@ use crate::config::settings::AssistSettings;
 use crate::assistance::ledge_trap::InputTimeline;
 use crate::assistance::move_input::{finite_positions, DeliveryBudget, UpBFlow};
 use crate::assistance::reaction_rules::{
-    automatic_follow_target_available, automatic_plan, sample_automatic_plan, starts_direct_up_b,
+    automatic_follow_target_available, automatic_plan, sample_automatic_plan, immediate_up_b,
     PlaybackStep,
 };
 use crate::sequence_config::Sequence;
@@ -96,7 +96,7 @@ impl Response {
         context: GameplayContext,
         enemy: Opponent,
     ) -> bool {
-        let direct = starts_direct_up_b(&sequence);
+        let direct = immediate_up_b(&sequence, context.sequence_input_delay);
         if !Self::can_begin(context, enemy)
             || !direct && crate::assistance::ledge_trap::sequence_interrupted(context.status)
         {

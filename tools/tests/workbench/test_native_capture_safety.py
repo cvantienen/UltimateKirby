@@ -1164,7 +1164,7 @@ fn shielding(_:i32)->bool { false }
         threat = section('crates/kirby_assist/src/reader_client/acquisition/collection.rs',
                          'shield_threat: ledge.', ',\n').split(': ', 1)[1]
         selection = section('crates/kirby_assist/src/live/evaluate/decisions.rs',
-                            '    let threat = state.survival.guard.sample_guard(', '\n}')
+                            '    let physical = state.delivery.action_owner.physical_inputs();', '\n}')
         runtime = section('crates/kirby_assist_core/src/assistance/autopilot_guard.rs',
                           'pub struct GuardSample', 'impl GuardHold {')
         harness = '''
@@ -1203,6 +1203,7 @@ struct Owner(bool);
 impl Owner {
  fn set_guard_threat(&mut self, value: bool) { self.0 = value }
  fn physical_inputs(&self) -> &Self { self }
+ fn shield_held(&self) -> bool { false }
  fn manual_shield_action(&self) -> bool { false }
 }
 struct Delivery { action_owner: Owner }

@@ -129,11 +129,12 @@ fn snapshot_observation_policy(
     );
     let cached_rules = reactions.and_then(|menu| menu.automatic_rules());
     let ground_watch = cached_rules.and_then(|rules| rules.automatic_ground_watch(event_mask));
-    let want_up_special = cached_rules.is_some_and(|rules| rules.automatic_needs_up_special(event_mask));
+    let delay = config.sequence_input_delay_frames;
+    let want_up_special = cached_rules.is_some_and(|rules| rules.needs_up_special_at(event_mask, delay));
     let backup_start = cached_rules.filter(|_| grabs_enabled)
-        .and_then(|rules| rules.automatic_start(AutomaticEvent::ShieldBackup));
+        .and_then(|rules| rules.automatic_start_at(AutomaticEvent::ShieldBackup, delay));
     let dodge_start = cached_rules.filter(|_| dodge_enabled)
-        .and_then(|rules| rules.automatic_start(AutomaticEvent::GrabDodged));
+        .and_then(|rules| rules.automatic_start_at(AutomaticEvent::GrabDodged, delay));
     let engine = state.combat.reactions.policy().filter(|_| rules.is_some());
     let dodge = state.survival.spot_dodge.policy().filter(|_| dodge_enabled);
     let oos = state.survival.oos.policy();
@@ -182,7 +183,7 @@ fn snapshot_observation_policy(
         automatic_sequence_committed,
         up_b_receipt,
         rules_ground,
-        simple_starts: rules.map_or([None; 3], |rules| rules.simple_starts()),
+        simple_starts: rules.map_or([None; 3], |rules| rules.simple_starts_at(delay)),
         dodge_lookahead: kirby_assist_core::assistance::spot_dodge::delivery_lookahead(
             analysis_settings.dodge_lookahead(),
             config.sequence_input_delay_frames,
@@ -193,7 +194,7 @@ fn snapshot_observation_policy(
         dodge_start,
         want_up_special,
         shield_grab_up_special: grabs_enabled && cached_rules.is_some_and(|rules|
-            rules.automatic_needs_up_special(1 << AutomaticEvent::ShieldGrab.index())),
+            rules.needs_up_special_at(1 << AutomaticEvent::ShieldGrab.index(), delay)),
         backup_start,
         auto_tech_enabled: menu.map_or(config.controls.auto_tech, |m| m.auto_tech(config.controls.auto_tech)),
         fair_pending: current && (!followups_blocked || state.delivery.action_owner.protected(Owner::Fair))

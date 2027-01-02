@@ -507,7 +507,13 @@ pub(super) fn sample_counter(state: &mut State, snapshot: &BattleSnapshot) -> Op
     };
     let held = state.held_modes().counter_watch && feature(Owner::Counter).supports_fighter(snapshot.fighter_kind);
     let own = &snapshot.own.native;
-    let ready = held && !own.stopped && !snapshot.flags.capture_link && !snapshot.tech_obs.clatter
+    // A frozen scan can lack both fighters' geometry. Keep the mapped receipt
+    // until the next live observation can confirm a new attack or a retry.
+    if held && own.stopped {
+        state.survival.counter_press = false;
+        return None;
+    }
+    let ready = held && !snapshot.flags.capture_link && !snapshot.tech_obs.clatter
         && own.status != kirby_assist_core::fighters::native_states::status::SPECIAL_LW
         && snapshot.facts.ledge.guard_context.is_some_and(|c| c.can_down_special);
     let predicted = snapshot.counter.and_then(|frame| state.survival.counter_history.observe(frame, ready));
@@ -614,7 +620,8 @@ pub(super) fn sample_defensive_guard(
         note_response_wait(state, Owner::Defense, if guard_ready { "guard unavailable" } else { "shield not ready" });
     }
     // Publications and manual edges can change several times on one native tick.
-    state.survival.guard.acquire_policy().begin_tick(snapshot.provenance.native_tick);
+    let stamp = snapshot.provenance;
+    state.survival.guard.acquire_policy().begin_tick(stamp.native_tick, stamp.baseline_captured, stopped);
     let physical = state.delivery.action_owner.physical_inputs();
     let threat = state.survival.guard.sample_guard(GuardSample {
         eligible: defense_eligible,

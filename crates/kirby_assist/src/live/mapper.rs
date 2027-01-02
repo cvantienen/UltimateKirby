@@ -351,6 +351,7 @@ pub(super) unsafe fn admit_mapper_callback(wrapper: *mut c_void, index: i32) -> 
     {
         let mut state = STATE.try_lock().ok()?;
         state.delivery.trace.set_enabled(config.decision_trace_enabled);
+        runtime::finish_deferred_miss(&mut state, index);
         state.interrupt_if_pending(&INTERRUPT_PENDING);
         if let Some(last) = state.delivery.evaluated_snapshot {
             // Reject stale updates before a reassignment can clear the previous ID.

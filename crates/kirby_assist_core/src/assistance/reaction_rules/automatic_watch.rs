@@ -9,12 +9,10 @@ pub struct SimpleStart {
     pub ground_transition: Option<i32>,
 }
 
-/// Only gate the immediate first report. Delayed steps and authored
-/// movement have their own clocks, and must not use today's permissions.
+/// Classify the opener once. Admission checks whether its wait has elapsed.
 pub(in crate::assistance) fn first_ground_transition(sequence: &Sequence) -> Option<i32> {
     use native_states::transition_terms::*;
     use crate::shared::native_input::{MAPPER_A, SEQUENCE_JUMP_BUTTONS};
-    if sequence.start_delay != 0 { return None; }
     let mut actions = sequence.actions();
     // An already satisfied condition can lead straight to an attack in this
     // report. Timed movement and waits still use their own playback clock.
@@ -53,11 +51,29 @@ pub(in crate::assistance) fn first_ground_transition(sequence: &Sequence) -> Opt
 }
 
 impl Resolved {
+    /// Use the same effective delay as playback, without editing the saved tape.
+    pub fn automatic_start_at(&self, event: AutomaticEvent, delay: u8) -> Option<SimpleStart> {
+        let recipe = self.events[event.index()]?;
+        let mut start = recipe.start;
+        if crate::shared::timing::scheduled_start(recipe.start_delay, f32::from(delay)) != Some(0) {
+            start.ground_transition = None;
+        }
+        Some(start)
+    }
+
     pub fn automatic_needs_up_special(&self, enabled_events: u8) -> bool {
-        self.automatic_up_special & enabled_events != 0
+        self.needs_up_special_at(enabled_events, 0)
+    }
+    pub fn needs_up_special_at(&self, enabled_events: u8, delay: u8) -> bool {
+        AutomaticEvent::ALL.into_iter().any(|event| enabled_events & (1 << event.index()) != 0
+            && self.automatic_start_at(event, delay).is_some_and(|start|
+                start.ground_transition == Some(native_states::transition_terms::CONT_SPECIAL_HI)))
     }
     pub fn simple_starts(&self) -> [Option<SimpleStart>; 3] {
-        std::array::from_fn(|index| self.events[index].map(|recipe| recipe.start))
+        self.simple_starts_at(0)
+    }
+    pub fn simple_starts_at(&self, delay: u8) -> [Option<SimpleStart>; 3] {
+        std::array::from_fn(|index| self.automatic_start_at(AutomaticEvent::ALL[index], delay))
     }
 
     /// Automatic grabs, their backup and grab-dodge punishment have independent
@@ -188,7 +204,12 @@ fn is_up_special(action: Action) -> bool {
 
 /// Receipt handling may skip only an actual, immediate first B press.
 pub fn starts_direct_up_b(sequence: &Sequence) -> bool {
-    sequence.start_delay == 0 && sequence.actions().first().copied().is_some_and(is_up_special)
+    immediate_up_b(sequence, 0.)
+}
+
+pub(in crate::assistance) fn immediate_up_b(sequence: &Sequence, delay: f32) -> bool {
+    crate::shared::timing::scheduled_start(sequence.start_delay, delay) == Some(0)
+        && sequence.actions().first().copied().is_some_and(is_up_special)
 }
 
 impl Engine {
@@ -349,7 +370,7 @@ impl Engine {
         });
         // Grounded is an admission condition, not a reason to release
         // ownership halfway through a special move.
-        if starts_direct_up_b(&sequence) && context.situation == situation::GROUND {
+        if immediate_up_b(&sequence, context.sequence_input_delay) && context.situation == situation::GROUND {
             sequence.ground_only = false;
             self.up_b.arm(context, false);
         } else {
